@@ -1,0 +1,470 @@
+[
+  {
+    "id": 1312,
+    "spells": [
+      92155
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      0,
+      0,
+      0
+    ],
+    "flags": 4096,
+    "level": 1,
+    "quality": 2,
+    "qualityCost": 2,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 5,
+    "Tab": 11,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 1318,
+    "spells": [
+      92161
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      0,
+      0,
+      0
+    ],
+    "flags": 4096,
+    "level": 20,
+    "quality": 1,
+    "qualityCost": 1,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 9,
+    "Tab": 20,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 1369,
+    "spells": [
+      954711
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      0,
+      0,
+      0
+    ],
+    "flags": 4096,
+    "level": 1,
+    "quality": 1,
+    "qualityCost": 2,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 10,
+    "Tab": 14,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 2675,
+    "spells": [
+      168
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      1312,
+      0,
+      0
+    ],
+    "flags": 1048576,
+    "level": 1,
+    "quality": 2,
+    "qualityCost": 2,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 5,
+    "Tab": 12,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 2853,
+    "spells": [
+      5394
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      1318,
+      0,
+      0
+    ],
+    "flags": 1048576,
+    "level": 20,
+    "quality": 1,
+    "qualityCost": 1,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 9,
+    "Tab": 20,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 2857,
+    "spells": [
+      5675
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      1318,
+      0,
+      0
+    ],
+    "flags": 1048576,
+    "level": 26,
+    "quality": 1,
+    "qualityCost": 1,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 9,
+    "Tab": 20,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 2864,
+    "spells": [
+      6117
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      1312,
+      0,
+      0
+    ],
+    "flags": 1048576,
+    "level": 1,
+    "quality": 2,
+    "qualityCost": 2,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 5,
+    "Tab": 11,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 2904,
+    "spells": [
+      8184
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      1318,
+      0,
+      0
+    ],
+    "flags": 1048576,
+    "level": 28,
+    "quality": 1,
+    "qualityCost": 1,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 9,
+    "Tab": 24,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 2937,
+    "spells": [
+      19740
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      1369,
+      0,
+      0
+    ],
+    "flags": 1048576,
+    "level": 1,
+    "quality": 1,
+    "qualityCost": 2,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 10,
+    "Tab": 25,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 2938,
+    "spells": [
+      19742
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      1369,
+      0,
+      0
+    ],
+    "flags": 1048576,
+    "level": 1,
+    "quality": 1,
+    "qualityCost": 2,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 10,
+    "Tab": 14,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 2952,
+    "spells": [
+      20217
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      1369,
+      0,
+      0
+    ],
+    "flags": 1048576,
+    "level": 20,
+    "quality": 1,
+    "qualityCost": 2,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 10,
+    "Tab": 7,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 2979,
+    "spells": [
+      30482
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      1312,
+      0,
+      0
+    ],
+    "flags": 1048576,
+    "level": 60,
+    "quality": 2,
+    "qualityCost": 2,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 5,
+    "Tab": 13,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  },
+  {
+    "id": 3395,
+    "spells": [
+      20911
+    ],
+    "AE": 1,
+    "TE": 0,
+    "masteries": [
+      1369,
+      0,
+      0
+    ],
+    "flags": 1048576,
+    "level": 30,
+    "quality": 1,
+    "qualityCost": 2,
+    "required": [
+      0,
+      0,
+      0
+    ],
+    "investment": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "group": 0,
+    "Class": 10,
+    "Tab": 7,
+    "points": 0,
+    "requiredPoints": 0,
+    "connected": []
+  }
+]

@@ -11,6 +11,8 @@ class Player;
 
 namespace AscensionMysticEnchant
 {
+bool BuffSourcesReady(Player const* player);
+bool CanRetainBuffSource(Player const* player, std::uint32_t spell);
 bool PreparePrestigeReset(Player* player, std::uint32_t& specialization, std::string& error);
 std::uint32_t ResetPrestigeSpecialization(Player* player);
 float NonstackingCostCorrection(Unit const* caster, std::uint32_t schoolMask);

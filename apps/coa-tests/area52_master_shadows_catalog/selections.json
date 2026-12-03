@@ -1,0 +1,1346 @@
+[
+  {
+    "Spell": 1752,
+    "Level": 1,
+    "Roles": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 100,
+    "Level": 1,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 2098,
+    "Level": 4,
+    "Roles": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 13732,
+    "Level": 10,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 890,
+    "Level": 10,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 13863,
+    "Level": 11,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 14144,
+    "Level": 12,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 172,
+    "Level": 12,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 14148,
+    "Level": 13,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 954708,
+    "Level": 14,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 5171,
+    "Level": 14,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 14162,
+    "Level": 14,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 14165,
+    "Level": 15,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 14166,
+    "Level": 16,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 2983,
+    "Level": 16,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 14163,
+    "Level": 17,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 14164,
+    "Level": 18,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 78,
+    "Level": 18,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 17810,
+    "Level": 19,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 14128,
+    "Level": 20,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 686,
+    "Level": 20,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 14132,
+    "Level": 21,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 14135,
+    "Level": 22,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 2050,
+    "Level": 22,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 17811,
+    "Level": 23,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 17812,
+    "Level": 24,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 18094,
+    "Level": 25,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 18095,
+    "Level": 26,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 760050,
+    "Level": 26,
+    "Roles": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 760080,
+    "Level": 26,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 18427,
+    "Level": 27,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 18428,
+    "Level": 28,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 18429,
+    "Level": 29,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 61330,
+    "Level": 30,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 15473,
+    "Level": 30,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 61331,
+    "Level": 31,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 954521,
+    "Level": 31,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 17959,
+    "Level": 32,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 59738,
+    "Level": 33,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 698,
+    "Level": 33,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 59739,
+    "Level": 34,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 1706,
+    "Level": 34,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 30812,
+    "Level": 35,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 30813,
+    "Level": 36,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 818045,
+    "Level": 36,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 30814,
+    "Level": 37,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 830815,
+    "Level": 38,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 830816,
+    "Level": 39,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 954501,
+    "Level": 39,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 47245,
+    "Level": 40,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 23881,
+    "Level": 41,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 47246,
+    "Level": 41,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 63108,
+    "Level": 42,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 863108,
+    "Level": 43,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 954553,
+    "Level": 43,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 31124,
+    "Level": 44,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 31126,
+    "Level": 45,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 2842,
+    "Level": 45,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 59740,
+    "Level": 46,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 59741,
+    "Level": 47,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 6789,
+    "Level": 47,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 30293,
+    "Level": 48,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 30295,
+    "Level": 49,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 30296,
+    "Level": 50,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 954504,
+    "Level": 50,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 30288,
+    "Level": 51,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 30289,
+    "Level": 52,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 954507,
+    "Level": 52,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 30290,
+    "Level": 53,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 58435,
+    "Level": 54,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 954711,
+    "Level": 54,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 20217,
+    "Level": 54,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 47202,
+    "Level": 55,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 47203,
+    "Level": 56,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 1459,
+    "Level": 56,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 47201,
+    "Level": 57,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 858435,
+    "Level": 58,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 92156,
+    "Level": 58,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 13161,
+    "Level": 58,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 858436,
+    "Level": 59,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 17793,
+    "Level": 60,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 48181,
+    "Level": 60,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 17796,
+    "Level": 61,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 17801,
+    "Level": 62,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 14177,
+    "Level": 62,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 17802,
+    "Level": 63,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 17803,
+    "Level": 64,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 693,
+    "Level": 64,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 32601,
+    "Level": 65,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 832601,
+    "Level": 66,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 34433,
+    "Level": 66,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 832602,
+    "Level": 67,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 33589,
+    "Level": 68,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 19883,
+    "Level": 68,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 33590,
+    "Level": 69,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 33591,
+    "Level": 70,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 2825,
+    "Level": 70,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 51459,
+    "Level": 71,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 61999,
+    "Level": 72,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 51462,
+    "Level": 72,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 51463,
+    "Level": 73,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 51464,
+    "Level": 74,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 49576,
+    "Level": 74,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 51465,
+    "Level": 75,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 49140,
+    "Level": 76,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 556,
+    "Level": 76,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 49661,
+    "Level": 77,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 49662,
+    "Level": 78,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 49663,
+    "Level": 79,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 49206,
+    "Level": 79,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 49664,
+    "Level": 80,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  },
+  {
+    "Spell": 5504,
+    "Level": 80,
+    "Roles": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "Flags": 0,
+    "Comment": ""
+  }
+]

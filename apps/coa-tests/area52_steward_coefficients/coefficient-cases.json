@@ -1,0 +1,1522 @@
+[
+  {
+    "name": "Moonfire",
+    "spell": 8921,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.052000001072883606,
+    "bonus": [
+      0.052,
+      0.052,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8921,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.05999999865889549,
+    "bonus": [
+      0.052,
+      0.052,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8924,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.08100000023841858,
+    "bonus": [
+      0.081,
+      0.081,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8924,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.09399999678134918,
+    "bonus": [
+      0.081,
+      0.081,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8925,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.11100000143051147,
+    "bonus": [
+      0.111,
+      0.111,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8925,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.12800000607967377,
+    "bonus": [
+      0.111,
+      0.111,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8926,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.12999999523162842,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8926,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8927,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.12999999523162842,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8927,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8928,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.12999999523162842,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8928,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8929,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.12999999523162842,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 8929,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 9833,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.12999999523162842,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 9833,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 9834,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.12999999523162842,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 9834,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 9835,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.12999999523162842,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 9835,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 26987,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.12999999523162842,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 26987,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 26988,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.12999999523162842,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 26988,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 48462,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.12999999523162842,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 48462,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 48463,
+    "root": 8921,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.12999999523162842,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Moonfire",
+    "spell": 48463,
+    "root": 8921,
+    "slot": 1,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.13,
+      0.13,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 139,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": [
+      0.0,
+      0.207,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 6074,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.29100000858306885,
+    "bonus": [
+      0.0,
+      0.291,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 6075,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 6076,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 6077,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 6078,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 10927,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 10928,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 10929,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 25315,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 25221,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 25222,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 48067,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Renew",
+    "spell": 48068,
+    "root": 139,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.37599998712539673,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Starfire",
+    "spell": 2912,
+    "root": 2912,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.0,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Starfire",
+    "spell": 8949,
+    "root": 2912,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.0,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Starfire",
+    "spell": 8950,
+    "root": 2912,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.0,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Starfire",
+    "spell": 8951,
+    "root": 2912,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.0,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Starfire",
+    "spell": 9875,
+    "root": 2912,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.0,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Starfire",
+    "spell": 9876,
+    "root": 2912,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.0,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Starfire",
+    "spell": 25298,
+    "root": 2912,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.0,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Starfire",
+    "spell": 26986,
+    "root": 2912,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.0,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Starfire",
+    "spell": 48464,
+    "root": 2912,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.0,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Starfire",
+    "spell": 48465,
+    "root": 2912,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.0,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Starsurge",
+    "spell": 954800,
+    "root": 954800,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Starsurge",
+    "spell": 955023,
+    "root": 954800,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Starsurge",
+    "spell": 955024,
+    "root": 954800,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Starsurge",
+    "spell": 955025,
+    "root": 954800,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Starsurge",
+    "spell": 955026,
+    "root": 954800,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Starsurge",
+    "spell": 955027,
+    "root": 954800,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Starsurge",
+    "spell": 955028,
+    "root": 954800,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Starsurge",
+    "spell": 955029,
+    "root": 954800,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Arcane Blast",
+    "spell": 30451,
+    "root": 30451,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.7139999866485596,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Arcane Blast",
+    "spell": 42894,
+    "root": 30451,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.7139999866485596,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Arcane Blast",
+    "spell": 42896,
+    "root": 30451,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.7139999866485596,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Arcane Blast",
+    "spell": 42897,
+    "root": 30451,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.7139999866485596,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Lifebloom",
+    "spell": 33763,
+    "root": 33763,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.09520000219345093,
+    "bonus": [
+      0.0,
+      0.09518,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Lifebloom",
+    "spell": 48450,
+    "root": 33763,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.09520000219345093,
+    "bonus": [
+      0.0,
+      0.09518,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Lifebloom",
+    "spell": 48451,
+    "root": 33763,
+    "slot": 0,
+    "heal": true,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 0.09520000219345093,
+    "bonus": [
+      0.0,
+      0.09518,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Curse of Doom",
+    "spell": 603,
+    "root": 603,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 2.0,
+    "bonus": [
+      0.0,
+      2.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Curse of Doom",
+    "spell": 30910,
+    "root": 603,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 2.0,
+    "bonus": [
+      0.0,
+      2.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Curse of Doom",
+    "spell": 47867,
+    "root": 603,
+    "slot": 0,
+    "heal": false,
+    "dot": true,
+    "dmgclass": 1,
+    "dbc": 2.0,
+    "bonus": [
+      0.0,
+      2.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 7268,
+    "root": 7268,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15700000524520874,
+    "bonus": [
+      0.157,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 7269,
+    "root": 7269,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.24300000071525574,
+    "bonus": [
+      0.243,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 7270,
+    "root": 7270,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.28600001335144043,
+    "bonus": [
+      0.2857,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 8419,
+    "root": 8419,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.28600001335144043,
+    "bonus": [
+      0.2857,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 8418,
+    "root": 8418,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.28600001335144043,
+    "bonus": [
+      0.2857,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 10273,
+    "root": 10273,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.28600001335144043,
+    "bonus": [
+      0.2857,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 10274,
+    "root": 10274,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.28600001335144043,
+    "bonus": [
+      0.2857,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 25346,
+    "root": 25346,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.28600001335144043,
+    "bonus": [
+      0.2857,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 27076,
+    "root": 27076,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.28600001335144043,
+    "bonus": [
+      0.2857,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 38700,
+    "root": 38700,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.28600001335144043,
+    "bonus": [
+      0.2857,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 38703,
+    "root": 38703,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.28600001335144043,
+    "bonus": [
+      0.2857,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 42844,
+    "root": 42844,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.28600001335144043,
+    "bonus": [
+      0.2857,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 42845,
+    "root": 42845,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.28600001335144043,
+    "bonus": [
+      0.2857,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 955034,
+    "root": 955034,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.16599999368190765,
+    "bonus": null
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 955048,
+    "root": 955048,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 955049,
+    "root": 955049,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 955050,
+    "root": 955050,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 955051,
+    "root": 955051,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 955052,
+    "root": 955052,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 955053,
+    "root": 955053,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Channel/orb/talent damage child",
+    "spell": 888920,
+    "root": 888920,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.052000001072883606,
+    "bonus": null
+  },
+  {
+    "name": "Halo healing child",
+    "spell": 954875,
+    "root": 954875,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Halo healing child",
+    "spell": 955004,
+    "root": 955004,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Halo healing child",
+    "spell": 955005,
+    "root": 955005,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Halo healing child",
+    "spell": 955006,
+    "root": 955006,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Halo healing child",
+    "spell": 955007,
+    "root": 955007,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Halo healing child",
+    "spell": 955008,
+    "root": 955008,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Halo healing child",
+    "spell": 955013,
+    "root": 955013,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Halo healing child",
+    "spell": 955014,
+    "root": 955014,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Halo healing child",
+    "spell": 955015,
+    "root": 955015,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Halo healing child",
+    "spell": 955016,
+    "root": 955016,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.0,
+    "bonus": null
+  },
+  {
+    "name": "Mirror Image",
+    "spell": 59637,
+    "root": 59637,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.15000000596046448,
+    "bonus": [
+      0.15,
+      0,
+      0,
+      0
+    ],
+    "supplied_sp": 330
+  },
+  {
+    "name": "Mirror Image",
+    "spell": 59638,
+    "root": 59638,
+    "slot": 0,
+    "heal": false,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.30000001192092896,
+    "bonus": [
+      0.3,
+      0,
+      0,
+      0
+    ],
+    "supplied_sp": 330
+  }
+]

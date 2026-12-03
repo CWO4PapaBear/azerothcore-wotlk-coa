@@ -781,7 +781,8 @@ public:
     SpellGroupStackRule GetSpellGroupStackRule(SpellGroup group_id) const;
 
     // Spell proc table
-    [[nodiscard]] SpellProcEntry const* GetSpellProcEntry(uint32 spellId) const;
+    [[nodiscard]] SpellProcEntry const* GetSpellProcEntry(uint32 spellId, bool allowPlayerScopedOverrides = true) const;
+    [[nodiscard]] SpellProcEntry const* GetSpellProcEntryForActor(uint32 spellId, Player const* actor) const;
     bool CanSpellTriggerProcOnEvent(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const;
 
     // Spell bonus data table

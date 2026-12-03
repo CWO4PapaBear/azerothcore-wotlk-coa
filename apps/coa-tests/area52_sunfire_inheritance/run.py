@@ -58,7 +58,7 @@ def main():
  assert 'info->ProcCharges = 1' in body
  assert 'MatchesSpellInteraction(spellInfo->Id, 2912) || MatchesSpellInteraction(spellInfo->Id, 30451)' in player
  remove=extract(player,'void Player::RemoveSpellMods(')
- assert 'GetSpellProcEntry(mod->spellId)' in remove and 'IsUsingCharges()' in remove
+ assert 'GetSpellProcEntryForActor(mod->spellId, this)' in remove and 'IsUsingCharges()' in remove
  assert remove.index('spell->m_appliedMods.erase(iterMod)')<remove.index('DropCharge(')
  helpers=Path(__file__).with_name('helpers.cpp').read_text()
  segment=body[body.index('{')+1:body.index('        if (info->Id == 983908)')]

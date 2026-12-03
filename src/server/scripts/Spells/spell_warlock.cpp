@@ -541,10 +541,17 @@ class spell_warl_banish : public SpellScript
             return;
         }
 
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
         if (Unit* target = GetHitUnit())
         {
-            // Casting Banish on a banished target will remove applied aura
-            if (Aura* banishAura = target->GetAura(GetSpellInfo()->Id, GetCaster()->GetGUID()))
+            // Area 52 permits a lower learned rank to cancel the caster's higher-rank Banish.
+            Aura* banishAura = AscensionFreePick::Applies(caster->ToPlayer())
+                ? target->GetAuraOfRankedSpell(710, caster->GetGUID())
+                : target->GetAura(GetSpellInfo()->Id, caster->GetGUID());
+            if (banishAura)
             {
                 banishAura->Remove();
             }
@@ -1068,6 +1075,43 @@ class spell_warl_haunt_aura : public AuraScript
     void Register() override
     {
         OnEffectRemove += AuraEffectRemoveFn(spell_warl_haunt_aura::HandleRemove, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+    }
+};
+
+class spell_area52_molten_core_dispel : public AuraScript
+{
+    PrepareAuraScript(spell_area52_molten_core_dispel);
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({71162, 71165});
+    }
+
+    bool Load() override
+    {
+        Unit* caster = GetCaster();
+        return caster && AscensionFreePick::Applies(caster->ToPlayer());
+    }
+
+    void HandleDispel(DispelInfo*)
+    {
+        Unit* caster = GetCaster();
+        if (!caster || !caster->IsAlive() || !AscensionFreePick::Applies(caster->ToPlayer()))
+            return;
+        bool const maximum = caster->HasAura(47246);
+        if (!maximum && (!caster->HasAura(47245) || !roll_chance_i(50)))
+            return;
+        uint32 const helper = maximum ? 71165 : 71162;
+        Aura* existing = caster->GetAura(helper, caster->GetGUID());
+        uint8 const charges = std::min<uint32>(3, (existing ? existing->GetCharges() : 0) + 1);
+        caster->CastSpell(caster, helper, true);
+        if (Aura* buff = caster->GetAura(helper, caster->GetGUID()))
+            buff->SetCharges(charges);
+    }
+
+    void Register() override
+    {
+        AfterDispel += AuraDispelFn(spell_area52_molten_core_dispel::HandleDispel);
     }
 };
 
@@ -1904,6 +1948,7 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellScript(spell_warl_fel_synergy);
     RegisterSpellScript(spell_warl_glyph_of_shadowflame);
     RegisterSpellAndAuraScriptPair(spell_warl_haunt, spell_warl_haunt_aura);
+    RegisterSpellScript(spell_area52_molten_core_dispel);
     RegisterSpellScript(spell_warl_health_funnel);
     RegisterSpellScript(spell_warl_life_tap);
     RegisterSpellScript(spell_warl_ritual_of_doom_effect);

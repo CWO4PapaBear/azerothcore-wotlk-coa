@@ -63,6 +63,7 @@ namespace AscensionTaming { char const* SelectWardrobeBeast(Player*, unsigned, u
 #include "AscensionIncarnationRules.h"
 #include "Area52DraftVanityRules.h"
 #include "Area52DraftVanity.h"
+#include "Area52DraftPet.h"
 #include "Area52ActiveBuild.h"
 #include "Pet.h"
 #include "SpellAuraEffects.h"
@@ -6335,7 +6336,10 @@ static bool LoadsCollectionsForBot(Player *player) {
       if (Area52MysticRealm::UsesFreePickEngine())
       {
         if (appearance.PrimaryCategory == 33)
+        {
           appearance.BeastEntry = record.GetUInt32(8);
+          appearance.TokenItem = record.GetUInt32(1);
+        }
         if (_incarnationCategories.contains(appearance.PrimaryCategory) ||
             _incarnationCategories.contains(appearance.SecondaryCategory) ||
             _incarnationCategories.contains(appearance.TertiaryCategory))
@@ -6395,7 +6399,10 @@ static bool LoadsCollectionsForBot(Player *player) {
     for (auto const& [token, appearanceId] : _petTokens)
         _itemAppearances.try_emplace(token, appearanceId);
     if (appearancesLoaded && itemAppearancesLoaded)
+    {
+        LoadFeaturedAuraAppearances();
         LoadWoodworkingAppearances(lastItemAppearanceRecordId);
+    }
 
     ClientDBC itemSets;
     bool itemSetsLoaded = itemSets.Load(GetClientDBCPath("ItemSet.dbc"), 35);
@@ -6626,13 +6633,13 @@ static bool LoadsCollectionsForBot(Player *player) {
 
   void OnPlayerUpdate(Player *player, uint32 diff) {
     PumpVanityCatalog();
+    SynchronizeDraftVanity(player);
     if (AscensionFreePick::Applies(player) || ReceivesClientRequests(player))
     {
       for (WorldPacket &packet : TakeClientPackets(player->GetSession()->GetAccountId(), HasPendingOutfitCommit(player->GetGUID())))
         HandleClientPacket(player, packet);
     }
 
-    SynchronizeDraftVanity(player);
     ProcessPendingAppearanceAdds(player, diff);
     ProcessPendingCompanionSpells(player, diff);
     ProcessCompanionLoot(player, diff);
@@ -7299,7 +7306,7 @@ static bool LoadsCollectionsForBot(Player *player) {
             return 0;
 
         uint32 const appearanceId = state->ActiveAppearances[APPEARANCE_CATEGORY_AMMUNITION];
-        if (!state->CollectedAppearances.contains(appearanceId))
+        if (!state->CollectedAppearances.contains(appearanceId) && !state->DraftVanity.Contains(appearanceId))
             return 0;
 
         auto const entry = std::lower_bound(AscensionAmmunition::Entries.begin(), AscensionAmmunition::Entries.end(),
@@ -7339,6 +7346,70 @@ static bool LoadsCollectionsForBot(Player *player) {
                             ConfirmMilestoneUnlock(current, collection);
                     });
             }));
+    }
+
+    bool DraftOnlyVanityItem(PlayerCollectionState const& state, uint32 item) const
+    {
+        if (state.DraftVanity.Entitlements.empty() || state.OwnedVanityItems.contains(item))
+            return false;
+        auto const appearance = _itemAppearances.find(item);
+        return appearance != _itemAppearances.end() && state.DraftVanity.Entitlements.contains(appearance->second);
+    }
+
+    bool DraftOffersBeast(Player* player, uint32 entry) const
+    {
+        auto const context = Area52Build::GetDraftVanityContext(player);
+        if (!context.Ready || !context.Build || !entry || !_clientDataLoaded)
+            return false;
+        for (auto item : context.Cosmetics)
+        {
+            auto const mapping = _itemAppearances.find(item);
+            if (mapping == _itemAppearances.end())
+                continue;
+            auto const appearance = _appearances.find(mapping->second);
+            if (appearance != _appearances.end() && appearance->second.PrimaryCategory == 33
+                && appearance->second.BeastEntry == entry && FeaturedCosmeticRewardSupported(item))
+                return true;
+        }
+        return false;
+    }
+
+    bool FeaturedCosmeticRewardSupported(uint32 itemId) const
+    {
+        if (!_clientDataLoaded || !Area52MysticRealm::UsesFreePickEngine())
+            return false;
+        auto const vanity = _vanityItems.find(itemId);
+        auto const mapping = _itemAppearances.find(itemId);
+        auto const* item = sObjectMgr->GetItemTemplate(itemId);
+        if (!item || vanity == _vanityItems.end() || mapping == _itemAppearances.end()
+            || IsConsumableVanityItem(vanity->second))
+            return false;
+        auto const found = _appearances.find(mapping->second);
+        if (found == _appearances.end())
+            return false;
+        auto const& appearance = found->second;
+        auto const category = vanity->second.CategoryMask & 0x7FFFFFFFu;
+        if (item->InventoryType == 0 && appearance.PrimaryCategory != 32 && _incarnationCategories.contains(appearance.PrimaryCategory))
+            return appearance.CreatureDisplay || appearance.IncarnationSpell;
+        if (item->InventoryType == 0 && appearance.PrimaryCategory == 33 && appearance.BeastEntry)
+        {
+            auto const* creature = sObjectMgr->GetCreatureTemplate(appearance.BeastEntry);
+            return creature && creature->IsTameable(true);
+        }
+        if (category == 0x800001u)
+            return item->InventoryType == 4 && appearance.PrimaryCategory == 6;
+        if (item->InventoryType != 0)
+            return false;
+        if (category == 0x800008u)
+            return (appearance.PrimaryCategory == 15 || appearance.PrimaryCategory == 16)
+                && sSpellItemEnchantmentStore.LookupEntry(appearance.EnchantId);
+        if (category != 0x800004u && category != 0x400001u && category != 0x400002u)
+            return false;
+        if (IsCosmeticCategory(appearance.PrimaryCategory))
+            return appearance.CosmeticSpell != 0;
+        return category == 0x400001u
+            && ((appearance.PrimaryCategory >= 34 && appearance.PrimaryCategory <= 54)
+                || appearance.PrimaryCategory == 59 || appearance.PrimaryCategory == 60);
     }
 
     void AppendMilestoneUnlock(Player* player, uint32 item, CharacterDatabaseTransaction& transaction, Area52MilestoneCollection& collection)
@@ -7381,6 +7452,9 @@ static bool LoadsCollectionsForBot(Player *player) {
             return false;
         for (auto const& [category, id] : state->DraftVanity.Applied)
             rewards.emplace_back(id, _appearances.at(id).SourceItem);
+        for (auto item : context.Cosmetics)
+            if (item)
+                rewards.emplace_back(_itemAppearances.at(item), item);
         return true;
     }
 
@@ -7414,7 +7488,7 @@ static bool LoadsCollectionsForBot(Player *player) {
             return false;
         };
         std::map<uint32, uint32> desired;
-        if (context.Archetype)
+        if (!context.ExplicitCosmetics && context.Archetype)
         {
             auto const bundle = Area52ArchetypeVanity::Bundles.find(9901000 + context.Archetype);
             if (bundle == Area52ArchetypeVanity::Bundles.end())
@@ -7438,7 +7512,7 @@ static bool LoadsCollectionsForBot(Player *player) {
                 }
             }
         }
-        for (std::size_t i = 0; i < context.Incarnations.size(); ++i)
+        for (std::size_t i = 0; !context.ExplicitCosmetics && i < context.Incarnations.size(); ++i)
         {
             auto const id = context.Incarnations[i];
             auto const category = Area52Build::FeaturedIncarnationCategories[i];
@@ -7468,11 +7542,40 @@ static bool LoadsCollectionsForBot(Player *player) {
                 desired[row->second.PrimaryCategory] = id;
             }
         }
-        if (!state->DraftVanity.Synchronize(context.Build, context.Revision, desired,
-            state->ActiveAppearances, state->CollectedAppearances))
+        std::set<uint32> entitlements;
+        for (auto item : context.Cosmetics)
+        {
+            if (!item)
+                continue;
+            if (!FeaturedCosmeticRewardSupported(item))
+                return reject();
+            entitlements.insert(_itemAppearances.at(item));
+        }
+        bool const changed = state->DraftVanity.Synchronize(context.Build, context.Revision, desired,
+            state->ActiveAppearances, state->CollectedAppearances, entitlements);
+        bool restored = false;
+        if (context.ExplicitCosmetics && !entitlements.empty())
+            if (auto const beast = ActiveArea52DraftBeast(player))
+                for (auto appearance : entitlements)
+                {
+                    auto const& row = _appearances.at(appearance);
+                    if (row.PrimaryCategory != 33 || row.BeastEntry != beast)
+                        continue;
+                    restored = state->DraftVanity.RestoreSelection(33, appearance,
+                        state->ActiveAppearances, state->CollectedAppearances);
+                    break;
+                }
+        if (!changed && !restored)
             return true;
-        BeginAppearanceCollectionSync(player, *state);
+        if (changed)
+        {
+            BeginAppearanceCollectionSync(player, *state);
+            if (ascensionCompatConfig.GetConfigValue<bool>(AscensionCompatConfig::UNLOCK_ALL_VANITY))
+                SendVanityCollection(player, *state);
+        }
         SendActiveAppearances(player, *state);
+        RefreshVisibleItems(player);
+        RefreshCosmetics(player, *state);
         RefreshIncarnations(player);
         return true;
     }
@@ -7593,7 +7696,7 @@ static bool LoadsCollectionsForBot(Player *player) {
             return 0;
 
         uint32 const appearanceId = state->ActiveAppearances[APPEARANCE_CATEGORY_SHADOWHOUND];
-        if (!state->CollectedAppearances.contains(appearanceId))
+        if (!state->CollectedAppearances.contains(appearanceId) && !state->DraftVanity.Contains(appearanceId))
             return 0;
 
         auto const appearance = _appearances.find(appearanceId);
@@ -7621,7 +7724,7 @@ static bool LoadsCollectionsForBot(Player *player) {
             return nullptr;
 
         uint32 const appearanceId = state->ActiveAppearances[category];
-        if (!state->CollectedAppearances.contains(appearanceId))
+        if (!state->CollectedAppearances.contains(appearanceId) && !state->DraftVanity.Contains(appearanceId))
             return nullptr;
 
         auto const appearance = _appearances.find(appearanceId);
@@ -7747,10 +7850,11 @@ static bool LoadsCollectionsForBot(Player *player) {
         return;
     }
 
-    bool const entitled =
+    bool const draftOnly = DraftOnlyVanityItem(*state, itemId);
+    bool const entitled = !draftOnly && (
         IsBankVanityItem(itemId)
             ? OwnsBankVanityItem(player, *state, itemId)
-            : ((unlockAll && !(AscensionFreePick::Applies(player) && Area52Master::Offers.contains(itemId))) || state->OwnedVanityItems.contains(itemId));
+            : ((unlockAll && !(AscensionFreePick::Applies(player) && Area52Master::Offers.contains(itemId))) || state->OwnedVanityItems.contains(itemId)));
     if (!entitled)
     {
       ChatHandler(player->GetSession())
@@ -8098,6 +8202,8 @@ private:
         }
     }
 
+#include "Area52FeaturedAuraAppearances.inc"
+
     void LoadWoodworkingAppearances(uint32 lastMappingId)
     {
         using VisualKey = std::tuple<uint32, uint32, uint32, uint32>;
@@ -8257,7 +8363,11 @@ private:
     for (auto const& [category, appearance] : state.DraftVanity.Applied)
       if (!state.CollectedAppearances.contains(appearance))
         appearances.push_back(appearance);
+    for (uint32 appearance : state.DraftVanity.Entitlements)
+      if (!state.CollectedAppearances.contains(appearance))
+        appearances.push_back(appearance);
     std::sort(appearances.begin(), appearances.end());
+    appearances.erase(std::unique(appearances.begin(), appearances.end()), appearances.end());
 
     state.PendingAppearanceAdds.clear();
     state.NextPendingAppearanceAdd = 0;
@@ -8492,6 +8602,7 @@ private:
     }
 
     GrantStarterVanityItems(player, state);
+    SynchronizeOwnedFeaturedAuraAppearances(player, state);
   }
 
   void GrantStarterVanityItems(Player *player, PlayerCollectionState &state) {
@@ -8833,7 +8944,8 @@ private:
         SendApplyResult(player, "APPLY_APPEARANCES_NOT_AVAILABLE_FOR_CLASS");
         return;
       }
-      if (cosmeticPet && !RealmAllows(appearance))
+      if (cosmeticPet && !RealmAllows(appearance) && !(AscensionFreePick::Applies(player) && categoryId == 33
+          && (state->DraftVanity.Entitlements.contains(appearanceId) || FeaturedCosmeticRewardSupported(appearance.TokenItem))))
       {
         SendApplyResult(player, "APPLY_APPEARANCES_NOT_REALM_APPROPRIATE");
         return;
@@ -8861,6 +8973,8 @@ private:
 
     for (auto const& [categoryId, category] : _petCategories)
     {
+      if (AscensionFreePick::Applies(player) && categoryId == 33)
+        continue;
       uint32 const token = requested[categoryId];
       if (!token || token == state->ActiveAppearances[categoryId])
         continue;
@@ -8875,19 +8989,38 @@ private:
     if (AscensionFreePick::Applies(player) && requested[33] && requested[33] != state->ActiveAppearances[33])
     {
       auto const& appearance = _appearances.at(requested[33]);
-      if (!appearance.BeastEntry || !state->CollectedAppearances.contains(requested[33]) ||
+      if (!appearance.BeastEntry ||
           !_beastCategory.AllowsClass(player->getClass()))
       {
         SendApplyResult(player, "APPLY_APPEARANCES_INVALID_SELECTION");
         return;
       }
-      if (char const* error = AscensionTaming::SelectWardrobeBeast(player, appearance.BeastEntry,
+      if (!state->CollectedAppearances.contains(requested[33]))
+      {
+        if (!state->DraftVanity.Contains(requested[33]) || !player->HasSpell(_beastCategory.FirstId) ||
+            !player->HasSpell(_beastCategory.SecondId) || !SelectArea52DraftBeast(player, appearance.BeastEntry))
+        {
+          SendApplyResult(player, "APPLY_APPEARANCES_INVALID_SELECTION");
+          return;
+        }
+      }
+      else if (char const* error = AscensionTaming::SelectWardrobeBeast(player, appearance.BeastEntry,
               _beastCategory.FirstId, _beastCategory.SecondId))
       {
         SendApplyResult(player, error);
         return;
       }
     }
+    if (!requested[33] && state->ActiveAppearances[33] && ActiveArea52DraftBeast(player) && !SelectArea52DraftBeast(player, 0))
+    {
+      SendApplyResult(player, "APPLY_APPEARANCES_INVALID_SELECTION");
+      return;
+    }
+    for (uint32 category = 1; category < requested.size(); ++category)
+      if (state->DraftVanity.Entitlements.contains(requested[category]) &&
+          !state->CollectedAppearances.contains(requested[category]) &&
+          !state->DraftVanity.Contains(state->ActiveAppearances[category]))
+        state->DraftVanity.Previous[category] = state->ActiveAppearances[category];
     state->ActiveAppearances = requested;
     SaveActiveAppearances(player, *state);
     RefreshIncarnations(player);
@@ -9071,7 +9204,8 @@ private:
         bool const sigil = std::binary_search(AscensionCollectibles::SigilVanityItems.begin(),
             AscensionCollectibles::SigilVanityItems.end(), itemId);
         bool const unlockAll = ascensionCompatConfig.GetConfigValue<bool>(AscensionCompatConfig::UNLOCK_ALL_VANITY);
-        if (state->OwnedVanityItems.contains(itemId) || (unlockAll && !sigil && !IsBankVanityItem(itemId)))
+        bool const draftAccess = DraftOnlyVanityItem(*state, itemId);
+        if (state->OwnedVanityItems.contains(itemId) || (unlockAll && !draftAccess && !sigil && !IsBankVanityItem(itemId)))
         {
             handler.SendSysMessage("You already own this item.");
             return;
@@ -9427,7 +9561,7 @@ private:
 
       vanityItems.erase(
           std::remove_if(vanityItems.begin(), vanityItems.end(),
-                         [player](uint32 itemId) { return IsBankVanityItem(itemId) || (AscensionFreePick::Applies(player) && Area52Master::Offers.contains(itemId)); }),
+                         [this, player, &state](uint32 itemId) { return DraftOnlyVanityItem(state, itemId) || IsBankVanityItem(itemId) || (AscensionFreePick::Applies(player) && Area52Master::Offers.contains(itemId)); }),
           vanityItems.end());
 
       for (uint32 itemId : state.OwnedVanityItems)
@@ -9484,7 +9618,7 @@ private:
         {
             uint32 id = state.ActiveAppearances[category];
             auto itr = _appearances.find(id);
-            if (state.CollectedAppearances.contains(id) && itr != _appearances.end() &&
+            if ((state.CollectedAppearances.contains(id) || state.DraftVanity.Contains(id)) && itr != _appearances.end() &&
                 itr->second.CosmeticSpell)
                 desired.insert(itr->second.CosmeticSpell);
         }
@@ -12779,3 +12913,13 @@ void ConfirmArea52MilestoneUnlock(Player* player, Area52MilestoneCollection cons
 }
 
 bool Area52MilestoneCatalogReady() { return AscensionCollectionService::Instance().MilestoneCatalogReady(); }
+
+bool Area52DraftOffersBeast(Player* player, uint32 entry)
+{
+    return AscensionCollectionService::Instance().DraftOffersBeast(player, entry);
+}
+
+bool Area52FeaturedCosmeticRewardSupported(uint32 item)
+{
+    return AscensionCollectionService::Instance().FeaturedCosmeticRewardSupported(item);
+}

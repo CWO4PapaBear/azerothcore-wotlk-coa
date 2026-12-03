@@ -73,9 +73,12 @@ void CharacterDatabaseConnection::DoPrepareStatements()
         "COALESCE(f.revision,(SELECT MAX(x.revision) FROM area52_build_revision x WHERE x.build_id=b.id))) "
         "AND (?=0 OR r.category=?) ORDER BY (b.owner_account=?) DESC,b.id DESC", CONNECTION_ASYNC);
     PrepareStatement(CHAR_SEL_A52_BUILD_OWNED,
-        "SELECT id FROM area52_build WHERE owner_account=? AND archived=0 ORDER BY id LIMIT 128", CONNECTION_ASYNC);
+        "SELECT b.id FROM area52_build b WHERE b.archived=0 AND (b.owner_account=? "
+        "OR (?=1 AND EXISTS(SELECT 1 FROM area52_build_archetype a WHERE a.build_id=b.id))) "
+        "ORDER BY b.id LIMIT 256", CONNECTION_ASYNC);
     PrepareStatement(CHAR_SEL_A52_BUILD_COUNT,
-        "SELECT COUNT(*),(SELECT COUNT(*) FROM area52_build WHERE id=?) "
+        "SELECT COUNT(*),(SELECT COUNT(*) FROM area52_build WHERE id=?),"
+        "(SELECT COUNT(*) FROM area52_build_archetype WHERE archetype_id=?) "
         "FROM area52_build WHERE owner_account=?", CONNECTION_ASYNC);
     PrepareStatement(CHAR_INS_A52_BUILD,
         "INSERT INTO area52_build(id,owner_account) VALUES (?,?)", CONNECTION_ASYNC);
@@ -93,7 +96,7 @@ void CharacterDatabaseConnection::DoPrepareStatements()
         CONNECTION_ASYNC);
     PrepareStatement(CHAR_SEL_A52_DRAFT_PET,
         "SELECT COALESCE(p.pet_number,0),COALESCE(p.previous_pet,0),COALESCE(p.build_id,0),"
-        "COALESCE(p.revision,0),COALESCE(p.permanent,0),EXISTS(SELECT 1 FROM character_pet cp WHERE cp.id=p.pet_number AND cp.owner=p.guid),p.guid IS NOT NULL AND p.pet_number IS NULL FROM (SELECT ? AS guid) c "
+        "COALESCE(p.revision,0),COALESCE(p.permanent,0),EXISTS(SELECT 1 FROM character_pet cp WHERE cp.id=p.pet_number AND cp.owner=p.guid),p.guid IS NOT NULL AND p.pet_number IS NULL,COALESCE((SELECT cp.entry FROM character_pet cp WHERE cp.id=p.pet_number AND cp.owner=p.guid),0) FROM (SELECT ? AS guid) c "
         "LEFT JOIN area52_draft_pet p ON p.guid=c.guid", CONNECTION_ASYNC);
     PrepareStatement(CHAR_INS_A52_DRAFT_PET,
         "INSERT INTO area52_draft_pet(guid,pet_number,previous_pet,build_id,revision) VALUES (?,?,?,?,?)",
@@ -114,10 +117,10 @@ void CharacterDatabaseConnection::DoPrepareStatements()
         "INSERT IGNORE INTO area52_draft_reward(guid,account,build_id,revision) "
         "SELECT ?,?,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM area52_draft_pet p "
         "JOIN character_pet cp ON cp.id=p.pet_number AND cp.owner=p.guid "
-        "WHERE p.guid=? AND p.build_id=? AND p.revision=?)", CONNECTION_ASYNC);
+        "WHERE p.guid=? AND p.build_id=? AND p.revision=? AND p.pet_number=? AND cp.entry=?)", CONNECTION_ASYNC);
     PrepareStatement(CHAR_UPD_A52_DRAFT_PET_REWARD,
         "UPDATE area52_draft_pet p JOIN area52_draft_reward r ON r.guid=p.guid AND r.build_id=p.build_id "
-        "AND r.revision=p.revision SET p.permanent=1 WHERE p.guid=? AND p.build_id=? AND p.revision=? AND r.account=? AND p.pet_number IS NOT NULL",
+        "AND r.revision=p.revision SET p.permanent=1 WHERE p.guid=? AND p.build_id=? AND p.revision=? AND r.account=? AND p.pet_number=?",
         CONNECTION_ASYNC);
     PrepareStatement(CHAR_INS_A52_DRAFT_REWARD_APPEARANCE,
         "INSERT IGNORE INTO account_appearance_collection(account_id,appearance_id,source_item) "
@@ -139,9 +142,17 @@ void CharacterDatabaseConnection::DoPrepareStatements()
         "INSERT INTO area52_build_featured(build_id,revision,featured_by_account) VALUES (?,?,?) "
         "ON DUPLICATE KEY UPDATE revision=VALUES(revision),featured_by_account=VALUES(featured_by_account),"
         "featured_at=CURRENT_TIMESTAMP", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_A52_BUILD_COMMITTED_REVISION,
+        "SELECT JSON_UNQUOTE(JSON_EXTRACT(document,'$.wire')),"
+        "CAST(JSON_UNQUOTE(JSON_EXTRACT(document,'$.editor_account')) AS UNSIGNED) "
+        "FROM area52_build_revision WHERE build_id=? AND revision=?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_GUARD_A52_BUILD_REVISION,
+        "UPDATE area52_build b SET owner_account=IF(b.owner_account=? AND b.archived=0 "
+        "AND COALESCE((SELECT MAX(r.revision) FROM area52_build_revision r WHERE r.build_id=b.id),0)=?,"
+        "?,NULL) WHERE b.id=?", CONNECTION_ASYNC);
     PrepareStatement(CHAR_INS_A52_BUILD_REVISION,
         "INSERT INTO area52_build_revision(build_id,revision,category,name,document) "
-        "SELECT b.id,?,?,?,JSON_OBJECT('wire',?) FROM area52_build b WHERE b.id=? AND b.owner_account=? "
+        "SELECT b.id,?,?,?,JSON_OBJECT('wire',?,'editor_account',?) FROM area52_build b WHERE b.id=? AND b.owner_account=? "
         "AND b.archived=0 AND COALESCE((SELECT MAX(r.revision) FROM area52_build_revision r "
         "WHERE r.build_id=b.id),0)=?", CONNECTION_ASYNC);
 

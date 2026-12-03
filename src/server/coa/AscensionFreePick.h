@@ -22,6 +22,7 @@ constexpr bool IsDarkRangerMoltenCore(std::uint32_t aura, std::uint32_t spell)
 }
 
 constexpr std::uint32_t DarkfallDamageKey = 0xDA520003;
+constexpr std::uint32_t SoulLeechCriticalCastKey = 830299;
 
 // Per-effect launch input. Set by AP-producing damage scripts, cleared for each target/effect.
 constexpr std::uint32_t AgilityEffectDamageKey = 0xA520C001;
@@ -108,6 +109,7 @@ private:
 bool IsTalentRank(Player const* player, std::uint32_t spell);
 bool CanLearnSpell(Player const* player, std::uint32_t spell, bool temporary, bool alreadyOwned);
 bool SynchronizeLinkedSpells(Player* player);
+bool SynchronizeSharedTalentBuffs(Player* player);
 bool CanTrainCompanion(Player const* player, std::uint32_t spell);
 bool LearnCompanion(Player* player, std::uint32_t spell);
 bool RemoveQuestGrantedClassSpells(Player* player);

@@ -1,3 +1,4 @@
+#include "../../coa/Area52ArcaneBlast.h"
 #include "../../coa/Area52HolyContracts.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
@@ -2973,10 +2974,16 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
             // damage result for other scripts, and do not infer damage from
             // later health deltas that can include triggered heals or damage.
             uint32 const healthBeforeDamage = unitTarget->GetHealth();
+            bool const area52ExecuteCapstone = unitTarget->HealthBelowPct(20) && caster->HasAura(820503) &&
+                AscensionFreePick::Applies(caster->ToPlayer()) &&
+                (caster->ToPlayer()->MatchesSpellInteraction(m_spellInfo->Id, 5308) ||
+                    caster->ToPlayer()->MatchesSpellInteraction(m_spellInfo->Id, 20647));
             std::optional<uint32> damageForHealthLeech;
             caster->DealSpellDamage(&damageInfo, true, this, &scriptDamageResult, &damageForHealthLeech);
             m_scriptHealthLeechDamage = damageForHealthLeech.value_or(
                 std::min(scriptDamageResult, healthBeforeDamage));
+            if (area52ExecuteCapstone && scriptDamageResult)
+                caster->CastSpell(caster, 820504, true, nullptr, caster->GetAuraEffect(820503, EFFECT_2));
 
             // do procs after damage, eg healing effects
             // no need to check if target is alive, done in procdamageandspell
@@ -3257,6 +3264,9 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
 
             if (m_spellAura)
             {
+                Area52ArcaneBlast::CaptureAura(m_spellAura, m_originalCaster,
+                    GetScriptValue(Area52ArcaneBlast::SnapshotKey));
+
                 if (AscensionFreePick::Applies(m_caster->ToPlayer()) &&
                     sSpellMgr->GetFirstSpellInChain(aurSpellInfo->Id) == 53301)
                 {
@@ -3607,6 +3617,9 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
     if (triggeredByAura)
     {
         m_triggeredByAuraSpell.Init(triggeredByAura);
+        if (!GetScriptValue(Area52ArcaneBlast::SnapshotKey))
+            if (uint64 snapshot = triggeredByAura->GetBase()->GetScriptValue(Area52ArcaneBlast::SnapshotKey))
+                SetScriptValue(Area52ArcaneBlast::SnapshotKey, snapshot);
         if (m_spellInfo->Id == 53352)
             thrillRefund = triggeredByAura->GetBase()->thrillRefund;
 
@@ -4106,6 +4119,8 @@ void Spell::_cast(bool skipCheck)
                 m_appliedMods.insert(favor->GetBase());
             }
 
+    Area52ArcaneBlast::CaptureCast(this, m_caster->ToPlayer());
+
     HandleLaunchPhase();
 
     // we must send smsg_spell_go packet before m_castItem delete in TakeCastItem()...
@@ -4445,12 +4460,28 @@ void Spell::_handle_immediate_phase()
 void Spell::_handle_finish_phase()
 {
     // Take for real after all targets are processed
-    if (m_needComboPoints)
+    if (m_needComboPoints && !(AscensionFreePick::Applies(m_caster->ToPlayer()) &&
+        m_spellInfo->GetFirstRankSpell()->Id == 954553))
     {
         if (m_caster->HasPlayerComboPoints() && m_spellInfo->GetFirstRankSpell()->Id == 7384)
             m_caster->ClearTargetComboPoints();
         else
-            m_caster->ClearComboPoints();
+        {
+            Player* player = m_caster->ToPlayer();
+            bool const area52 = AscensionFreePick::Applies(player);
+            AuraEffect const* precision = area52 ?
+                m_caster->GetAuraEffect(760089, EFFECT_1, m_caster->GetGUID()) : nullptr;
+            if (area52 && !precision)
+                precision = m_caster->GetAuraEffect(760088, EFFECT_1, m_caster->GetGUID());
+            bool const retain = precision && roll_chance_i(std::clamp(precision->GetAmount(), 0, 100));
+            if (!retain)
+            {
+                uint8 const spent = player ? player->GetComboPoints() : 0;
+                m_caster->ClearComboPoints();
+                if (area52 && spent && player->HasAura(61331))
+                    player->ModifySpellCooldown(760080, -2000 * int32(spent));
+            }
+        }
     }
 
     // Real add combo points from effects
@@ -8867,6 +8898,16 @@ void Spell::DoAllEffectOnLaunchTarget(TargetInfo& targetInfo, float* multiplier)
         Area52Holy::DamagingSpell(m_spellInfo))
         if (AuraEffect const* illumination = caster->GetAuraEffect(31842, EFFECT_2))
             critChance += illumination->GetAmount();
+    if (AscensionFreePick::Applies(caster->ToPlayer()) && targetInfo.damage < 0 &&
+        m_spellInfo->DmgClass == SPELL_DAMAGE_CLASS_MAGIC && Area52Holy::DamagingSpell(m_spellInfo))
+        critChance -= caster->GetTotalAuraModifier(SPELL_AURA_MOD_SPELL_CRIT_CHANCE, [](AuraEffect const* effect)
+        {
+            return effect->GetId() == 57529 || effect->GetId() == 57531;
+        });
+    if (caster == m_caster && AscensionFreePick::Applies(caster->ToPlayer()) && caster->HasAura(30296) &&
+        targetInfo.damage > 0 && m_spellInfo->IsCritCapable() &&
+        !m_spellInfo->HasAttribute(SPELL_ATTR2_CANT_CRIT) && m_spellInfo->DmgClass != SPELL_DAMAGE_CLASS_NONE)
+        critChance += GetScriptValue(AscensionFreePick::SoulLeechCriticalCastKey);
     sScriptMgr->OnSpellCritChance(this, unit, critChance);
     critChance = unit->SpellTakenCritChance(caster, m_spellInfo, m_spellSchoolMask, critChance, m_attackType, false);
     if (caster == m_caster && AscensionFreePick::Applies(caster->ToPlayer()) &&
@@ -9001,6 +9042,9 @@ void Spell::SetSpellValue(SpellValueMod mod, int32 value)
 {
     switch (mod)
     {
+        case SPELLVALUE_AREA52_ARCANE_BLAST_SNAPSHOT:
+            SetScriptValue(Area52ArcaneBlast::SnapshotKey, uint64(std::max(0, value)));
+            break;
         case SPELLVALUE_AREA52_AGILITY_BASE_DAMAGE:
             m_area52AgilityBaseDamage = std::max(0, value);
             break;

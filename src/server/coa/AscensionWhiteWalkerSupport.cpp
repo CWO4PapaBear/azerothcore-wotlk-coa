@@ -702,7 +702,9 @@ class aura_area52_cold_blood_support : public AuraScript
 
     void Remove(AuraEffect const*, AuraEffectHandleModes)
     {
-        GetTarget()->RemoveAurasDueToSpell(AscensionWhiteWalkerSupport::ColdBloodSupport, GetTarget()->GetGUID());
+        Player* player = GetTarget()->ToPlayer();
+        if (!player || !player->HasSpell(AscensionWhiteWalkerSupport::ColdBloodSupport))
+            GetTarget()->RemoveAurasDueToSpell(AscensionWhiteWalkerSupport::ColdBloodSupport, GetTarget()->GetGUID());
     }
 
     void Register() override
@@ -767,19 +769,18 @@ class spell_area52_roll_the_bones : public SpellScript
 
     bool Validate(SpellInfo const*) override
     {
-        return ValidateSpellInfo({ AscensionWhiteWalkerSupport::RollTheBonesLesser,
-            AscensionWhiteWalkerSupport::RollTheBonesGreater });
+        return ValidateSpellInfo(AscensionWhiteWalkerSupport::RollTheBonesEnhancements);
     }
 
-    bool Load() override { return Area52Enabled; }
+    bool Load() override { return AscensionFreePick::Enabled(); }
 
     void Enhance(SpellEffIndex index)
     {
         PreventHitDefaultEffect(index);
         Unit* caster = GetCaster();
-        caster->RemoveAurasDueToSpell(AscensionWhiteWalkerSupport::RollTheBonesLesser, caster->GetGUID());
-        caster->RemoveAurasDueToSpell(AscensionWhiteWalkerSupport::RollTheBonesGreater, caster->GetGUID());
-        caster->CastSpell(caster, AscensionWhiteWalkerSupport::RollTheBonesEnhancement(urand(0, 1)),
+        for (uint32 enhancement : AscensionWhiteWalkerSupport::RollTheBonesEnhancements)
+            caster->RemoveAurasDueToSpell(enhancement, caster->GetGUID());
+        caster->CastSpell(caster, AscensionWhiteWalkerSupport::RollTheBonesEnhancement(urand(0, 7)),
             TRIGGERED_FULL_MASK);
     }
 

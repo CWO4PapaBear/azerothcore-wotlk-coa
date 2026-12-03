@@ -186,8 +186,9 @@ namespace
     void PublishScope()
     {
         auto scope = std::make_unique<ScalingScope>();
-        for (uint32 mapId : ConfigIds("DestinyWeaver.Scaling.WorldMaps", "0 1"))
-            scope->WorldMaps.insert(mapId);
+        for (uint32 mapId = 0; mapId < sMapStore.GetNumRows(); ++mapId)
+            if (MapEntry const* entry = sMapStore.LookupEntry(mapId); entry && entry->IsWorldMap())
+                scope->WorldMaps.insert(entry->MapID);
 
         std::unordered_map<uint32, LocalLevelScaling::LevelBand> const configured = ConfigBands();
         std::vector<uint32> dungeonIds = ConfigIds("DestinyWeaver.Scaling.DungeonIds", DEFAULT_SCALING_DUNGEONS);
@@ -1051,6 +1052,7 @@ public:
         double const total = double(damage) * view.DamageDealtToPool + remainder->Value;
         uint32 const whole = uint32(total);
         remainder->Value = total - whole;
+        LocalLevelScaling::NotePoolConversion(attacker, victim, damage, whole);
         return whole;
     }
 

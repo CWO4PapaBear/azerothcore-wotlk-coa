@@ -87,6 +87,8 @@ inline bool ProjectCreationPreview(CreationPreviewRow& row, std::string_view des
         row[25] = row[26] = 0;
     if (selection.Weapons == 1 || selection.Weapons == 3)
         row[27] = 0;
+    if (description.find("###AREA52_FEATURED_AURA\n") != std::string_view::npos)
+        row[11] = items[14] ? FindFeaturedAura(items[14])->Effect : 0;
     if (preview[0] != FeaturedPreviewDefault)
         row[13] = preview[0];
     return true;
@@ -94,5 +96,5 @@ inline bool ProjectCreationPreview(CreationPreviewRow& row, std::string_view des
 }
 
 class WorldSession;
-void SendArea52CreationPreview(WorldSession* session);
+void SendArea52CreationPreview(WorldSession* session, bool sceneOnly = false);
 #endif

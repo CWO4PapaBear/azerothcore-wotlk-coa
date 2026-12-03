@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "../../coa/Area52ArcaneBlast.h"
 #include "Containers.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
@@ -587,7 +588,7 @@ class spell_dru_glyph_of_starfire : public SpellScript
                 uint32 countMax = aura->GetSpellInfo()->GetMaxDuration() + 9000;
                 if (caster->HasAura(SPELL_DRUID_INCREASED_MOONFIRE_DURATION))
                     countMax += 3000;
-                if (caster->HasAura(SPELL_DRUID_NATURES_SPLENDOR))
+                if (caster->HasAura(AscensionFreePick::Applies(caster->ToPlayer()) ? 857866 : SPELL_DRUID_NATURES_SPLENDOR))
                     countMax += 3000;
 
                 if (countMin < countMax)
@@ -1035,7 +1036,11 @@ class spell_dru_starfall_dummy : public SpellScript
         if (caster->HasUnitState(UNIT_STATE_CONTROLLED))
             return;
 
-        caster->CastSpell(GetHitUnit(), uint32(GetEffectValue()), true);
+        if (uint64 snapshot = GetSpell()->GetScriptValue(Area52ArcaneBlast::SnapshotKey))
+            caster->CastCustomSpell(uint32(GetEffectValue()), SPELLVALUE_AREA52_ARCANE_BLAST_SNAPSHOT,
+                int32(snapshot), GetHitUnit(), true);
+        else
+            caster->CastSpell(GetHitUnit(), uint32(GetEffectValue()), true);
     }
 
     void Register() override

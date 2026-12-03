@@ -1278,6 +1278,12 @@ bool AuraEffect::IsAffectedOnSpell(SpellInfo const* spell) const
         !(GetMiscValue() & spell->GetSchoolMask()))
         return false;
 
+    // Area52 Orb vulnerability recognizes all Arcane spells from its caster.
+    // Keep the school check above and the original family rules for other modes.
+    if (GetId() == 955054)
+        if (Unit* caster = GetCaster(); caster && AscensionFreePick::Applies(caster->ToPlayer()))
+            return true;
+
     // Check family name and EffectClassMask
     if (!spell->IsAffected(m_spellInfo->SpellFamilyName, m_spellInfo->Effects[m_effIndex].SpellClassMask))
         return false;
@@ -1697,6 +1703,18 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
             spellId2 = 54879;
             break;
         case FORM_SPIRITOFREDEMPTION:
+            if (GetId() == 27727 && AscensionFreePick::Applies(target->ToPlayer()))
+            {
+                target->SetControlled(apply, UNIT_STATE_ROOT);
+                if (apply)
+                {
+                    target->SetUnitFlag(UNIT_FLAG_PACIFIED);
+                    target->AttackStop();
+                }
+                else if (!target->HasPacifyAura() && !target->HasPacifySilenceAura())
+                    target->RemoveUnitFlag(UNIT_FLAG_PACIFIED);
+                break;
+            }
             spellId  = 27792;
             spellId2 = 27795;                               // must be second, this important at aura remove to prevent to early iterator invalidation.
             break;
@@ -3561,7 +3579,8 @@ void AuraEffect::HandleAuraModPacify(AuraApplication const* aurApp, uint8 mode, 
     else
     {
         // do not remove unit flag if there are more than this auraEffect of that kind on unit on unit
-        if (target->HasPacifyAura() || target->HasPacifySilenceAura())
+        if (target->HasPacifyAura() || target->HasPacifySilenceAura() ||
+            (target->HasAura(27727) && AscensionFreePick::Applies(target->ToPlayer())))
             return;
         target->RemoveUnitFlag(UNIT_FLAG_PACIFIED);
     }
@@ -5553,6 +5572,8 @@ void AuraEffect::HandleShieldBlockValuePercent(AuraApplication const* aurApp, ui
 
 void AuraEffect::HandleModPowerCostPCT(AuraApplication const* aurApp, uint8 mode, bool apply) const
 {
+    if (GetId() == 27727 && AscensionFreePick::Applies(aurApp->GetTarget()->ToPlayer()))
+        return;
     if (!(mode & AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK))
         return;
 

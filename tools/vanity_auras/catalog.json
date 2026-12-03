@@ -1,0 +1,591 @@
+{
+  "schema": 1,
+  "template_item": 558679,
+  "template_spell": 364020,
+  "auras": [
+    {
+      "item": 1617000,
+      "spell": 991700,
+      "visual": 400500,
+      "kit": 400500,
+      "vanity_row": 700500,
+      "source_kit": 200566,
+      "sources": [
+        809897
+      ],
+      "name": "Naturalist Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999546
+    },
+    {
+      "item": 1617001,
+      "spell": 991701,
+      "visual": 400501,
+      "kit": 400501,
+      "vanity_row": 700501,
+      "source_kit": 99,
+      "sources": [
+        635
+      ],
+      "name": "Holy Light Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999547
+    },
+    {
+      "item": 1617002,
+      "spell": 991702,
+      "visual": 400502,
+      "kit": 400502,
+      "vanity_row": 700502,
+      "source_kit": 200571,
+      "sources": [
+        809888
+      ],
+      "name": "Eternal Caretaker Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999548
+    },
+    {
+      "item": 1617003,
+      "spell": 991703,
+      "visual": 400503,
+      "kit": 400503,
+      "vanity_row": 700503,
+      "source_kit": 200577,
+      "sources": [
+        809895
+      ],
+      "name": "Sacred Sentinel Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999549
+    },
+    {
+      "item": 1617004,
+      "spell": 991704,
+      "visual": 400504,
+      "kit": 400504,
+      "vanity_row": 700504,
+      "source_kit": 119555,
+      "sources": [
+        954861
+      ],
+      "name": "Healing Rain Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999550
+    },
+    {
+      "item": 1617005,
+      "spell": 991705,
+      "visual": 400505,
+      "kit": 400505,
+      "vanity_row": 700505,
+      "source_kit": 200567,
+      "sources": [
+        809887
+      ],
+      "name": "Grove Warden Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999551
+    },
+    {
+      "item": 1617006,
+      "spell": 991706,
+      "visual": 400506,
+      "kit": 400506,
+      "vanity_row": 700506,
+      "source_kit": 193,
+      "sources": [
+        2006,
+        270182
+      ],
+      "name": "Resurrection Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999552
+    },
+    {
+      "item": 1617007,
+      "spell": 991707,
+      "visual": 400507,
+      "kit": 400507,
+      "vanity_row": 700507,
+      "source_kit": 200568,
+      "sources": [
+        809893
+      ],
+      "name": "Cryotherapist Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999553
+    },
+    {
+      "item": 1617008,
+      "spell": 991708,
+      "visual": 400508,
+      "kit": 400508,
+      "vanity_row": 700508,
+      "source_kit": 200575,
+      "sources": [
+        809898
+      ],
+      "name": "Grove Ranger Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999554
+    },
+    {
+      "item": 1617009,
+      "spell": 991709,
+      "visual": 400509,
+      "kit": 400509,
+      "vanity_row": 700509,
+      "source_kit": 75281,
+      "sources": [
+        276343
+      ],
+      "name": "Align Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999555
+    },
+    {
+      "item": 1617010,
+      "spell": 991710,
+      "visual": 400510,
+      "kit": 400510,
+      "vanity_row": 700510,
+      "source_kit": 200564,
+      "sources": [
+        809891
+      ],
+      "name": "Flame Sage Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999556
+    },
+    {
+      "item": 1617011,
+      "spell": 991711,
+      "visual": 400511,
+      "kit": 400511,
+      "vanity_row": 700511,
+      "source_kit": 200570,
+      "sources": [
+        809892,
+        809901
+      ],
+      "name": "Vampire Lord Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999557
+    },
+    {
+      "item": 1617012,
+      "spell": 991712,
+      "visual": 400512,
+      "kit": 400512,
+      "vanity_row": 700512,
+      "source_kit": 140821,
+      "sources": [
+        900972
+      ],
+      "name": "Blade Warden Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999558
+    },
+    {
+      "item": 1617013,
+      "spell": 991713,
+      "visual": 400513,
+      "kit": 400513,
+      "vanity_row": 700513,
+      "source_kit": 200581,
+      "sources": [
+        809904
+      ],
+      "name": "Carnage Incarnate Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999559
+    },
+    {
+      "item": 1617014,
+      "spell": 991714,
+      "visual": 400514,
+      "kit": 400514,
+      "vanity_row": 700514,
+      "source_kit": 200561,
+      "sources": [
+        900975
+      ],
+      "name": "Swashbuckler Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999560
+    },
+    {
+      "item": 1617015,
+      "spell": 991715,
+      "visual": 400515,
+      "kit": 400515,
+      "vanity_row": 700515,
+      "source_kit": 200586,
+      "sources": [
+        809909
+      ],
+      "name": "Relentless Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999561
+    },
+    {
+      "item": 1617016,
+      "spell": 991716,
+      "visual": 400516,
+      "kit": 400516,
+      "vanity_row": 700516,
+      "source_kit": 116860,
+      "sources": [
+        965425
+      ],
+      "name": "Recuperate Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999562
+    },
+    {
+      "item": 1617017,
+      "spell": 991717,
+      "visual": 400517,
+      "kit": 400517,
+      "vanity_row": 700517,
+      "source_kit": 21778,
+      "sources": [
+        283392
+      ],
+      "name": "Blazing Barrier Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999563
+    },
+    {
+      "item": 1617018,
+      "spell": 991718,
+      "visual": 400518,
+      "kit": 400518,
+      "vanity_row": 700518,
+      "source_kit": 52091,
+      "sources": [
+        701463
+      ],
+      "name": "Mana-forged Barrier Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999564
+    },
+    {
+      "item": 1617019,
+      "spell": 991721,
+      "visual": 400519,
+      "kit": 400519,
+      "vanity_row": 700519,
+      "source_kit": 200580,
+      "sources": [
+        809903
+      ],
+      "name": "Crimson Champion Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999565
+    },
+    {
+      "item": 1617020,
+      "spell": 991722,
+      "visual": 400520,
+      "kit": 400520,
+      "vanity_row": 700520,
+      "source_kit": 200574,
+      "sources": [
+        809890
+      ],
+      "name": "Storm Giant / Stormguard Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999566
+    },
+    {
+      "item": 1617021,
+      "spell": 991723,
+      "visual": 400521,
+      "kit": 400521,
+      "vanity_row": 700521,
+      "source_kit": 200563,
+      "sources": [
+        809889
+      ],
+      "name": "Ice-Bound Warden Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999567
+    },
+    {
+      "item": 1617022,
+      "spell": 991724,
+      "visual": 400522,
+      "kit": 400522,
+      "vanity_row": 700522,
+      "source_kit": 200587,
+      "sources": [
+        809910
+      ],
+      "name": "Plague Bear Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999568
+    },
+    {
+      "item": 1617023,
+      "spell": 991725,
+      "visual": 400523,
+      "kit": 400523,
+      "vanity_row": 700523,
+      "source_kit": 3129,
+      "sources": [
+        15473
+      ],
+      "name": "Shadowform Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999569
+    },
+    {
+      "item": 1617024,
+      "spell": 991726,
+      "visual": 400524,
+      "kit": 400524,
+      "vanity_row": 700524,
+      "source_kit": 99692,
+      "sources": [
+        277080
+      ],
+      "name": "Thunder Hide Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999570
+    },
+    {
+      "item": 1617025,
+      "spell": 991727,
+      "visual": 400525,
+      "kit": 400525,
+      "vanity_row": 700525,
+      "source_kit": 21755,
+      "sources": [
+        271895
+      ],
+      "name": "Dragon Roar Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999571
+    },
+    {
+      "item": 1617026,
+      "spell": 991728,
+      "visual": 400526,
+      "kit": 400526,
+      "vanity_row": 700526,
+      "source_kit": 200584,
+      "sources": [
+        809907
+      ],
+      "name": "Evoker Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999572
+    },
+    {
+      "item": 1617027,
+      "spell": 991729,
+      "visual": 400527,
+      "kit": 400527,
+      "vanity_row": 700527,
+      "source_kit": 200592,
+      "sources": [
+        809913
+      ],
+      "name": "Druid of the Eclipse Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999573
+    },
+    {
+      "item": 1617028,
+      "spell": 991730,
+      "visual": 400528,
+      "kit": 400528,
+      "vanity_row": 700528,
+      "source_kit": 3709,
+      "sources": [
+        45438
+      ],
+      "name": "Ice Block Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999574
+    },
+    {
+      "item": 1617029,
+      "spell": 991731,
+      "visual": 400529,
+      "kit": 400529,
+      "vanity_row": 700529,
+      "source_kit": 200585,
+      "sources": [
+        809908
+      ],
+      "name": "Stormcaller Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999575
+    },
+    {
+      "item": 1617030,
+      "spell": 991732,
+      "visual": 400530,
+      "kit": 400530,
+      "vanity_row": 700530,
+      "source_kit": 184,
+      "sources": [
+        585
+      ],
+      "name": "Smite Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999576
+    },
+    {
+      "item": 1617031,
+      "spell": 991733,
+      "visual": 400531,
+      "kit": 400531,
+      "vanity_row": 700531,
+      "source_kit": 200573,
+      "sources": [
+        809894
+      ],
+      "name": "White Walker Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999577
+    },
+    {
+      "item": 1617032,
+      "spell": 991734,
+      "visual": 400532,
+      "kit": 400532,
+      "vanity_row": 700532,
+      "source_kit": 235,
+      "sources": [
+        12654
+      ],
+      "name": "Ignite Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999578
+    },
+    {
+      "item": 1617033,
+      "spell": 991735,
+      "visual": 400533,
+      "kit": 400533,
+      "vanity_row": 700533,
+      "source_kit": 200578,
+      "sources": [
+        809896
+      ],
+      "name": "Divine Sentinel Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999579
+    },
+    {
+      "item": 1617034,
+      "spell": 991736,
+      "visual": 400534,
+      "kit": 400534,
+      "vanity_row": 700534,
+      "source_kit": 200576,
+      "sources": [
+        809900
+      ],
+      "name": "Dark Ranger Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999580
+    },
+    {
+      "item": 1617035,
+      "spell": 991737,
+      "visual": 400535,
+      "kit": 400535,
+      "vanity_row": 700535,
+      "source_kit": 200572,
+      "sources": [
+        809899
+      ],
+      "name": "Wind Berserker Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999581
+    },
+    {
+      "item": 1617036,
+      "spell": 991738,
+      "visual": 400536,
+      "kit": 400536,
+      "vanity_row": 700536,
+      "source_kit": 200582,
+      "sources": [
+        809905
+      ],
+      "name": "Storm Giant Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999582
+    },
+    {
+      "item": 1617037,
+      "spell": 991739,
+      "visual": 400537,
+      "kit": 400537,
+      "vanity_row": 700537,
+      "source_kit": 200583,
+      "sources": [
+        809906
+      ],
+      "name": "Fel Apostate Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999583
+    },
+    {
+      "item": 1617038,
+      "spell": 991740,
+      "visual": 400538,
+      "kit": 400538,
+      "vanity_row": 700538,
+      "source_kit": 355124,
+      "sources": [
+        271153
+      ],
+      "name": "Living Lightning Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999584
+    },
+    {
+      "item": 1617039,
+      "spell": 991741,
+      "visual": 400539,
+      "kit": 400539,
+      "vanity_row": 700539,
+      "source_kit": 10149,
+      "sources": [
+        47585
+      ],
+      "name": "Dispersion Aura",
+      "bazaar_tokens": 2000,
+      "appearance": 1999585
+    }
+  ],
+  "unsupported": [
+    {
+      "spell": 283692,
+      "name": "Avatar of Lightning",
+      "reason": "No state/precast particle kit in the Character Creation renderer; no equivalent aura generated."
+    },
+    {
+      "spell": 282867,
+      "name": "Fiery Charge",
+      "reason": "No state/precast particle kit in the Character Creation renderer; no equivalent aura generated."
+    },
+    {
+      "spell": 53351,
+      "name": "Kill Shot",
+      "reason": "No state/precast particle kit in the Character Creation renderer; no equivalent aura generated."
+    },
+    {
+      "spell": 1495,
+      "name": "Mongoose Bite",
+      "reason": "No state/precast particle kit in the Character Creation renderer; no equivalent aura generated."
+    }
+  ]
+}

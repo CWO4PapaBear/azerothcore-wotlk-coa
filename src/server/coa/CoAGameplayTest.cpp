@@ -1119,6 +1119,9 @@ struct Actor
     uint32 whoResponses = 0;
     uint32 lootReceived = 0;
     std::array<uint32, 2> meleeAttacksByHand{};
+    std::array<uint32, 2> meleeMissesDealtByHand{};
+    std::array<uint32, 2> meleeDodgesDealtByHand{};
+    std::array<uint32, 2> meleeParriesDealtByHand{};
     std::map<ObjectGuid, uint32> meleeAttacksTakenFrom;
     std::map<std::pair<ObjectGuid, uint8>, uint32> meleeVictimStatesTakenFrom;
     std::map<ObjectGuid, MeleeOutcomes> meleeOutcomesByAttacker;
@@ -1675,6 +1678,16 @@ void ObservePacket(Actor& actor, WorldPacket const& packet)
         }
         if (damage && (hitInfo & HITINFO_BLOCK))
             ++outcome.blocked;
+        if (attacker == actor.guid)
+        {
+            uint8 const hand = hitInfo & HITINFO_OFFHAND ? OFF_ATTACK : BASE_ATTACK;
+            if ((hitInfo & HITINFO_MISS) && victimState != VICTIMSTATE_EVADES)
+                ++actor.meleeMissesDealtByHand[hand];
+            if (victimState == VICTIMSTATE_DODGE)
+                ++actor.meleeDodgesDealtByHand[hand];
+            if (victimState == VICTIMSTATE_PARRY)
+                ++actor.meleeParriesDealtByHand[hand];
+        }
     }
 
     ++actor.packetOrdinal;
@@ -3985,7 +3998,7 @@ private:
             return sScriptMgr->OnPlayerGetGameModeMask(unit->ToPlayer()).value_or(0);
         if (metric == "spell_proc_chance")
         {
-            SpellProcEntry const* entry = sSpellMgr->GetSpellProcEntry(spell);
+            SpellProcEntry const* entry = sSpellMgr->GetSpellProcEntryForActor(spell, unit->ToPlayer());
             Require(entry != nullptr, "Spell has no proc entry");
             return entry->Chance;
         }
@@ -5201,6 +5214,24 @@ private:
             uint32 school = step.get<uint32>("school");
             Require(school > SPELL_SCHOOL_NORMAL && school < MAX_SPELL_SCHOOL, "Invalid spell power school");
             return player->SpellBaseDamageBonusDone(SpellSchoolMask(1 << school));
+        }
+        if (metric == "melee_misses_dealt" || metric == "melee_dodges_dealt" || metric == "melee_parries_dealt")
+        {
+            Actor const& actor = _actors.at(step.get<std::string>("actor"));
+            auto const& counts = metric == "melee_misses_dealt" ? actor.meleeMissesDealtByHand
+                : metric == "melee_dodges_dealt" ? actor.meleeDodgesDealtByHand : actor.meleeParriesDealtByHand;
+            if (auto hand = step.get_optional<uint32>("hand"))
+            {
+                Require(*hand < 2, "Melee hand must be main hand or off hand");
+                return counts[*hand];
+            }
+            return counts[BASE_ATTACK] + counts[OFF_ATTACK];
+        }
+        if (metric == "combat_rating_bonus")
+        {
+            uint32 rating = step.get<uint32>("rating");
+            Require(rating < MAX_COMBAT_RATING, "Invalid combat rating");
+            return player->GetRatingBonusValue(CombatRating(rating));
         }
         if (metric == "combat_rating")
         {
@@ -6719,11 +6750,39 @@ private:
         throw std::runtime_error("Unknown metric: " + metric);
     }
 
+    bool AttackUntilSwings(Tree const& step, Tree& record)
+    {
+        std::string const actorId = step.get<std::string>("actor");
+        Actor const& actor = _actors.at(actorId);
+        Player* player = GetPlayer(actorId);
+        Unit* target = GetUnit(step.get<std::string>("target"));
+        uint32 const wanted = step.get<uint32>("swings");
+        uint64 const timeoutMs = step.get<uint32>("timeout_ms");
+        uint32 const hand = step.get<uint32>("hand", 0);
+        Require(wanted > 0 && hand < 2, "Invalid attack_until_swings parameters");
+        if (!_swingWaitStarted)
+        {
+            Require(player->IsValidAttackTarget(target), "Invalid melee attack target");
+            _swingWaitStarted = true;
+            _swingStartCount = actor.meleeAttacksByHand[hand];
+            SubmitAttackSwing(player, target);
+        }
+        uint32 const done = actor.meleeAttacksByHand[hand] - _swingStartCount;
+        if (done < wanted && GameElapsed(_stepTime) < timeoutMs)
+            return false;
+        WorldPacket packet(CMSG_ATTACKSTOP, 0);
+        player->GetSession()->HandleAttackStopOpcode(packet);
+        record.put("swings", done);
+        record.put("stopped", done >= wanted ? "swings" : "timeout");
+        return true;
+    }
+
     void RunStep(Tree const& step)
     {
         if (!_stepStarted)
         {
             _stepStarted = true;
+            _swingWaitStarted = false;
             _stepTime = GameTime::Now();
         }
         std::string action = step.get<std::string>("action");
@@ -6734,6 +6793,11 @@ private:
         if (action == "wait")
         {
             if (GameElapsed(_stepTime) < step.get<uint32>("ms"))
+                return;
+        }
+        else if (action == "attack_until_swings")
+        {
+            if (!AttackUntilSwings(step, record))
                 return;
         }
         else if (action == "client_packet")
@@ -8833,6 +8897,8 @@ private:
     bool _stepStarted = false;
     bool _talentRequestSent = false;
     uint32 _talentResultsBefore = 0;
+    bool _swingWaitStarted = false;
+    uint32 _swingStartCount = 0;
     bool _characterQueueMarked = false;
     bool _characterQueueReached = false;
     bool _measured = false;

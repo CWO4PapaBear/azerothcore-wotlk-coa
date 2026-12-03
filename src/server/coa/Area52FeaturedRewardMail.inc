@@ -43,7 +43,7 @@ void DeliverFeaturedRewards(Player* player, State& state)
         return;
     }
     std::uint32_t level = 0;
-    for (std::size_t i = 0; i < items.size(); ++i)
+    for (std::size_t i = 0; i < FeaturedRewardLevels.size(); ++i)
         if (items[i] && FeaturedRewardLevels[i] <= player->GetLevel()
             && !state.RewardLevels.contains(FeaturedRewardLevels[i])
             && (!level || FeaturedRewardLevels[i] < level))
@@ -62,7 +62,7 @@ void DeliverFeaturedRewards(Player* player, State& state)
     mail.deliver_time = GameTime::GetGameTime().count();
     mail.expire_time = mail.deliver_time + 90 * DAY;
     mail.state = MAIL_STATE_UNCHANGED;
-    for (std::size_t i = 0; i < items.size(); ++i)
+    for (std::size_t i = 0; i < FeaturedRewardLevels.size(); ++i)
         if (items[i] && FeaturedRewardLevels[i] == level)
         {
             std::unique_ptr<Item> item(Item::CreateItem(items[i], 1, player));

@@ -52,13 +52,8 @@ DestinyWeaver.LevelScaling.Default = 1
 
 DestinyWeaver.Scaling.Offset = 4
 
-#    DestinyWeaver.Scaling.WorldMaps
-#        Description: The open-world maps whose creatures scale, as space-separated map ids. Raids,
-#                     battlegrounds and arenas never scale, whatever is listed.
-#        Default:     "0 1" - (Eastern Kingdoms, Kalimdor)
-#        Reloadable:  yes (.reload config)
-
-DestinyWeaver.Scaling.WorldMaps = "0 1"
+# Open-world map eligibility follows Map.dbc classification automatically.
+# DestinyWeaver.Scaling.WorldMaps is obsolete and no longer restricts eligibility.
 
 #    DestinyWeaver.Scaling.DungeonIds
 #        Description: The dungeon finder entries (LFGDungeons.dbc ids) whose dungeons scale, on their

@@ -58,20 +58,54 @@ PRODUCTION_SOURCE
 
 enum { MOVE_RUN, SPELL_AURA_MOD_INCREASE_SPEED, SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED,
     SPELL_AURA_MOD_MOUNTED_SPEED_ALWAYS, SPELL_AURA_MOD_MOUNTED_SPEED_NOT_STACK,
-    SPELL_AURA_MOD_SPEED_ALWAYS, SPELL_AURA_MOD_SPEED_NOT_STACK, SPELL_AURA_MOD_DECREASE_SPEED };
+    SPELL_AURA_MOD_SPEED_ALWAYS, SPELL_AURA_MOD_SPEED_NOT_STACK, SPELL_AURA_MOD_DECREASE_SPEED,
+    SPELL_AURA_USE_NORMAL_MOVEMENT_SPEED, MECHANIC_SNARE, MECHANIC_DAZE };
+struct Creature
+{
+    bool HasMechanicTemplateImmunity(std::uint64_t) const { return false; }
+};
+float playerBaseMoveSpeed[] = {7};
+float baseMoveSpeed[] = {7};
+struct AuraEffect
+{
+    uint32 id;
+    int amount;
+    uint32 GetId() const { return id; }
+};
 struct Movement
 {
     bool mounted = false;
-    std::vector<int> bonuses;
+    bool player = true;
+    std::vector<AuraEffect> bonuses;
     int mountBonus = 60;
     int snare = 0;
+    int normalization = 0;
+    Creature* ToCreature() const { return nullptr; }
+    bool IsControlledByPlayer() const { return true; }
+    int nonstack = 0;
+    float multiplier = 1;
     bool IsMounted() const { return mounted; }
+    bool IsPlayer() const { return player; }
+    template<class Predicate>
+    int GetMaxPositiveAuraModifier(int type, Predicate predicate) const
+    {
+        assert(type == SPELL_AURA_MOD_INCREASE_SPEED);
+        int result = 0;
+        for (auto const& effect : bonuses)
+            if (predicate(&effect))
+                result = std::max(result, effect.amount);
+        return result;
+    }
     int GetMaxPositiveAuraModifier(int type) const
     {
+        if (type == SPELL_AURA_USE_NORMAL_MOVEMENT_SPEED)
+            return normalization;
         if (type == SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED)
             return mountBonus;
+        if (type == SPELL_AURA_MOD_SPEED_NOT_STACK)
+            return nonstack;
         if (type == SPELL_AURA_MOD_INCREASE_SPEED)
-            return bonuses.empty() ? 0 : *std::max_element(bonuses.begin(), bonuses.end());
+            return GetMaxPositiveAuraModifier(type, [](AuraEffect const*) { return true; });
         return 0;
     }
     int GetMaxNegativeAuraModifier(int type) const
@@ -79,11 +113,15 @@ struct Movement
         assert(type == SPELL_AURA_MOD_DECREASE_SPEED);
         return snare;
     }
-    float GetTotalAuraMultiplier(int) const { return 1; }
+    float GetTotalAuraMultiplier(int type) const
+    {
+        return type == SPELL_AURA_MOD_SPEED_ALWAYS ? multiplier : 1;
+    }
     static void AddPct(float& amount, int percent) { amount *= 1 + percent / 100.0f; }
     float Calculate()
     {
         int32 main_speed_mod = 0;
+        int32 baseline_run_bonus = 0;
         float stack_bonus = 1;
         float non_stack_bonus = 1;
         switch (int(MOVE_RUN))
@@ -91,6 +129,11 @@ struct Movement
 RUN_BRANCH
         }
 SPEED_CALCULATION
+        int const mtype = MOVE_RUN;
+        do
+        {
+NORMALIZATION_CALCULATION
+        } while (false);
 SLOW_CALCULATION
         return speed;
     }
@@ -134,18 +177,53 @@ int main()
     player.aura = false;
     hook.OnPlayerLogin(&player);
     assert(!player.aura);
+    config.enabled = true;
+    world.OnAfterConfigLoad(false);
+    assert(IsAscensionRunSpeedEnabled());
     Movement movement;
-    assert(movement.Calculate() == 1);
-    movement.bonuses = {15};
-    assert(std::abs(7 * movement.Calculate() - 8.05f) < 0.0001f);
-    movement.bonuses = {15, 15, 8};
-    assert(std::abs(movement.Calculate() - 1.15f) < 0.0001f);
-    movement.bonuses = {15, 70};
-    assert(std::abs(movement.Calculate() - 1.7f) < 0.0001f);
-    movement.bonuses = {15};
+    auto expect = [&movement](float value) { assert(std::abs(movement.Calculate() - value) < 0.0001f); };
+    expect(1);
+    movement.bonuses = {{86000, 15}};
+    expect(1.15f);
+    movement.bonuses = {{86000, 15}, {100, 8}};
+    expect(1.23f);
+    movement.bonuses = {{86000, 15}, {100, 15}, {101, 8}};
+    expect(1.30f);
+    movement.bonuses = {{86000, 15}, {100, 70}, {101, 40}};
+    expect(1.85f);
+    movement.normalization = 7;
+    expect(1);
+    movement.normalization = 14;
+    expect(1.85f);
+    movement.normalization = 0;
+    movement.bonuses = {{86000, 15}, {100, 40}};
+    expect(1.55f);
+    movement.bonuses = {{86000, 15}};
+    expect(1.15f);
+    movement.multiplier = 1.1f;
+    movement.nonstack = 30;
+    expect(1.45f);
+    movement.bonuses.push_back({100, 70});
+    expect(2.36f);
     movement.snare = -50;
-    assert(std::abs(movement.Calculate() - 0.575f) < 0.0001f);
-    movement.mounted = true;
+    expect(1.18f);
+    movement.multiplier = 1;
+    movement.nonstack = 0;
+    expect(0.925f);
+    movement.bonuses = {{86000, 15}};
+    expect(0.575f);
     movement.snare = 0;
-    assert(std::abs(movement.Calculate() - 1.6f) < 0.0001f);
+    movement.mounted = true;
+    expect(1.6f);
+    movement.mounted = false;
+    movement.bonuses = {{100, 70}};
+    expect(1.7f);
+    movement.bonuses = {{86000, 15}, {100, 70}};
+    movement.player = false;
+    expect(1.7f);
+    movement.player = true;
+    config.enabled = false;
+    world.OnAfterConfigLoad(false);
+    expect(1.7f);
+    assert(!IsAscensionRunSpeedEnabled());
 }

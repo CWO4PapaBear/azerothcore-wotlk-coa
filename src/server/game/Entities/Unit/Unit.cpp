@@ -1,4 +1,7 @@
+#include "../../../coa/AscensionRunSpeed.h"
 #include "../../../coa/Area52WindScaling.h"
+#include "../../../coa/Area52SpellSteal.h"
+#include "../../../coa/Area52StrengthFaith.h"
 #include "../../../coa/Area52ArcanistRules.h"
 #include "../../../coa/Area52FeignDeath.h"
 #include "../../../coa/Area52TemporaryPhysicalDamage.h"
@@ -20,9 +23,15 @@
  */
 
 #include "Unit.h"
+#include "../../../coa/Area52Steward.h"
+#include "../../../coa/Area52ConsecratedGround.h"
+#include "../../../coa/AscensionHeroPaladin.h"
 #include "../../../coa/Area52Worldforged.h"
 #include "../../../coa/AscensionMysticEnchantCatalog.h"
 #include "../../../coa/AscensionFreePick.h"
+#include "../../../coa/Area52HolyContracts.h"
+#include "../../../coa/Area52CrusaderAbilityRules.h"
+#include "../../../coa/Area52DragonReviewRules.h"
 #include "../../../coa/Area52MarksmanRules.h"
 #include "../../../coa/Area52DependencyRules.h"
 #include "../../../coa/Area52FollowupProcRules.h"
@@ -213,6 +222,20 @@ float LocalLevelScaling::PoolThreatFor(Unit const* source, Unit const* threatOwn
 
     double const factor = PoolFactor(source, threatOwner->ToCreature());
     return factor > 0.0 ? float(double(threat) * factor) : threat;
+}
+
+static std::atomic<LocalLevelScaling::PoolConversionObserver> PoolConversionOwner{nullptr};
+
+void LocalLevelScaling::SetPoolConversionObserver(PoolConversionObserver observer)
+{
+    PoolConversionOwner.store(observer, std::memory_order_relaxed);
+}
+
+void LocalLevelScaling::NotePoolConversion(Unit const* attacker, Unit const* victim, std::uint32_t shown,
+    std::uint32_t pool)
+{
+    if (PoolConversionObserver const owner = PoolConversionOwner.load(std::memory_order_relaxed))
+        owner(attacker, victim, shown, pool);
 }
 
 uint32 LocalLevelScaling::ShownHealthFor(Unit const* attacker, Unit const* victim)
@@ -1217,6 +1240,36 @@ void Player::CancelDamageAutoShot(std::string const& sequence)
     }
 }
 
+static void MarkArea52SoulLeechCast(Unit* attacker, Unit* victim, uint32 damage,
+    DamageEffectType type, SpellSchoolMask school)
+{
+    Player* player = victim ? victim->ToPlayer() : nullptr;
+    if (!damage || !attacker || attacker == victim || !AscensionFreePick::Applies(player) ||
+        !player->HasAura(30296) || !(school & SPELL_SCHOOL_MASK_NORMAL) ||
+        (type != DIRECT_DAMAGE && type != SPELL_DIRECT_DAMAGE))
+        return;
+    Spell* cast = player->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    if (!cast || cast->IsTriggered() || cast->getState() != SPELL_STATE_PREPARING)
+        return;
+    SpellInfo const* info = cast->GetSpellInfo();
+    if (!info || info->IsPositive() || info->IsAffectingArea())
+        return;
+    auto eligible = [](SpellInfo const* spell)
+    {
+        return spell && spell->IsAffected(SPELLFAMILY_WARLOCK, flag96(897, 192, 0));
+    };
+    bool matched = eligible(info);
+    if (!matched)
+        for (uint32 original : player->GetSpellInteractionOrigins(info->Id))
+            if (eligible(sSpellMgr->GetSpellInfo(original)))
+            {
+                matched = true;
+                break;
+            }
+    if (matched)
+        cast->SetScriptValue(AscensionFreePick::SoulLeechCriticalCastKey, 30);
+}
+
 uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage const* cleanDamage,
                         DamageEffectType damagetype, SpellSchoolMask damageSchoolMask,
                         SpellInfo const* spellProto, bool durabilityLoss, bool /*allowGM*/,
@@ -1612,6 +1665,8 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
                  damageSpell->AutoShotCancelGenerationAtStart() == player->AutoShotCancelGeneration());
             player->UpdateAutoShotFromDamage(victim, directAttack);
         }
+
+    MarkArea52SoulLeechCast(attacker, victim, damage, damagetype, damageSchoolMask);
 
     LOG_DEBUG("entities.unit", "DealDamageEnd returned {} damage", damage);
 
@@ -4124,7 +4179,9 @@ SpellMissInfo Unit::MagicSpellHitResult(Unit* victim, SpellInfo const* spellInfo
         return SPELL_MISS_NONE;
     }
 
-    if (spellInfo->Id == 15487 && AscensionFreePick::Applies(ToPlayer())) // Silence
+    if (AscensionFreePick::Applies(ToPlayer()) &&
+        (spellInfo->Id == 15487 || spellInfo->Id == 2139 || spellInfo->Id == 118 ||
+            spellInfo->Id == 12824 || spellInfo->Id == 12825 || spellInfo->Id == 12826))
         return SPELL_MISS_NONE;
 
     if (AscensionFreePick::Applies(ToPlayer()) && spellInfo->SpellFamilyName == SPELLFAMILY_HUNTER &&
@@ -5177,6 +5234,9 @@ bool Unit::CanCastSpellWhileMoving(SpellInfo const* info) const
 {
     if (!info)
         return false;
+    if (Area52DragonReview::BurningRushAllowsMovement(AscensionFreePick::Applies(ToPlayer()),
+            HasAura(954806), info->SchoolMask))
+        return true;
     // All movement gates must agree on the active Manastorm mixture.
     // Its aura 313 family differs from CoA class spells such as Elemental Burst.
     if (HasManastormMovementGrace())
@@ -6265,7 +6325,15 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
             // Cast duration to unsigned to prevent permanent aura's such as Righteous Fury being permanently added to caster
             uint32 dur = std::min(2u * MINUTE * IN_MILLISECONDS, uint32(aura->GetDuration()));
 
-            if (Aura* oldAura = stealer->GetAura(aura->GetId(), aura->GetCasterGUID()))
+            bool const area52Steal = AscensionFreePick::Applies(stealer->ToPlayer());
+            Aura* oldAura = stealer->GetAura(aura->GetId(), aura->GetCasterGUID());
+            if (!oldAura && area52Steal)
+                if (Aura* selfAura = stealer->GetAura(aura->GetId(), stealer->GetGUID()))
+                    if (SpellInfo const* source = selfAura->GetTriggeredByAuraSpellInfo())
+                        if (Area52SpellSteal::CanRetainSource(true, true, selfAura->GetSpellInfo(), source->Id))
+                            oldAura = selfAura;
+
+            if (oldAura)
             {
                 if (stealCharge)
                     oldAura->ModCharges(1);
@@ -6275,6 +6343,7 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
             }
             else
             {
+                bool const restoreSingleTarget = area52Steal && aura->IsSingleTarget();
                 // single target state must be removed before aura creation to preserve existing single target aura
                 if (aura->IsSingleTarget())
                     aura->UnregisterSingleTarget();
@@ -6301,8 +6370,16 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
                             if (AuraEffect* aurEff = newAura->GetEffect(i))
                                 aurEff->ResetPeriodic(true);
 
+                        if (Area52SpellSteal::CanRetainSource(area52Steal, true, newAura->GetSpellInfo(), Area52SpellSteal::SourceSpell))
+                            newAura->SetTriggeredByAuraSpellInfo(sSpellMgr->GetSpellInfo(Area52SpellSteal::SourceSpell));
                         newAura->ApplyForTargets();
                     }
+                // A protected existing aura or failed creation must not unregister the enemy's surviving charges.
+                if (restoreSingleTarget && !aura->IsSingleTarget() && caster)
+                {
+                    aura->SetIsSingleTarget(true);
+                    caster->GetSingleCastAuras().push_back(aura);
+                }
             }
 
             if (stealCharge)
@@ -6919,6 +6996,9 @@ void Unit::GetDispellableAuraList(Unit* caster, uint32 dispelMask, DispelCharges
         }
     }
 
+    if (dispelSpell && dispelSpell->AscensionDispelsFriendlyBuffs)
+        positive = false;
+
     Unit::VisibleAuraMap const* visibleAuras = GetVisibleAuras();
     for (Unit::VisibleAuraMap::const_iterator itr = visibleAuras->begin(); itr != visibleAuras->end(); ++itr)
     {
@@ -7313,6 +7393,7 @@ float Unit::GetTotalAuraMultiplier(AuraType auraType, std::function<bool(AuraEff
     std::map<SpellGroup, int32> sameEffectSpellGroup;
     float multiplier = 1.0f;
 
+    int32 consecrated = 0;
     int32 harvest = 0;
     int32 similar = 0;
     bool const checkHarvest = auraType == SPELL_AURA_MOD_DAMAGE_PERCENT_DONE &&
@@ -7323,6 +7404,12 @@ float Unit::GetTotalAuraMultiplier(AuraType auraType, std::function<bool(AuraEff
     {
         if (predicate(aurEff))
         {
+            if (auraType == SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE)
+                if (int32 amount = Area52ConsecratedGroundAmount(aurEff, this))
+                {
+                    consecrated = std::max(consecrated, amount);
+                    continue;
+                }
             if (checkHarvest && aurEff->GetAmount() > 0)
             {
                 switch (aurEff->GetId())
@@ -7354,6 +7441,8 @@ float Unit::GetTotalAuraMultiplier(AuraType auraType, std::function<bool(AuraEff
     for (auto itr = sameEffectSpellGroup.begin(); itr != sameEffectSpellGroup.end(); ++itr)
         AddPct(multiplier, itr->second);
 
+    if (consecrated)
+        AddPct(multiplier, consecrated);
     if (harvest > similar)
         multiplier *= (100.0f + harvest) / (100.0f + similar);
     return multiplier;
@@ -9652,6 +9741,8 @@ float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, Da
 
     auto const damagePercentEligible = [spellProto, this, damagetype](AuraEffect const* aurEff)
     {
+        if (aurEff->GetId() == 84537 && AscensionFreePick::Applies(ToPlayer()))
+            return false;
         if (aurEff->GetId() == 986202 && AscensionFreePick::Applies(ToPlayer()))
             return (spellProto->DmgClass == SPELL_DAMAGE_CLASS_MELEE || spellProto->DmgClass == SPELL_DAMAGE_CLASS_RANGED) &&
                 (spellProto->GetSchoolMask() & SPELL_SCHOOL_MASK_NORMAL) &&
@@ -9681,6 +9772,10 @@ float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, Da
         return false;
     };
     DoneTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, damagePercentEligible);
+    if (AscensionFreePick::Applies(ToPlayer()) && victim->HealthAbovePct(75) &&
+        (spellProto->GetSchoolMask() & (SPELL_SCHOOL_MASK_FIRE | SPELL_SCHOOL_MASK_SHADOW)))
+        if (AuraEffect const* ruin = GetAuraEffect(59741, EFFECT_1); ruin && damagePercentEligible(ruin))
+            DoneTotalMod *= (100.0f + 4.0f * ruin->GetAmount()) / (100.0f + ruin->GetAmount());
     if (AscensionFreePick::Applies(ToPlayer()) && (spellProto->GetSchoolMask() & SPELL_SCHOOL_MASK_NORMAL))
         DoneTotalMod *= Area52TemporaryPhysicalDamage::Normalization(
             GetAuraEffectsByType(SPELL_AURA_MOD_DAMAGE_PERCENT_DONE), damagePercentEligible);
@@ -10335,9 +10430,17 @@ float Unit::GetSpellAttackPowerCoefficientFlatBonus(SpellInfo const* spellInfo) 
     if (!owner)
         owner = this;
 
-    return float(owner->GetTotalAuraModifier(SPELL_AURA_OVERRIDE_CLASS_SCRIPTS, [spellInfo](AuraEffect const* effect)
+    return float(owner->GetTotalAuraModifier(SPELL_AURA_OVERRIDE_CLASS_SCRIPTS, [spellInfo, owner](AuraEffect const* effect)
     {
-        return effect->GetMiscValue() == ASCENSION_DIRECT_AP_COEFFICIENT_FLAT && effect->IsAffectedOnSpell(spellInfo);
+        if (effect->GetMiscValue() != ASCENSION_DIRECT_AP_COEFFICIENT_FLAT)
+            return false;
+        if (effect->IsAffectedOnSpell(spellInfo))
+            return true;
+        if (Player const* player = owner->ToPlayer(); effect->GetId() == 979723 && AscensionFreePick::Applies(player))
+            for (uint32 origin : player->GetSpellInteractionOrigins(spellInfo->Id))
+                if (SpellInfo const* original = sSpellMgr->GetSpellInfo(origin); original && effect->IsAffectedOnSpell(original))
+                    return true;
+        return false;
     })) / 100.0f;
 }
 
@@ -10375,6 +10478,14 @@ uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uin
     float ApCoeffMod = GetSpellAttackPowerCoefficientMultiplier(spellProto, damagetype == DOT);
     int32 DoneTotal = 0;
     float DoneTotalMod = TotalMod ? TotalMod : SpellPctDamageModsDone(victim, spellProto, damagetype);
+    if (AscensionFreePick::Applies(ToPlayer()))
+    {
+        AuraEffect const* physical = GetAuraEffect(84537, EFFECT_0);
+        AuraEffect const* holy = GetAuraEffect(84537, EFFECT_1);
+        DoneTotalMod *= Area52StrengthFaith::Multiplier(
+            spellProto && !spellProto->HasAttribute(SPELL_ATTR2_AUTO_REPEAT), spellProto->GetSchoolMask(),
+            physical ? physical->GetAmount() : 0, holy ? holy->GetAmount() : 0);
+    }
 
     if (AscensionFreePick::Applies(ToPlayer()) && spellProto->GetFirstRankSpell()->Id == 6343)
         if (Item* weapon = ToPlayer()->GetWeaponForAttack(BASE_ATTACK, true))
@@ -10531,6 +10642,14 @@ uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uin
         grapeBonus.ap_bonus = 0.03f;
         bonus = &grapeBonus;
     }
+    SpellBonusEntry consecratedGroundBonus{};
+    if (AscensionFreePick::Applies(ToPlayer()) && spellProto->Id == 977847 && effIndex == EFFECT_0 && damagetype == DOT)
+    {
+        consecratedGroundBonus.dot_damage = 0.04f;
+        consecratedGroundBonus.ap_dot_bonus = 0.04f;
+        bonus = &consecratedGroundBonus;
+    }
+
     if (bonus)
     {
         if (damagetype == DOT)
@@ -10810,6 +10929,7 @@ uint32 Unit::SpellDamageBonusTaken(Unit* caster, SpellInfo const* spellProto, ui
                     case 53585:
                     case 53659:
                     case 853586:
+                    case 977902:
                         return (effect->GetMiscValue() & spellProto->GetSchoolMask()) != 0;
                     default:
                         return false;
@@ -10830,6 +10950,8 @@ uint32 Unit::SpellDamageBonusTaken(Unit* caster, SpellInfo const* spellProto, ui
         AddPct(TakenTotalMod, IsPlayer() ? 20 : 30);
 
     TakenTotalMod = processDummyAuras(TakenTotalMod);
+    if (damagetype == DOT)
+        AddPct(TakenTotalMod, Area52FanaticismPeriodicBonus(caster, this, spellProto));
 
     // From caster spells
     if (caster)
@@ -10838,6 +10960,9 @@ uint32 Unit::SpellDamageBonusTaken(Unit* caster, SpellInfo const* spellProto, ui
         {
             if (Area52FollowupProcs::HealingOnly(AscensionFreePick::Applies(caster->ToPlayer()), aurEff->GetId()))
                 return false;
+            if (aurEff->GetId() == 31882 && AscensionFreePick::Applies(caster->ToPlayer()))
+                return aurEff->GetCasterGUID() == caster->GetGUID() &&
+                    Area52FanaticismMarkAffected(caster, spellProto);
             if (aurEff->GetCasterGUID() == caster->GetGUID() && aurEff->IsAffectedOnSpell(spellProto))
                 return true;
             return false;
@@ -11097,6 +11222,13 @@ float Unit::SpellDoneCritChance(Unit const* /*victim*/, SpellInfo const* spellPr
             return 0.0f;
     }
 
+    if (AscensionFreePick::Applies(ToPlayer()) && spellProto->DmgClass == SPELL_DAMAGE_CLASS_MAGIC &&
+        !Area52Holy::DamagingSpell(spellProto))
+        crit_chance -= GetTotalAuraModifier(SPELL_AURA_MOD_SPELL_CRIT_CHANCE, [](AuraEffect const* effect)
+        {
+            return effect->GetId() == 57529 || effect->GetId() == 57531;
+        });
+
     bool const critFieldIncludesAscensionAura = IsPlayer() && attackType < MAX_ATTACK &&
         (spellProto->DmgClass == SPELL_DAMAGE_CLASS_MELEE || spellProto->DmgClass == SPELL_DAMAGE_CLASS_RANGED);
     crit_chance += GetTotalAuraModifier(SPELL_AURA_ASCENSION_MOD_CRIT_CHANCE,
@@ -11114,6 +11246,17 @@ float Unit::SpellDoneCritChance(Unit const* /*victim*/, SpellInfo const* spellPr
 
     // xinef: can be negative!
     return crit_chance;
+}
+
+static float Area52GuidanceHealingCritBonus(Unit const* target, SpellInfo const* info)
+{
+    if (!AscensionFreePick::Enabled() || !target || !info || !info->IsPositive())
+        return 0.0f;
+    float amount = 0.0f;
+    for (AuraEffect const* effect : target->GetAuraEffectsByType(SPELL_AURA_DUMMY))
+        if (effect->GetId() == 831842)
+            amount = std::max(amount, float(effect->GetAmount()));
+    return amount;
 }
 
 float Unit::SpellTakenCritChance(Unit const* caster, SpellInfo const* spellProto, SpellSchoolMask schoolMask, float doneChance, WeaponAttackType attackType, bool skipEffectCheck) const
@@ -11143,6 +11286,7 @@ float Unit::SpellTakenCritChance(Unit const* caster, SpellInfo const* spellProto
 
                     Unit::ApplyResilience(this, &crit_chance, nullptr, false, CR_CRIT_TAKEN_SPELL);
                 }
+                crit_chance += Area52GuidanceHealingCritBonus(this, spellProto);
                 // scripted (increase crit chance ... against ... target by x%
                 if (caster)
                 {
@@ -11424,6 +11568,10 @@ uint32 Unit::SpellCriticalDamageBonus(Unit const* caster, SpellInfo const* spell
                     talentCriticalPercent = std::max(talentCriticalPercent, 180 + 5 * (rank - 16909));
                     break;
                 }
+            static constexpr uint32 ruinRanks[] = {17959, 59738, 59739, 59740, 59741};
+            for (uint32 rank = 0; rank < 5; ++rank)
+                if (caster->HasAura(ruinRanks[rank]))
+                    talentCriticalPercent = std::max(talentCriticalPercent, 180 + 5 * rank);
         }
 
         auto eligible = [caster, spellProto](AuraEffect const* effect)
@@ -11866,8 +12014,14 @@ uint32 Unit::SpellHealingBonusTaken(Unit* caster, SpellInfo const* spellProto, u
             });
         TakenTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_RECEIVED, [caster, spellProto](AuraEffect const* aurEff)
         {
+            if (aurEff->GetId() == 986164 || aurEff->GetId() == 986161)
+                return caster->GetGUID() == aurEff->GetCasterGUID() &&
+                    Area52Steward::AlignHealingBonus(caster->ToPlayer(), aurEff->GetId(), spellProto->Id);
             if (aurEff->GetId() == 271315 && spellProto->Id != 271303)
                 return false;
+            if (Area52CrusaderAbility::IsHaloRecipient(aurEff->GetId()))
+                return Area52CrusaderAbility::HaloHealingApplies(AscensionFreePick::Applies(caster->ToPlayer()),
+                    caster->GetGUID() == aurEff->GetCasterGUID(), spellProto->GetSchoolMask());
             return caster->GetGUID() == aurEff->GetCasterGUID() && aurEff->IsAffectedOnSpell(spellProto);
         });
     }
@@ -11936,7 +12090,14 @@ int32 Unit::SpellBaseHealingBonusDone(SpellSchoolMask schoolMask)
         }
 
         // ... and attack power
-        AdvertisedBenefit += int32(CalculatePct(GetTotalAttackPowerValue(BASE_ATTACK), GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_SPELL_HEALING_OF_ATTACK_POWER, schoolMask)));
+        AdvertisedBenefit += int32(CalculatePct(GetTotalAttackPowerValue(BASE_ATTACK), GetTotalAuraModifier(SPELL_AURA_MOD_SPELL_HEALING_OF_ATTACK_POWER,
+            [this, schoolMask](AuraEffect const* effect)
+            {
+                if (!(effect->GetMiscValue() & schoolMask))
+                    return false;
+                return effect->GetId() < 853510 || effect->GetId() > 853512 ||
+                    !AscensionFreePick::Applies(ToPlayer()) || HasAura(84864) || HasAura(84865);
+            })));
         if (HasAura(84866))
             AdvertisedBenefit = int32(std::clamp<int64>(int64(AdvertisedBenefit) * 2,
                 std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
@@ -12347,6 +12508,14 @@ uint32 Unit::MeleeDamageBonusDone(Unit* victim, uint32 pdamage, WeaponAttackType
     // Done total percent damage auras
     float DoneTotalMod = GetAscensionNormalTuningDamageMultiplier(victim, damageSchoolMask) *
         GetAscensionPvpTuningDamageMultiplier(victim, damageSchoolMask) * MetamorphosisDamageMultiplier(this, victim);
+    if (AscensionFreePick::Applies(ToPlayer()))
+    {
+        AuraEffect const* physical = GetAuraEffect(84537, EFFECT_0);
+        AuraEffect const* holy = GetAuraEffect(84537, EFFECT_1);
+        DoneTotalMod *= Area52StrengthFaith::Multiplier(
+            spellProto && !spellProto->HasAttribute(SPELL_ATTR2_AUTO_REPEAT), damageSchoolMask,
+            physical ? physical->GetAmount() : 0, holy ? holy->GetAmount() : 0);
+    }
 
     // mods for SPELL_SCHOOL_MASK_NORMAL are already factored in base melee damage calculation
     if (spellProto && (damageSchoolMask & SPELL_SCHOOL_MASK_NORMAL) && AscensionFreePick::Applies(ToPlayer()) &&
@@ -12361,6 +12530,8 @@ uint32 Unit::MeleeDamageBonusDone(Unit* victim, uint32 pdamage, WeaponAttackType
         // Some spells don't benefit from pct done mods
         DoneTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, [spellProto, this, damageSchoolMask](AuraEffect const* aurEff)
             {
+            if (aurEff->GetId() == 84537 && AscensionFreePick::Applies(ToPlayer()))
+                return false;
             if (aurEff->GetId() == 47241 && AscensionFreePick::Applies(ToPlayer()))
                 return false;
             if (!spellProto || (spellProto->ValidateAttribute6SpellDamageMods(this, aurEff, false)))
@@ -12850,6 +13021,9 @@ uint32 Unit::MeleeDamageBonusTaken(Unit* attacker, uint32 pdamage, WeaponAttackT
         {
             if (Area52FollowupProcs::HealingOnly(AscensionFreePick::Applies(attacker->ToPlayer()), aurEff->GetId()))
                 return false;
+            if (aurEff->GetId() == 31882 && AscensionFreePick::Applies(attacker->ToPlayer()))
+                return aurEff->GetCasterGUID() == attacker->GetGUID() &&
+                    Area52FanaticismMarkAffected(attacker, spellProto);
             return attacker->GetGUID() == aurEff->GetCasterGUID() && aurEff->IsAffectedOnSpell(spellProto);
         });
 
@@ -13609,6 +13783,7 @@ void Unit::SetModelVisible(bool on)
 void Unit::UpdateSpeed(UnitMoveType mtype, bool forced)
 {
     int32 main_speed_mod  = 0;
+    int32 baseline_run_bonus = 0;
     float stack_bonus     = 1.0f;
     float non_stack_bonus = 1.0f;
 
@@ -13630,7 +13805,15 @@ void Unit::UpdateSpeed(UnitMoveType mtype, bool forced)
                 }
                 else
                 {
-                    main_speed_mod  = GetMaxPositiveAuraModifier(SPELL_AURA_MOD_INCREASE_SPEED);
+                    bool const separateBaseline = IsPlayer() && IsAscensionRunSpeedEnabled();
+                    if (separateBaseline)
+                        baseline_run_bonus = GetMaxPositiveAuraModifier(SPELL_AURA_MOD_INCREASE_SPEED,
+                            [](AuraEffect const* effect) { return effect->GetId() == 86000; });
+                    main_speed_mod = GetMaxPositiveAuraModifier(SPELL_AURA_MOD_INCREASE_SPEED,
+                        [separateBaseline](AuraEffect const* effect)
+                        {
+                            return !separateBaseline || effect->GetId() != 86000;
+                        });
                     stack_bonus     = GetTotalAuraMultiplier(SPELL_AURA_MOD_SPEED_ALWAYS);
                     non_stack_bonus += GetMaxPositiveAuraModifier(SPELL_AURA_MOD_SPEED_NOT_STACK) / 100.0f;
                 }
@@ -13747,6 +13930,7 @@ void Unit::UpdateSpeed(UnitMoveType mtype, bool forced)
     float speed = std::max(non_stack_bonus, stack_bonus);
     if (main_speed_mod)
         AddPct(speed, main_speed_mod);
+    speed += baseline_run_bonus / 100.0f;
 
     switch (mtype)
     {
@@ -14204,6 +14388,13 @@ int32 Unit::CalcSpellDuration(SpellInfo const* spellProto)
             if (Aura const* harvest = owner->GetAura(86395))
                 return harvest->GetDuration();
 
+    if (Player* player = ToPlayer(); duration >= 0 && AscensionFreePick::Applies(player) &&
+        (player->MatchesSpellInteraction(spellProto->Id, 86397) || player->MatchesSpellInteraction(spellProto->Id, 86401) ||
+            player->MatchesSpellInteraction(spellProto->Id, 1436397) || player->MatchesSpellInteraction(spellProto->Id, 1436401)))
+    {
+        int32 bonus = player->HasAura(12501) ? 2000 : player->HasAura(12500) ? 1330 : player->HasAura(11232) ? 660 : 0;
+        duration += std::min(bonus, std::numeric_limits<int32>::max() - duration);
+    }
     return duration;
 }
 
@@ -14836,6 +15027,8 @@ void Unit::UpdateDamagePctDoneMods(WeaponAttackType attackType)
 
     auto const damagePercentEligible = [attackType, this](AuraEffect const* aurEff) -> bool
     {
+        if (aurEff->GetId() == 84537 && AscensionFreePick::Applies(ToPlayer()))
+            return false;
         if (aurEff->GetId() == 47241 && AscensionFreePick::Applies(ToPlayer()))
             return false;
         // Heavy Swings applies to physical abilities; apply it in the spell-damage paths.
@@ -15621,7 +15814,8 @@ void Unit::GetProcAurasTriggeredOnEvent(AuraApplicationProcContainer& aurasTrigg
         else
         {
             if (aurApp->GetBase()->GetSpellInfo()->HasAttribute(SPELL_ATTR2_PROC_COOLDOWN_ON_FAILURE))
-                if (SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(aurApp->GetBase()->GetId()))
+                if (SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntryForActor(aurApp->GetBase()->GetId(),
+                    aurApp->GetBase()->GetCaster() ? aurApp->GetBase()->GetCaster()->ToPlayer() : nullptr))
                     aurApp->GetBase()->AddProcCooldown(procEntry, now);
         }
     };
@@ -17313,7 +17507,8 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                     if (ToCreature()->GetMovementTemplate().IsRooted())
                         return;
 
-                if (HasRootAura() || GetVehicle())
+                if (HasRootAura() || GetVehicle() ||
+                    (HasAura(27727) && AscensionFreePick::Applies(ToPlayer())))
                     return;
                 ClearUnitState(state);
                 SetRooted(false);

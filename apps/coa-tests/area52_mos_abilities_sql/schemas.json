@@ -1,0 +1,4 @@
+{
+  "spell_bonus_data": "CREATE TABLE `spell_bonus_data` (\n  `entry` int unsigned NOT NULL DEFAULT '0',\n  `direct_bonus` float NOT NULL DEFAULT '0',\n  `dot_bonus` float NOT NULL DEFAULT '0',\n  `ap_bonus` float NOT NULL DEFAULT '0',\n  `ap_dot_bonus` float NOT NULL DEFAULT '0',\n  `comments` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  PRIMARY KEY (`entry`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;\n",
+  "spell_script_names": "CREATE TABLE `spell_script_names` (\n  `spell_id` int NOT NULL,\n  `ScriptName` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,\n  UNIQUE KEY `spell_id` (`spell_id`,`ScriptName`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;\n"
+}

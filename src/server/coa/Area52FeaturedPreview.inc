@@ -110,8 +110,8 @@ public:
                     }
                     WorldPacket response(FeaturedPreviewResponse, 92);
                     response << FeaturedPreviewVersion << request.Serial << request.Archetype << revision << status;
-                    for (auto value : items)
-                        response << value;
+                    for (std::size_t i = 0; i < 14; ++i)
+                        response << items[i];
                     for (auto value : effects)
                         response << value;
                     session->SendPacket(&response);

@@ -1,0 +1,468 @@
+[
+  {
+    "name": "Arcane Missiles",
+    "id": 5143,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 5144,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 5145,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 8416,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 8417,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 10211,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 10212,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 25345,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 27075,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 38699,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 38704,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 42843,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Arcane Missiles",
+    "id": 42846,
+    "slot": 1,
+    "amplitude": 800,
+    "duration": 4000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 8921,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 9000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 8924,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 8925,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 8926,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 8927,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 8928,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 8929,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 9833,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 9834,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 9835,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 26987,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 26988,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 48462,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Moonfire",
+    "id": 48463,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 12000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 139,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 6074,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 6075,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 6076,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 6077,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 6078,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 10927,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 10928,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 10929,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 25315,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 25221,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 25222,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 48067,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Renew",
+    "id": 48068,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 15000,
+    "initial": false
+  },
+  {
+    "name": "Tame Dragonkin",
+    "id": 91634,
+    "slot": 1,
+    "amplitude": 18000,
+    "duration": 20000,
+    "initial": false
+  },
+  {
+    "name": "Solar Beam",
+    "id": 954523,
+    "slot": 1,
+    "amplitude": 1000,
+    "duration": 6000,
+    "initial": false
+  },
+  {
+    "name": "Evocation",
+    "id": 12051,
+    "slot": 0,
+    "amplitude": 1000,
+    "duration": 6000,
+    "initial": false
+  },
+  {
+    "name": "Starfall",
+    "id": 48505,
+    "slot": 0,
+    "amplitude": 1000,
+    "duration": 8000,
+    "initial": false
+  },
+  {
+    "name": "Starfall",
+    "id": 53199,
+    "slot": 0,
+    "amplitude": 1000,
+    "duration": 8000,
+    "initial": false
+  },
+  {
+    "name": "Starfall",
+    "id": 53200,
+    "slot": 0,
+    "amplitude": 1000,
+    "duration": 8000,
+    "initial": false
+  },
+  {
+    "name": "Starfall",
+    "id": 53201,
+    "slot": 0,
+    "amplitude": 1000,
+    "duration": 8000,
+    "initial": false
+  },
+  {
+    "name": "Invisibility",
+    "id": 66,
+    "slot": 1,
+    "amplitude": 1000,
+    "duration": 3000,
+    "initial": false
+  },
+  {
+    "name": "Lifebloom",
+    "id": 33763,
+    "slot": 0,
+    "amplitude": 1000,
+    "duration": 7000,
+    "initial": false
+  },
+  {
+    "name": "Lifebloom",
+    "id": 48450,
+    "slot": 0,
+    "amplitude": 1000,
+    "duration": 7000,
+    "initial": false
+  },
+  {
+    "name": "Lifebloom",
+    "id": 48451,
+    "slot": 0,
+    "amplitude": 1000,
+    "duration": 7000,
+    "initial": false
+  },
+  {
+    "name": "Curse of Doom",
+    "id": 603,
+    "slot": 0,
+    "amplitude": 60000,
+    "duration": 60000,
+    "initial": false
+  },
+  {
+    "name": "Curse of Doom",
+    "id": 30910,
+    "slot": 0,
+    "amplitude": 60000,
+    "duration": 60000,
+    "initial": false
+  },
+  {
+    "name": "Curse of Doom",
+    "id": 47867,
+    "slot": 0,
+    "amplitude": 60000,
+    "duration": 60000,
+    "initial": false
+  },
+  {
+    "name": "Halo growth",
+    "id": 954878,
+    "slot": 0,
+    "amplitude": 300,
+    "duration": 3000,
+    "initial": false
+  },
+  {
+    "name": "Synchronization effective metadata",
+    "id": 986165,
+    "slot": 0,
+    "amplitude": 1000,
+    "duration": 4000,
+    "initial": false,
+    "source": "Steward ME agent/controller native metadata fixture; raw800 superseded by qualified1000 correction"
+  },
+  {
+    "name": "Timebound effective metadata",
+    "id": 986161,
+    "slot": 0,
+    "amplitude": 3000,
+    "duration": 6000,
+    "initial": false,
+    "source": "Steward ME agent/controller effective metadata fixture; two ticks"
+  }
+]

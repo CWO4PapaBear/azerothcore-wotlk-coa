@@ -1,0 +1,3 @@
+-- Rollback of exact additive helper memberships; retain all original members.
+DELETE FROM spell_group WHERE id=1056 AND spell_id IN (731579,731582,731583);
+DELETE FROM spell_group WHERE id=2000184 AND spell_id=-1056;

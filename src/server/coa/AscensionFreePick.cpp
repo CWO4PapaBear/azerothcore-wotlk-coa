@@ -1,3 +1,4 @@
+#include "Area52StewardSpellLevels.h"
 #include "Area52Worldforged.h"
 #include "Area52LoneWolf.h"
 #include "Area52VeiledShadows.h"
@@ -37,9 +38,11 @@
 #include "WorldSession.h"
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <set>
 
 void RefreshArea52DruidControlContracts();
+void RefreshArea52StewardTalentContracts();
 
 namespace AscensionFreePick
 {
@@ -164,6 +167,7 @@ void Initialize(bool enabled)
     Active = enabled && LoadCatalog(Data);
     sSpellMgr->RefreshArea52DanceOfDeathProc();
     RefreshArea52DruidControlContracts();
+    RefreshArea52StewardTalentContracts();
     ClassSpells.clear();
     TalentSpells.clear();
     if (Active)
@@ -323,6 +327,88 @@ static bool SynchronizeCarefulAim(Player* player)
     return changed;
 }
 
+static bool SynchronizeStewardTalentHelpers(Player* player)
+{
+    bool changed = false;
+    for (auto const& [parent, helper] : {std::pair<uint32, uint32>{857866, 857867},
+        {31579, 731579}, {31582, 731582}, {31583, 731583},
+        {30288, 830288}, {30289, 830289}, {30290, 830290}})
+    {
+        bool const wanted = player->HasAura(parent, player->GetGUID());
+        bool const present = player->HasAura(helper, player->GetGUID());
+        if (wanted && !present)
+        {
+            player->CastSpell(player, helper, true);
+            changed |= player->HasAura(helper, player->GetGUID());
+        }
+        else if (!wanted && present && !player->HasSpell(helper))
+        {
+            player->RemoveAurasDueToSpell(helper, player->GetGUID());
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+bool SynchronizeSharedTalentBuffs(Player* player)
+{
+    if (!Applies(player) || !player->IsInWorld())
+        return false;
+    if (!AscensionMysticEnchant::BuffSourcesReady(player))
+        return false;
+    std::set<uint32> const helpers{12536, 16886, 410401, 14143, 14149, 17941, 71162, 71165, 410605};
+    if (std::none_of(helpers.begin(), helpers.end(), [&](uint32 id) { return player->HasAura(id, player->GetGUID()); }))
+        return false;
+    std::set<uint32> roots;
+    for (auto const& [spell, record] : player->GetSpellMap())
+        if (player->HasActiveSpell(spell) && AscensionMysticEnchant::CanRetainBuffSource(player, spell))
+            roots.insert(spell);
+    for (auto const& [spell, application] : player->GetAppliedAuras())
+        if (!helpers.contains(spell) && application->GetBase()->GetCasterGUID() == player->GetGUID() &&
+            AscensionMysticEnchant::CanRetainBuffSource(player, spell))
+            roots.insert(spell);
+    std::set<uint32> reachable;
+    std::size_t work = 0;
+    for (uint32 root : roots)
+    {
+        std::set<uint32> visited;
+        std::vector<uint32> pending{root};
+        for (std::size_t i = 0; i < pending.size(); ++i)
+        {
+
+            if (++work > 4096 || visited.size() >= 256 || pending.size() > 512)
+                return false;
+            uint32 spell = pending[i];
+            if (!visited.insert(spell).second)
+                continue;
+            reachable.insert(spell);
+            auto add = [&](uint32 child) { if (child && !visited.contains(child)) pending.push_back(child); };
+            if (spell == 18094 || spell == 18095 || spell == 56218)
+                add(17941);
+            if (auto const* info = sSpellMgr->GetSpellInfo(spell))
+                for (auto const& effect : info->GetEffects())
+
+                    if (effect.Effect && effect.Effect != 164 && effect.TriggerSpell)
+                        add(effect.TriggerSpell);
+            for (auto type : {SPELL_LINK_CAST, SPELL_LINK_HIT, SPELL_LINK_AURA})
+                if (auto const* linked = sSpellMgr->GetSpellLinked(int32(spell) + type))
+                    for (auto child : *linked)
+                        if (child > 0) add(uint32(child));
+            for (auto const& group : LinkedSpellGroups)
+                if (group.Parent == spell)
+                    for (auto child : group.Children) add(child);
+        }
+    }
+    bool changed = false;
+    for (uint32 helper : helpers)
+        if (!reachable.contains(helper) && player->HasAura(helper, player->GetGUID()))
+        {
+            player->RemoveAurasDueToSpell(helper, player->GetGUID());
+            changed = true;
+        }
+    return changed;
+}
+
 bool SynchronizeTalentRanks(Player* player)
 {
     if (!Applies(player) || !player->IsInWorld())
@@ -361,13 +447,20 @@ bool SynchronizeTalentRanks(Player* player)
             changed = true;
         }
     for (auto const& [parent, helper] : {std::pair<uint32, uint32>{16256, 16257},
-        {16281, 16277}, {16282, 16278}, {30816, 965970}, {30818, 966150}, {30819, 966151},
-        {30664, 412000}, {30665, 412001}, {30666, 412002}})
-        if (!player->HasAura(parent) && player->HasAura(helper, player->GetGUID()))
+        {44400, 966120}, {44402, 966121}, {44403, 966122}, {44403, 844405},
+        {31571, 57529}, {31572, 57531},
+        {52795, 59887}, {52797, 59888}, {52798, 59889}, {52799, 59890}, {52800, 59891},
+        {16899, 16900}, {20711, 27727}, {16281, 16277}, {16282, 16278}, {30816, 965970}, {30818, 966150}, {30819, 966151},
+        {30664, 412000}, {30665, 412001}, {30666, 412002},
+        {209452, 200067}, {53379, 853379}, {53484, 853484}, {53648, 853648}, {25958, 825958},
+        {53379, 965715}, {53484, 965716}, {53648, 965717}})
+        if (!player->HasAura(parent) && !player->HasSpell(helper) && player->HasAura(helper, player->GetGUID()))
         {
             player->RemoveAurasDueToSpell(helper, player->GetGUID());
             changed = true;
         }
+    changed |= SynchronizeSharedTalentBuffs(player);
+    changed |= SynchronizeStewardTalentHelpers(player);
     changed |= SynchronizeCarefulAim(player);
     if (!player->HasAura(830816) || !(player->HasAura(84864) || player->HasAura(84865)))
         for (uint32 buff : {830822u, 840822u})
@@ -726,8 +819,9 @@ std::vector<RankUpgrade> RankUpgrades(Player const* player)
                 SpellInfo const* levelInfo = sSpellMgr->GetSpellInfo(levelSpell);
                 if (!client && !levelInfo)
                     continue;
-                uint32 const level = client ? std::max(client->BaseLevel, client->SpellLevel) :
-                    std::max(levelInfo->BaseLevel, levelInfo->SpellLevel);
+                uint32 const level = Area52StewardSpellLevels::RequiredLevel(levelSpell,
+                    client ? std::max(client->BaseLevel, client->SpellLevel) :
+                    std::max(levelInfo->BaseLevel, levelInfo->SpellLevel));
                 upgrades.push_back({rank, previous, level});
             }
     }
@@ -1036,6 +1130,133 @@ class spell_ascension_ghostly_strike : public SpellScript
     }
 };
 
+class area52_steward_moonfury_aura : public UnitScript
+{
+public:
+    area52_steward_moonfury_aura() : UnitScript("area52_steward_moonfury_aura", {UNITHOOK_ON_AURA_REMOVE}) { }
+
+    void OnAuraRemove(Unit*, AuraApplication* application, AuraRemoveMode mode) override
+    {
+        Aura* aura = application ? application->GetBase() : nullptr;
+        Player* player = aura && aura->GetCaster() ? aura->GetCaster()->ToPlayer() : nullptr;
+        if (mode == AURA_REMOVE_BY_ENEMY_SPELL && player && AscensionFreePick::Applies(player) &&
+            player->HasAura(16899) && player->MatchesSpellInteraction(aura->GetId(), 8921))
+            player->CastSpell(player, 16900, true);
+    }
+};
+
+class area52_steward_moonfury_cast : public AllSpellScript
+{
+public:
+    area52_steward_moonfury_cast() : AllSpellScript("area52_steward_moonfury_cast",
+        {ALLSPELLHOOK_ON_BEFORE_EFFECTS, ALLSPELLHOOK_ON_CRIT_CHANCE, ALLSPELLHOOK_ON_HIT_RESULT}) { }
+
+    void OnSpellBeforeEffects(Spell* spell, Unit* caster, SpellInfo const* info) override
+    {
+        Player* player = caster ? caster->ToPlayer() : nullptr;
+        if (!spell || !player || !AscensionFreePick::Applies(player) || !info ||
+            !player->HasAura(16899) || !player->HasAura(16900) ||
+            !player->MatchesSpellInteraction(info->Id, 8921))
+            return;
+        spell->m_area52MoonfuryUsed = true;
+        player->RemoveAurasDueToSpell(16900, player->GetGUID());
+    }
+
+    void OnSpellCritChance(Spell* spell, Unit*, float& chance) override
+    {
+        if (spell && spell->m_area52MoonfuryUsed)
+            chance = std::max(chance, 100.0f);
+    }
+
+    void OnSpellHitResult(Spell* spell, Unit* target, uint8 miss, uint32, uint32, bool) override
+    {
+        Player* player = spell && spell->GetCaster() ? spell->GetCaster()->ToPlayer() : nullptr;
+        if (!player || !target || !spell->m_area52MoonfuryUsed || miss != SPELL_MISS_NONE)
+            return;
+        uint32 learned = 0;
+        std::set<uint32> visited;
+        for (uint32 rank = 5570; rank && visited.insert(rank).second; rank = sSpellMgr->GetNextSpellInChain(rank))
+            if (player->HasSpell(rank))
+                learned = rank;
+        if (learned)
+            player->CastSpell(target, player->GetCastReplacement(learned), true);
+    }
+};
+
+class area52_steward_wrath : public AllSpellScript
+{
+public:
+    area52_steward_wrath() : AllSpellScript("area52_steward_wrath", {ALLSPELLHOOK_ON_HIT_RESULT}) { }
+
+    void OnSpellHitResult(Spell* spell, Unit*, uint8 miss, uint32 damage, uint32, bool) override
+    {
+        Player* player = spell && spell->GetCaster() ? spell->GetCaster()->ToPlayer() : nullptr;
+        if (!player || !AscensionFreePick::Applies(player) || miss != SPELL_MISS_NONE || !damage ||
+            !player->HasAura(33605) || !player->MatchesSpellInteraction(spell->GetSpellInfo()->Id, 5176) ||
+            spell->m_area52WrathCenariusUsed)
+            return;
+        spell->m_area52WrathCenariusUsed = true;
+        player->ModifySpellCooldown(player->GetCastReplacement(954523), -1000);
+        if (Aura* grace = player->GetAura(16886, player->GetGUID()); grace && grace->GetDuration() > 0)
+        {
+            int32 const duration = int32(std::min<int64>(int64(grace->GetDuration()) + 1000,
+                std::numeric_limits<int32>::max()));
+            grace->SetMaxDuration(std::max(grace->GetMaxDuration(), duration));
+            grace->SetDuration(duration);
+        }
+    }
+};
+
+class area52_steward_improved_moonfire final : public AllSpellScript
+{
+public:
+    area52_steward_improved_moonfire() : AllSpellScript("area52_steward_improved_moonfire", {ALLSPELLHOOK_ON_HIT_RESULT}) { }
+
+    void OnSpellHitResult(Spell* spell, Unit* target, uint8 miss, uint32 damage, uint32, bool critical) override
+    {
+        Player* player = spell && spell->GetCaster() ? spell->GetCaster()->ToPlayer() : nullptr;
+        if (!AscensionFreePick::Applies(player) || !target || miss != SPELL_MISS_NONE || !damage || !critical ||
+            !player->HasAura(816823) || !(spell->GetSpellInfo()->GetSchoolMask() & SPELL_SCHOOL_MASK_ARCANE) ||
+            player->MatchesSpellInteraction(spell->GetSpellInfo()->Id, 888920) || player->HasSpellCooldown(888920))
+            return;
+        bool moonfire = false;
+        for (auto const& [id, application] : target->GetAppliedAuras())
+            if (Aura const* aura = application->GetBase(); aura && aura->GetCasterGUID() == player->GetGUID() &&
+                player->MatchesSpellInteraction(aura->GetId(), 8921))
+            {
+                moonfire = true;
+                break;
+            }
+        if (!moonfire)
+            return;
+        player->AddSpellCooldown(888920, 0, 1500);
+        player->CastSpell(target, 888920, true);
+    }
+};
+
+class area52_steward_capstones : public AllSpellScript
+{
+public:
+    area52_steward_capstones() : AllSpellScript("area52_steward_capstones",
+        {ALLSPELLHOOK_ON_HIT_RESULT}) { }
+
+    void OnSpellHitResult(Spell* spell, Unit* target, uint8 miss, uint32 damage, uint32 healing, bool) override
+    {
+        Player* player = spell && spell->GetCaster() ? spell->GetCaster()->ToPlayer() : nullptr;
+        if (!player || !AscensionFreePick::Applies(player) || !target || miss != SPELL_MISS_NONE)
+            return;
+        if (player->HasAura(811255) && player->MatchesSpellInteraction(spell->GetSpellInfo()->Id, 2139) &&
+            player->IsValidAttackTarget(target, spell->GetSpellInfo()))
+            player->CastSpell(target, 55021, true);
+        SpellInfo const* info = spell->GetSpellInfo();
+        if (player->HasAura(31839) &&
+            (player->MatchesSpellInteraction(info->Id, 25912) ||
+                player->MatchesSpellInteraction(info->Id, 25914) ||
+                (player->MatchesSpellInteraction(info->Id, 20473) && info->IsCritCapable())))
+            player->CastSpell(target, healing || (!damage && player->IsFriendlyTo(target)) ? 831842 : 831841, true);
+    }
+};
+
 class spell_area52_improved_riposte : public SpellScript
 {
     PrepareSpellScript(spell_area52_improved_riposte);
@@ -1073,6 +1294,11 @@ void RegisterSpecializations()
     AscensionPrestigeReset::Area52 = &PrestigeResetHandler;
     RegisterSpellScriptWithArgs(SpecializationSwap, "spell_area52_specialization_swap");
     new SpecializationPlayer();
+    new area52_steward_improved_moonfire();
+    new area52_steward_capstones();
+    new area52_steward_wrath();
+    new area52_steward_moonfury_aura();
+    new area52_steward_moonfury_cast();
     RegisterSpellScript(spell_area52_improved_riposte);
     RegisterSpellScript(spell_ascension_ghostly_strike);
 }

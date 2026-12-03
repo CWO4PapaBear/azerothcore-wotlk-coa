@@ -5,6 +5,7 @@
 #include "Area52FeaturedPets.h"
 #include "Area52FeaturedIncarnations.h"
 #include "Area52BuildProtocol.h"
+#include "Area52FeaturedOwnership.h"
 #include "Area52FeaturedPreview.h"
 #include "WorldSessionMgr.h"
 #include "Area52DraftAssignment.h"
@@ -102,12 +103,31 @@ bool Current(WorldSession* session, std::shared_ptr<SessionState> const& state)
         && AscensionFreePick::Applies(session->GetPlayer());
 }
 
+void SendFeaturedOwnershipCapability(WorldSession* session)
+{
+    WorldPacket capability(0x676, 64);
+    capability << uint32(1999800) << uint32(3) << uint32(0) << uint32(0);
+    capability << "AREA52_FEATURED_SERVER_OWNED" << "1";
+    session->SendPacket(&capability);
+    WorldPacket cosmetics(0x676, 64);
+    cosmetics << uint32(1999801) << uint32(6) << uint32(0) << uint32(0);
+    cosmetics << "AREA52_FEATURED_COSMETIC_REWARDS" << "6";
+    session->SendPacket(&cosmetics);
+}
+
 void PublishResult(WorldSession* session, uint16 opcode, char const* result, Entry const& entry)
 {
     WorldPacket response(opcode + 1, 128);
     response << result;
     if (std::string_view(result) == "PUBLISH_BUILD_OK")
+    {
+        if (entry.Category == FeaturedDraftCategory)
+        {
+            SendFeaturedOwnershipCapability(session);
+            SendArea52CreationPreview(session, true);
+        }
         Append(response, entry);
+    }
     else if (opcode == Save)
         response << entry.Id;
     session->SendPacket(&response);
@@ -117,11 +137,13 @@ void SendOwned(WorldSession* session, std::shared_ptr<SessionState> state)
 {
     auto* query = CharacterDatabase.GetPreparedStatement(CHAR_SEL_A52_BUILD_OWNED);
     query->SetData(0, session->GetAccountId());
+    query->SetData(1, session->GetSecurity() >= SEC_GAMEMASTER);
     session->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(query).WithPreparedCallback(
         [session, state](PreparedQueryResult rows)
         {
             if (!Current(session, state))
                 return;
+            SendFeaturedOwnershipCapability(session);
             WorldPacket packet(0x634, 128);
             packet << uint32(rows ? rows->GetRowCount() : 0);
             if (rows)
@@ -150,10 +172,13 @@ void Browse(WorldSession* session, std::shared_ptr<SessionState> state, uint32 c
     query->SetData(2, category);
     query->SetData(3, session->GetAccountId());
     session->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(query).WithPreparedCallback(
-        [session, state](PreparedQueryResult rows)
+        [session, state, category](PreparedQueryResult rows)
         {
             if (!Current(session, state))
                 return;
+            SendFeaturedOwnershipCapability(session);
+            if (category == FeaturedDraftCategory)
+                SendArea52CreationPreview(session, true);
             std::vector<Entry> entries;
             if (rows)
                 do
@@ -203,6 +228,11 @@ void GetBuild(WorldSession* session, std::shared_ptr<SessionState> state, uint64
             bool const found = rows && ReadRecord(rows->Fetch(), entry);
             if (!found)
                 entry.Id = std::to_string(id);
+            else if (entry.Category == FeaturedDraftCategory)
+            {
+                SendFeaturedOwnershipCapability(session);
+                SendArea52CreationPreview(session, true);
+            }
             WorldPacket packet(0x631, 128);
             packet << (found ? "QUERY_BUILD_OK" : "QUERY_BUILD_NOT_FOUND");
             Append(packet, entry);
@@ -211,7 +241,7 @@ void GetBuild(WorldSession* session, std::shared_ptr<SessionState> state, uint64
 }
 
 void Commit(WorldSession* session, std::shared_ptr<SessionState> state, uint16 opcode,
-    Entry entry, uint64 id, uint32 previous, bool catalogChanged = true)
+    Entry entry, uint64 id, uint32 previous, bool catalogChanged = true, uint32 previousOwner = 0)
 {
     entry.Id = std::to_string(id);
     entry.Class = 10;
@@ -222,7 +252,8 @@ void Commit(WorldSession* session, std::shared_ptr<SessionState> state, uint16 o
     if (opcode == Create)
     {
         entry.Created = entry.Updated;
-        entry.Author = session->GetPlayer()->GetName();
+        if (entry.Category != FeaturedDraftCategory)
+            entry.Author = session->GetPlayer()->GetName();
     }
     auto const bytes = Encode(entry);
     if (bytes.size() > MaxPacketBytes)
@@ -237,17 +268,26 @@ void Commit(WorldSession* session, std::shared_ptr<SessionState> state, uint16 o
     {
         auto* header = CharacterDatabase.GetPreparedStatement(CHAR_INS_A52_BUILD);
         header->SetData(0, id);
-        header->SetData(1, session->GetAccountId());
+        header->SetData(1, entry.Category == FeaturedDraftCategory ? 0u : session->GetAccountId());
         transaction->Append(header);
     }
+    uint32 const owner = entry.Category == FeaturedDraftCategory ? 0u : session->GetAccountId();
+    auto* guard = CharacterDatabase.GetPreparedStatement(CHAR_GUARD_A52_BUILD_REVISION);
+    guard->SetData(0, entry.Category == FeaturedDraftCategory ? previousOwner : owner);
+    guard->SetData(1, previous);
+    guard->SetData(2, owner);
+    guard->SetData(3, id);
+    transaction->Append(guard);
     auto* revision = CharacterDatabase.GetPreparedStatement(CHAR_INS_A52_BUILD_REVISION);
     revision->SetData(0, previous + 1);
     revision->SetData(1, entry.Category);
     revision->SetData(2, entry.Name);
     revision->SetData(3, wire);
-    revision->SetData(4, id);
-    revision->SetData(5, session->GetAccountId());
-    revision->SetData(6, previous);
+
+    revision->SetData(4, session->GetAccountId());
+    revision->SetData(5, id);
+    revision->SetData(6, owner);
+    revision->SetData(7, previous);
     transaction->Append(revision);
     if (entry.Category == FeaturedDraftCategory)
     {
@@ -277,7 +317,7 @@ void Commit(WorldSession* session, std::shared_ptr<SessionState> state, uint16 o
         committed = TransactionCallback(completion->get_future());
     }
     session->AddTransactionCallback(std::move(committed)).AfterComplete(
-        [session, state, opcode, entry, wire, id](bool success)
+        [session, state, opcode, entry, wire, id, previous](bool success)
         {
             if (!Current(session, state))
                 return;
@@ -287,18 +327,17 @@ void Commit(WorldSession* session, std::shared_ptr<SessionState> state, uint16 o
                 PublishResult(session, opcode, "PUBLISH_BUILD_UNKNOWN", entry);
                 return;
             }
-            auto* query = CharacterDatabase.GetPreparedStatement(CHAR_SEL_A52_BUILD);
+            auto* query = CharacterDatabase.GetPreparedStatement(CHAR_SEL_A52_BUILD_COMMITTED_REVISION);
             query->SetData(0, id);
+            query->SetData(1, previous + 1);
             session->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(query).WithPreparedCallback(
                 [session, state, opcode, entry, wire](PreparedQueryResult result)
                 {
                     state->Busy = false;
                     if (!Current(session, state))
                         return;
-                    bool const stored = result && result->Fetch()[2].Get<std::string>() == wire
-                        && (entry.Category != FeaturedDraftCategory
-                            || (result->Fetch()[3].Get<bool>()
-                                && result->Fetch()[4].Get<uint32>() == DraftArchetype(entry)));
+                    bool const stored = result && result->Fetch()[0].Get<std::string>() == wire
+                        && result->Fetch()[1].Get<uint32>() == session->GetAccountId();
                     PublishResult(session, opcode, stored ? "PUBLISH_BUILD_OK" : "PUBLISH_BUILD_UNKNOWN", entry);
                 }));
         });
@@ -311,6 +350,12 @@ char const* Validate(Entry const& entry)
     if (!ValidCreationSummary(entry.Description, entry.Category == FeaturedDraftCategory ? DraftArchetype(entry) : 0,
         [](unsigned spell) { return sSpellMgr->GetSpellInfo(spell) != nullptr; }))
         return "PUBLISH_BUILD_INVALID_CREATION_SUMMARY";
+    std::uint32_t auraItem = 0;
+    if (!ReadFeaturedAura(entry.Description, auraItem)
+        || (entry.Category != FeaturedDraftCategory
+            && (entry.Description.find("###AREA52_FEATURED_AURA") != std::string::npos
+                || entry.Description.find("###AREA52_FEATURED_COSMETICS") != std::string::npos)))
+        return "PUBLISH_BUILD_INVALID_FEATURED_VANITY";
     CreationSelection creation;
     if (!ReadCreationSelection(entry.Description, creation)
         || (entry.Category != FeaturedDraftCategory
@@ -377,7 +422,17 @@ void Publish(WorldSession* session, std::shared_ptr<SessionState> state, WorldPa
             return;
         }
         auto* query = CharacterDatabase.GetPreparedStatement(CHAR_SEL_A52_BUILD_COUNT);
-        entry.Author.clear();
+        if (entry.Category == FeaturedDraftCategory)
+        {
+            if (!ReadFeaturedAuthor(entry.Description, session->GetPlayer()->GetName(), entry.Author))
+            {
+                state->Busy = false;
+                PublishResult(session, Create, "PUBLISH_BUILD_INVALID_AUTHOR", entry);
+                return;
+            }
+        }
+        else
+            entry.Author.clear();
         entry.Class = 10;
         entry.Created = 0;
         entry.Updated = 0;
@@ -391,7 +446,8 @@ void Publish(WorldSession* session, std::shared_ptr<SessionState> state, WorldPa
             id = (id << 8) | digest[i];
         id = (id & 0x7FFFFFFFFFFFFFFFULL) | 1;
         query->SetData(0, id);
-        query->SetData(1, session->GetAccountId());
+        query->SetData(1, entry.Category == FeaturedDraftCategory ? DraftArchetype(entry) : 0u);
+        query->SetData(2, entry.Category == FeaturedDraftCategory ? 0u : session->GetAccountId());
         session->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(query).WithPreparedCallback(
             [session, state, entry, id](PreparedQueryResult rows) mutable
             {
@@ -403,7 +459,7 @@ void Publish(WorldSession* session, std::shared_ptr<SessionState> state, WorldPa
                     PublishResult(session, Create, "PUBLISH_BUILD_UNKNOWN", entry);
                     return;
                 }
-                if (rows->Fetch()[1].Get<uint64>())
+                if (rows->Fetch()[1].Get<uint64>() || rows->Fetch()[2].Get<uint64>())
                 {
                     state->Busy = false;
                     PublishResult(session, Create, "PUBLISH_BUILD_ALREADY_EXISTS", entry);
@@ -431,10 +487,14 @@ void Publish(WorldSession* session, std::shared_ptr<SessionState> state, WorldPa
             char const* error = nullptr;
             if (!rows || !ReadRecord(rows->Fetch(), previous))
                 error = "PUBLISH_BUILD_NOT_FOUND";
-            else if (rows->Fetch()[0].Get<uint32>() != session->GetAccountId())
+            else if (!CanEditFeaturedRecord(rows->Fetch()[0].Get<uint32>(), session->GetAccountId(),
+                session->GetSecurity() >= SEC_GAMEMASTER, previous.Category == FeaturedDraftCategory))
+                error = "PUBLISH_BUILD_NO_PERMISSION";
+            else if ((entry.Category == FeaturedDraftCategory) != (previous.Category == FeaturedDraftCategory)
+                || (previous.Category == FeaturedDraftCategory && DraftArchetype(previous) != DraftArchetype(entry)))
                 error = "PUBLISH_BUILD_NO_PERMISSION";
             else if (previous.Category == FeaturedDraftCategory
-                && (entry.Category != FeaturedDraftCategory || DraftArchetype(previous) != DraftArchetype(entry)))
+                && (!rows->Fetch()[3].Get<bool>() || rows->Fetch()[4].Get<uint32>() != DraftArchetype(previous)))
                 error = "PUBLISH_BUILD_NO_PERMISSION";
             else if (previous.Updated != entry.Updated || rows->Fetch()[1].Get<uint32>() >= 1000)
                 error = "PUBLISH_BUILD_UNKNOWN";
@@ -444,11 +504,21 @@ void Publish(WorldSession* session, std::shared_ptr<SessionState> state, WorldPa
                 PublishResult(session, Save, error, entry);
                 return;
             }
-            entry.Author = previous.Author;
+            if (previous.Category == FeaturedDraftCategory)
+            {
+                if (!ReadFeaturedAuthor(entry.Description, previous.Author, entry.Author))
+                {
+                    state->Busy = false;
+                    PublishResult(session, Save, "PUBLISH_BUILD_INVALID_AUTHOR", entry);
+                    return;
+                }
+            }
+            else
+                entry.Author = previous.Author;
             entry.Created = previous.Created;
             bool const catalogChanged = rows->Fetch()[4].Get<uint32>() != DraftArchetype(entry)
                 || CatalogSelectionChanged(previous.Description, entry.Description);
-            Commit(session, state, Save, std::move(entry), id, rows->Fetch()[1].Get<uint32>(), catalogChanged);
+            Commit(session, state, Save, std::move(entry), id, rows->Fetch()[1].Get<uint32>(), catalogChanged, rows->Fetch()[0].Get<uint32>());
         }));
 }
 

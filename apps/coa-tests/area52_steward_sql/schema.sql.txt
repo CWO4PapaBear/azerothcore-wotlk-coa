@@ -1,0 +1,6 @@
+CREATE TABLE `spell_script_names` (
+  `spell_id` int NOT NULL,
+  `ScriptName` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  UNIQUE KEY `spell_id` (`spell_id`,`ScriptName`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;

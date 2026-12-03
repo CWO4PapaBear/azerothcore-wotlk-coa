@@ -591,6 +591,8 @@ public:
 
     UsedSpellMods m_appliedMods;
     bool m_area52SanctityUsed = false;
+    bool m_area52WrathCenariusUsed = false;
+    bool m_area52MoonfuryUsed = false;
     int32 m_area52SanctityDamagePct = 0;
     int32 m_area52FavorHealingPct = 0;
 

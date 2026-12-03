@@ -24,6 +24,20 @@ class spell_area52_followup_proc : public AuraScript
         facts.Healing = event.GetHealInfo() != nullptr;
         facts.Critical = (event.GetHitMask() & PROC_HIT_CRITICAL) != 0;
         facts.Root = event.GetSpellInfo() ? event.GetSpellInfo()->GetFirstRankSpell()->Id : 0;
+        if (facts.FreePick && event.GetSpellInfo() &&
+            (GetId() == 44400 || GetId() == 44402 || GetId() == 44403) &&
+            !Area52FollowupProcs::Trigger(GetId(), facts))
+        {
+            uint32 const root = facts.Root;
+            for (uint32 origin : owner->GetSpellInteractionOrigins(event.GetSpellInfo()->Id))
+                if (auto const* info = sSpellMgr->GetSpellInfo(origin))
+                {
+                    facts.Root = info->GetFirstRankSpell()->Id;
+                    if (Area52FollowupProcs::Trigger(GetId(), facts))
+                        return facts;
+                }
+            facts.Root = root;
+        }
         return facts;
     }
 

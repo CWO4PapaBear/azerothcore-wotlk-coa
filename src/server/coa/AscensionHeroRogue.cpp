@@ -1,10 +1,15 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
 #include "AscensionHeroRogue.h"
+#include "AscensionFreePick.h"
+#include "Area52MysticRealm.h"
+#include "Random.h"
 #include "Containers.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SpellAuraEffects.h"
+#include "SpellAuras.h"
+#include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
@@ -129,6 +134,8 @@ class spell_ascension_roll_the_bones : public SpellScript
 {
     PrepareSpellScript(spell_ascension_roll_the_bones);
 
+    bool Load() override { return !AscensionFreePick::Enabled(); }
+
     bool Validate(SpellInfo const*) override { return ValidateSpellInfo(ROLL_THE_BONES_ENHANCEMENTS); }
 
     void RollEnhancement(SpellEffIndex effIndex)
@@ -145,6 +152,144 @@ class spell_ascension_roll_the_bones : public SpellScript
     {
         OnEffectHit += SpellEffectFn(spell_ascension_roll_the_bones::RollEnhancement, EFFECT_1,
             SPELL_EFFECT_ASCENSION_TRIGGER_RANDOM_SPELL);
+    }
+};
+
+class spell_area52_smoke_bomb_defense : public SpellScript
+{
+    PrepareSpellScript(spell_area52_smoke_bomb_defense);
+
+    bool Load() override { return AscensionFreePick::Applies(GetCaster()->ToPlayer()); }
+
+    bool Validate(SpellInfo const*) override { return ValidateSpellInfo({ 954533 }); }
+
+    void Defend()
+    {
+        GetCaster()->CastSpell(GetCaster(), 954533, TRIGGERED_FULL_MASK);
+    }
+
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_area52_smoke_bomb_defense::Defend);
+    }
+};
+
+class spell_area52_dispatch : public SpellScript
+{
+    PrepareSpellScript(spell_area52_dispatch);
+
+    bool Load() override { return AscensionFreePick::Applies(GetCaster()->ToPlayer()); }
+
+    bool Validate(SpellInfo const*) override { return ValidateSpellInfo({ 954554 }); }
+
+    void Damage(SpellEffIndex)
+    {
+        float const power = ComboPoints(GetCaster()) * GetCaster()->GetTotalAttackPowerValue(BASE_ATTACK);
+        SetEffectValue(GetEffectValue() + irand(int32(power * 0.056f), int32(power * 0.07f)));
+    }
+
+    void Empower(SpellEffIndex)
+    {
+        Unit* target = GetHitUnit();
+        if (target && target->HealthBelowPct(35))
+            GetCaster()->CastSpell(GetCaster(), 954554, TRIGGERED_FULL_MASK);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget += SpellEffectFn(spell_area52_dispatch::Damage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnEffectHitTarget += SpellEffectFn(spell_area52_dispatch::Empower, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+constexpr std::array<uint32, 6> AREA52_GLOOMBLADE_RANKS = { 760050, 760412, 760413, 760414, 760415, 760416 };
+constexpr std::array<uint32, 6> AREA52_GLOOMBLADE_PAYLOADS = { 760193, 760425, 760426, 760427, 760428, 760429 };
+
+class spell_area52_gloomblade : public SpellScript
+{
+    PrepareSpellScript(spell_area52_gloomblade);
+
+    bool Load() override { return AscensionFreePick::Applies(GetCaster()->ToPlayer()); }
+
+    bool Validate(SpellInfo const*) override { return ValidateSpellInfo(AREA52_GLOOMBLADE_PAYLOADS); }
+
+    void Mark(SpellEffIndex index)
+    {
+        auto rank = std::find(AREA52_GLOOMBLADE_RANKS.begin(), AREA52_GLOOMBLADE_RANKS.end(), GetSpellInfo()->Id);
+        if (rank == AREA52_GLOOMBLADE_RANKS.end() || !GetHitUnit())
+            return;
+        PreventHitDefaultEffect(index);
+        int32 payload = AREA52_GLOOMBLADE_PAYLOADS[rank - AREA52_GLOOMBLADE_RANKS.begin()];
+        GetCaster()->CastCustomSpell(GetHitUnit(), 760187, &payload, nullptr, nullptr, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_area52_gloomblade::Mark, EFFECT_2, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
+
+class aura_area52_gloomblade : public AuraScript
+{
+    PrepareAuraScript(aura_area52_gloomblade);
+
+    bool Load() override
+    {
+        return GetCaster() && AscensionFreePick::Applies(GetCaster()->ToPlayer());
+    }
+
+    bool Check(ProcEventInfo& event)
+    {
+        Unit* caster = GetCaster();
+        auto const* damage = event.GetDamageInfo();
+        auto const* spell = event.GetSpellInfo();
+        return caster && event.GetActor() == caster && event.GetActionTarget() == GetTarget() &&
+            AscensionFreePick::Applies(caster->ToPlayer()) && caster->HasSpell(760050) &&
+            damage && damage->GetDamage() && spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE &&
+            event.GetProcSpell() && !event.GetProcSpell()->IsTriggered();
+    }
+
+    void Proc(AuraEffect const* effect, ProcEventInfo&)
+    {
+        PreventDefaultAction();
+        uint32 payload = uint32(effect->GetAmount());
+        if (std::find(AREA52_GLOOMBLADE_PAYLOADS.begin(), AREA52_GLOOMBLADE_PAYLOADS.end(), payload) !=
+            AREA52_GLOOMBLADE_PAYLOADS.end())
+            if (Unit* caster = GetCaster())
+                caster->CastSpell(GetTarget(), payload, true, nullptr, effect);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(aura_area52_gloomblade::Check);
+        OnEffectProc += AuraEffectProcFn(aura_area52_gloomblade::Proc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+class area52_rogue_ability_metadata : public GlobalScript
+{
+public:
+    area52_rogue_ability_metadata() : GlobalScript("area52_rogue_ability_metadata",
+        { GLOBALHOOK_ON_LOAD_SPELL_CUSTOM_ATTR }) { }
+
+    void OnLoadSpellCustomAttr(SpellInfo* info) override
+    {
+        if (!Area52MysticRealm::UsesFreePickEngine())
+            return;
+        constexpr std::array<uint32, 7> dispatchRanks = { 954553, 954555, 954556, 954557, 954558, 954559, 954560 };
+        if (std::find(dispatchRanks.begin(), dispatchRanks.end(), info->Id) != dispatchRanks.end())
+            info->Effects[EFFECT_0].BonusMultiplier = 0.0f;
+        if (info->Id == 954554)
+            info->ProcCharges = 1;
+        if (info->Id == 954501)
+            for (uint8 index : { EFFECT_0, EFFECT_2 })
+                if (info->Effects[index].ApplyAuraName == 336)
+                    info->Effects[index].ApplyAuraName = SPELL_AURA_DUMMY;
+        if (info->Id == 760187)
+        {
+            info->ProcFlags = PROC_FLAG_TAKEN_SPELL_MELEE_DMG_CLASS;
+            info->ProcChance = 100;
+        }
     }
 };
 
@@ -166,6 +311,11 @@ void ApplyAscensionHeroRogueContracts(SpellInfo* spellInfo)
 
 void AddSC_AscensionHeroRogue()
 {
+    RegisterSpellScript(spell_area52_smoke_bomb_defense);
+    RegisterSpellScript(spell_area52_dispatch);
+    RegisterSpellScript(spell_area52_gloomblade);
+    RegisterSpellScript(aura_area52_gloomblade);
+    new area52_rogue_ability_metadata();
     RegisterSpellScript(aura_hero_rogue_crimson_tempest_bleed);
     RegisterSpellScript(aura_hero_rogue_blade_twisting);
     RegisterSpellScript(spell_hero_rogue_killing_spree_massacre);

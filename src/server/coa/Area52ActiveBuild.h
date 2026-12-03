@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <array>
+#include "Area52FeaturedCosmeticRewards.h"
 #include <optional>
 #include <string>
 class Player;
@@ -27,6 +28,8 @@ struct DraftVanityContext
     bool Ready = false;
     std::array<std::uint32_t, 4> Incarnations{UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
     std::uint32_t Pet = UINT32_MAX;
+    FeaturedCosmeticItems Cosmetics{};
+    bool ExplicitCosmetics = false;
 };
 std::optional<std::uint32_t> GetReadyFeaturedArchetype(Player* player);
 DraftVanityContext GetDraftVanityContext(Player* player);

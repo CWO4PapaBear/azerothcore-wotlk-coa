@@ -16,6 +16,7 @@
  */
 
 #include "AscensionCallboardContracts.h"
+#include "../../../coa/Area52SpellSteal.h"
 #include "AscensionItemRecovery.h"
 #include "AccountMgr.h"
 #include "../../../coa/AscensionFreePick.h"
@@ -5985,9 +5986,16 @@ void Player::_LoadAuras(PreparedQueryResult result, uint32 timediff)
                 }
 
                 aura->SetLoadedState(maxduration, remaintime, remaincharges, stackcount, recalculatemask, &damage[0]);
-                if (AscensionFreePick::Enabled() && getClass() == CLASS_HERO && caster_guid == GetGUID() &&
-                    Area52Worldforged::OwnsBuff(fields[15].Get<uint32>(), spellid))
+                bool const spellStealSource = Area52SpellSteal::CanRetainSource(AscensionFreePick::Applies(this),
+                    caster_guid == GetGUID(), spellInfo, fields[15].Get<uint32>());
+                if ((AscensionFreePick::Enabled() && getClass() == CLASS_HERO && caster_guid == GetGUID() &&
+                    Area52Worldforged::OwnsBuff(fields[15].Get<uint32>(), spellid)) || spellStealSource)
+                {
                     aura->SetTriggeredByAuraSpellInfo(sSpellMgr->GetSpellInfo(fields[15].Get<uint32>()));
+                    // TryCreate restores single-target registration; stolen buffs intentionally do not own it.
+                    if (spellStealSource && aura->GetTriggeredByAuraSpellInfo() && aura->IsSingleTarget())
+                        aura->UnregisterSingleTarget();
+                }
                 aura->ApplyForTargets();
                 LOG_DEBUG("entities.player", "Added aura spellid {}, effectmask {}", spellInfo->Id, effmask);
             }
@@ -7572,8 +7580,10 @@ void Player::_SaveAuras(CharacterDatabaseTransaction trans, bool logout)
         stmt->SetData(index++, itr->second->GetDuration());
         stmt->SetData(index++, itr->second->GetCharges());
         SpellInfo const* sourceAura = aura->GetTriggeredByAuraSpellInfo();
-        stmt->SetData(index, AscensionFreePick::Applies(this) && sourceAura &&
-            Area52Worldforged::OwnsBuff(sourceAura->Id, aura->GetId()) ? sourceAura->Id : 0u);
+        stmt->SetData(index, sourceAura &&
+            ((AscensionFreePick::Applies(this) && Area52Worldforged::OwnsBuff(sourceAura->Id, aura->GetId())) ||
+             Area52SpellSteal::CanRetainSource(AscensionFreePick::Applies(this), aura->GetCasterGUID() == GetGUID(),
+                 aura->GetSpellInfo(), sourceAura->Id)) ? sourceAura->Id : 0u);
         trans->Append(stmt);
     }
 }

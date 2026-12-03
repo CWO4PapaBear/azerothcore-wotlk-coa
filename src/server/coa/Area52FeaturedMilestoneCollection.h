@@ -11,3 +11,5 @@ struct Area52MilestoneCollection
 void AppendArea52MilestoneUnlock(Player*, uint32, CharacterDatabaseTransaction&, Area52MilestoneCollection&);
 void ConfirmArea52MilestoneUnlock(Player*, Area52MilestoneCollection const&);
 bool Area52MilestoneCatalogReady();
+
+bool Area52FeaturedCosmeticRewardSupported(uint32 item);
