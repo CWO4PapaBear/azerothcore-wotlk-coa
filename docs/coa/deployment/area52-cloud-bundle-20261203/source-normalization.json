@@ -1,0 +1,1193 @@
+{
+  "kind": "source-only whitespace normalization; no deployed artifact changes",
+  "reversible_patch_sha256": "537490f148dabb6f6d4903b7a53709d6953a9aa33e26001e4e8ba9c67e6eb7bd",
+  "reversible_patch": "normalization.patch.gz",
+  "reconstruction": "Apply decompressed patch in reverse to normalized source; exact frozen source archive remains authoritative.",
+  "changes": {
+    "apps/coa-tests/area52_creation_aura_purchase/run.py": {
+      "frozen_sha256": "e53b478b83e8999efa849e3af927fdcedca6346e5d0d4425fcb2706ba3153053",
+      "normalized_sha256": "82ec2f2a514f88461b5c5e357ca007621cadb337bbac988dc19863f0973d8634",
+      "crlf_count": 81
+    },
+    "apps/coa-tests/area52_creation_aura_purchase_handler/run.py": {
+      "frozen_sha256": "a1c1c86601b2c050a6546584f2df16414807ae0c3f5b3f1169f91512a2349f73",
+      "normalized_sha256": "e183d87ca334052a7996ab42f8a12f8a7cf8dbb7001ebd2d7924c721df9c6c04",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_creation_aura_sql/run.py": {
+      "frozen_sha256": "9d481efd4191b917ce774616c630596a3be1d220d13873aa03080e774bd73f67",
+      "normalized_sha256": "5fe7fab1cdb68bc40cac0c33bf48551233fe23233afd6c37a1cb3b25a8ad051e",
+      "crlf_count": 56
+    },
+    "apps/coa-tests/area52_crusader_ability_login/database-rank-chains.json": {
+      "frozen_sha256": "51afa731990c959cc2d7a0c21d7a4b26dcecd3ce18e70d45f056db5e759d0269",
+      "normalized_sha256": "9d0b0bd06a41b60769a5fc25d08b2a1aecd3603804af851e89e4ca603eb8c01a",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_crusader_fanaticism_mark/run.py": {
+      "frozen_sha256": "26d7ba47341a08c9aca4611a549af5c1be7222fcfddd040fc45111cea3b608e6",
+      "normalized_sha256": "97d915d3ccfd07a67f6144187c906ce2221911c6439942a0c8dbcfea05074036",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_crusader_rolling_haste/run.py": {
+      "frozen_sha256": "ff500e2f888315cc75c88cc301f5dce8951749c64285eb484af88c19ccacb46d",
+      "normalized_sha256": "9c298448e4b6907dca79b28820751e83868c7efeb658bd3184954059234fa8e8",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_crusader_sql/schema.json": {
+      "frozen_sha256": "f382ae6aad0136540695ec7c4eefebade0733a0a96a1a6969b56c55f73a29aee",
+      "normalized_sha256": "1a4b8ba975e278ebcce9399c4b55a324f0714f412cfc35c1136de25215126978",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_dragon_ability_login/database-rank-chains.json": {
+      "frozen_sha256": "1c998733d701bb717f0af0f7079158b61ab7975ce7642391032a02271ffb70d9",
+      "normalized_sha256": "9647df8a7c908ef188f587a1ff95726b0210b8d82ba090a114557dbf31cfe03f",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_dragon_sql/schema.json": {
+      "frozen_sha256": "6e48730f120a6944e9d1f322144d6bc5dbc3e13aae486203d914d5acc12f0cdb",
+      "normalized_sha256": "28792e90d71a25da32b2bb9142f0dbfdb054fcdc67704688378af533d6698aa9",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_master_shadows_catalog/selections.json": {
+      "frozen_sha256": "119665b8871683fa9c310e51055a439b1d49ae193728d53e5009522f5464f2c9",
+      "normalized_sha256": "ee539ece0c19f336bed270bd1ab7baacc98a16685a619efe8d0cd292e933463f",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_ability_login/records.json": {
+      "frozen_sha256": "237a35f43da99007f4c28e7c463173080b02f5381805025c384c102d79aafbf0",
+      "normalized_sha256": "fda9fe9d8dadc496415b2b64b72681aa47be3496c7e6bf00728783f18881a7bc",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_ability_login/run.py": {
+      "frozen_sha256": "293986c675b471d8167148f0eda642bb88056019aca7eb9ae5d35b77ebe97576",
+      "normalized_sha256": "e4ad3c7566fe81b656fef1cca35a00331e835599d18736b06cc4b35c2178cc09",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_form_avoidance/records.json": {
+      "frozen_sha256": "395f024f30b5307000a4bba46b5dc2118dd3e1d83f756e37768a7435db58ec00",
+      "normalized_sha256": "780d715bd8c90bd966bf20fe773c1a7d6c1ca4afb33d896838217d8cc255d0b0",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_gargoyle/records.json": {
+      "frozen_sha256": "45d8736cc0243dcd17431605a31b0eef552458db85b312e2433e7ee2a0b2eb5a",
+      "normalized_sha256": "59b6784cfe592d0db7395d0e949077c424a017b2a9aa30fb8feda2014232546d",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_melee_payloads/records.json": {
+      "frozen_sha256": "f709f0844d5b09b6a511f25b898b8f0853c955a945564184bf0ecc3d83f3013e",
+      "normalized_sha256": "7859bbe839420abb0d1d40e5ce39da5e0f1b8eae154a2a52bddef47124ab2317",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_modifiers/records.json": {
+      "frozen_sha256": "ae65b9a6bceef39622261fe3042797ca47449615c8302b664197073a77271e92",
+      "normalized_sha256": "5baae5663a98d492c94012766077b15b58758a35be6fbbea5e5293b3449c7ff6",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_modifiers/run.py": {
+      "frozen_sha256": "1fb9b4ad152ea98ff866871b59e67371776a7a4381a840e74ed33715a541a777",
+      "normalized_sha256": "d7d2ed1faaba999708a5663dd36f694c1723ab94d026db4ca1285893a3a970f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_molten_sql/schema.json": {
+      "frozen_sha256": "5dcfd8682c1fab74860f6fd59f9caedda32fc742f2160f654ad7318ba96ed80f",
+      "normalized_sha256": "9479f807816e2d72dd325a5b4f9ff139a412d5b449a0fb78b7a89b0682d54ae8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_mystic_login/run.py": {
+      "frozen_sha256": "9155b2bf8e671e03b2e8047f2c518b4ab8ffc7f4b4727040f978c01db88160f6",
+      "normalized_sha256": "20c78f68c5bcfe0004609ae35e5c1f0813fbda7cb37bb0080d4051adf63776db",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_native_edges/records.json": {
+      "frozen_sha256": "5482a3826211bfffcfcf36cdff27023804ca91a3b5332cea9d64bb605e239ac1",
+      "normalized_sha256": "14d32cbb3db6e04d0a0345061f8489f8c9640647cad5524c776a666cffaca873",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_native_edges/run.py": {
+      "frozen_sha256": "abdf35416f4a098ab259c95b78e0f3603578f3ae8c0fa1c770f23029322dc60c",
+      "normalized_sha256": "4cd23079886266f87cf3771857aa782ba27dbf79a70afa4af3d2b2d61256836e",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_mos_nightfall_charge/run.py": {
+      "frozen_sha256": "613934256fd2b0de345079429950a883fb38ef8e82c0b9507c20e197499e5821",
+      "normalized_sha256": "2ec907d062904000af45d818ea5e6d12532fba1ef150a7199d65558d773b7f03",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_mos_proc/run.py": {
+      "frozen_sha256": "f9affdf0908a2c02d4ce6ddf3e2592b6d7c7c75d37066e0edceff0535195bf0e",
+      "normalized_sha256": "d7692ef0c9a06938046b2b60f4f3ea3c40000f3458cbebd79a48809b1fefe88c",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_mos_refresh_duration/targets.json": {
+      "frozen_sha256": "9f9bf241d23c8d264678dfc73c86e23e08141e80e043d4c2216418c06969001c",
+      "normalized_sha256": "97ff916c39ff6ca5d23201b79c27cde164a06053f7135c0c9b795d610880ef5b",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_shadowfiend/provenance.json": {
+      "frozen_sha256": "a6e9e1065982fc77d929a3701e8c544a02627992d2799926af7e23b52d0f1864",
+      "normalized_sha256": "eb535db40dd3f0ba65c4975d4f86e55da13aa7d7abefe7f3f345433abc7e3f1a",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_shadowfiend/records.json": {
+      "frozen_sha256": "fa21d5fc855131d1f047d4fab807e4c83a227863c3a9aaa28217e3a24daf9435",
+      "normalized_sha256": "0f73135bf912f9b7d0296cc45beb85fa1a1f3f2e13e71f9c65ff6c166ddd1a65",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_sql/run.py": {
+      "frozen_sha256": "5e7f11853ddea05aa7405882a71ff9afb8d21865cce61bf540c9d027d8a71ed1",
+      "normalized_sha256": "aceb61ec153bd2fc8a340093115b086a07189639a9d99380f2fc0027b14dbfca",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_stab/records.json": {
+      "frozen_sha256": "5a8c79cfbe4834f290190cec827e398b9f745f410297cea5679fe0831c4093cf",
+      "normalized_sha256": "132568eb374a0847b5e444c5bd25223f0911912c9894b8078e2e4c4e6dd05361",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_stab/run.py": {
+      "frozen_sha256": "74370bae9b9ba90937e5dfb0ae69663976a3f70b30a5f2332af73a3b0b1062a9",
+      "normalized_sha256": "6835a3d64c2a5f989fa8863aa9ccfbc4bf1c6067237f5d391df1c7971b991111",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_mos_stab/stab.cpp": {
+      "frozen_sha256": "8ac2a93ad349782735b4af0010d6f77cc0b8dd80d6b3f076b0745564b79fb314",
+      "normalized_sha256": "1facec52d350d39320a83331cad5c3fc407dd693ee16b6152c4a0bf38b10ab09",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_mos_talent_lifecycle/run.py": {
+      "frozen_sha256": "28c0b3c28b7b289465cfab205cf5298f1a040d6eb69e5a390929957bd403bbbd",
+      "normalized_sha256": "23d702768e361b571fc4b9cef88c1e7a53cda12dd6668f8df8e68c3dc5a6c7b4",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_talent_modifiers/records.json": {
+      "frozen_sha256": "8ff2c51279a9b4167f9d4fa33c65301764fec86d3101b367e89f994afc975a7d",
+      "normalized_sha256": "bf344d1c77d5ab8dbea42d3a3fa422aa3b7393e6c513e4163266508cdada9540",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_talent_modifiers/run.py": {
+      "frozen_sha256": "19e45186f17ba2d91fc416c2276b1ddbd99ff923e51c39d9a81ebf7d31efa675",
+      "normalized_sha256": "6f574a5bc188dbe373977a9c837a043fc5209a80166a75659a12ce24774b369c",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_mos_target_masks/cases.json": {
+      "frozen_sha256": "d8bb2368cb5f00e9d3c776fb0b49aa62f04b375022afd1e1e12648fd17e51818",
+      "normalized_sha256": "eb35eb9fae274a4c7db3a359c8b38a3eb63bbb12d3af6acd24bd21a497495eaa",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_target_masks/records.json": {
+      "frozen_sha256": "bb6b0f753ffd4366a0866b4bbfc2aa38fb13af5751729f7ad4e4df210b0619d2",
+      "normalized_sha256": "8759150ba6bc62767145843807260695ee4a384d9c38a11616c617f88c482813",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_mos_target_masks/spell-affect.json": {
+      "frozen_sha256": "c65732ae86f1578382bfaae85ae340feff84ed8263c04be3c214f0ebbe5982d0",
+      "normalized_sha256": "e06e7bc5f2046df239f97f7637cccebb7cd81655edd434383a665b653d91c837",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_six_cosmetic_lifecycle/run.py": {
+      "frozen_sha256": "bafd56c5f0bf6bf87121ffe7b811512d4747508b32531aba593ff48e5239cb73",
+      "normalized_sha256": "6fc84793bb7f04e3286bab9da07fa2803fc8e67d4e0b1365a44f2db7b1b08763",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_six_cosmetic_rollback/run.py": {
+      "frozen_sha256": "fd75f98b93df12b362f9c359d52c7730e6d07f8bce79aaa6ea364350434222c6",
+      "normalized_sha256": "d57fff108c5722cb691d24d84bd3baf7a0e7bb0ebd580ec3e543f3a2d46d1858",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_ability_login/database-rank-chains.json": {
+      "frozen_sha256": "8f8522f0f262ba48169ebab097d7151aecc91b84a24b4734e7c2804eba180bad",
+      "normalized_sha256": "87c014d88ca75789b6daf969c6c65bce0f4a1f60d342abb1ab14f1ecfc3fbf97",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_ability_login/run.py": {
+      "frozen_sha256": "3d377a7eb3761d1b86b64a1c63db29e9ba72cac54d5dc0f6b89289f225837d4b",
+      "normalized_sha256": "138e8457e8c0ef365bdfea0fe110442a7120e50db5b8727a1d10f7787bedc599",
+      "crlf_count": 154
+    },
+    "apps/coa-tests/area52_steward_arcane_blast_consume/arcane-blast-proc-records.json": {
+      "frozen_sha256": "3969868bc953385db62bbeeee187b84aea876637fbfe140e7782087fabd464a6",
+      "normalized_sha256": "77ac15eeaf16030fe14d7c44885472a22844ff90307552d96c4d07b5ddae01dd",
+      "crlf_count": 6454
+    },
+    "apps/coa-tests/area52_steward_arcane_blast_cost/arcane-blast-stack-record.json": {
+      "frozen_sha256": "d45d339155120852276baf928199399e7e23721ac4cadb9f014dec829fbb9c26",
+      "normalized_sha256": "c63ef94171221c44ee5f22ce53c7291f0a87296a38c1a08748f386fc6786a5e7",
+      "crlf_count": 240
+    },
+    "apps/coa-tests/area52_steward_arcane_blast_damage/arcane-blast-stack-record.json": {
+      "frozen_sha256": "d45d339155120852276baf928199399e7e23721ac4cadb9f014dec829fbb9c26",
+      "normalized_sha256": "c63ef94171221c44ee5f22ce53c7291f0a87296a38c1a08748f386fc6786a5e7",
+      "crlf_count": 240
+    },
+    "apps/coa-tests/area52_steward_arcane_blast_stack/arcane-blast-stack-record.json": {
+      "frozen_sha256": "d45d339155120852276baf928199399e7e23721ac4cadb9f014dec829fbb9c26",
+      "normalized_sha256": "c63ef94171221c44ee5f22ce53c7291f0a87296a38c1a08748f386fc6786a5e7",
+      "crlf_count": 240
+    },
+    "apps/coa-tests/area52_steward_arcane_blast_stack/run.py": {
+      "frozen_sha256": "519b4872153e459d7481be4a7a6505674650fa1e74ce6d2229f3323c79880c69",
+      "normalized_sha256": "4e85c886a4984dd922a499a56554ba7f17bebf4f165c9b4407e990f89c00a24a",
+      "crlf_count": 19
+    },
+    "apps/coa-tests/area52_steward_arcane_contract/arcane-blast-consume-run.py": {
+      "frozen_sha256": "188aa6713a787bae7e8a9a296c48f3ab57cec11cc912100d7033f1a99e772ea0",
+      "normalized_sha256": "8f4f232ce17e4eb6d6e963736728617e449d0094c792a682cdef99e8f13fa7bd",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_arcane_contract/arcane-contract-records.json": {
+      "frozen_sha256": "a2eb396ae016c679c25deed73eeec6e2eff94e52ce32ad784ec5ffbc9bb157c8",
+      "normalized_sha256": "dd4a5b9ea805c8b6509e5aab1831f8445a815d233ca086749787fd31045d607c",
+      "crlf_count": 580593
+    },
+    "apps/coa-tests/area52_steward_arcane_contract/run.py": {
+      "frozen_sha256": "75d3717d4aa99ddbd776165dadb71cad06ed1f14c82c09c635360cd707f56e44",
+      "normalized_sha256": "f87e031b60e3936b5298d1cc1ea08f32e407c535af4da2319548e1283e173654",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_arcane_contract_baseline/arcane-blast-proc-records.json": {
+      "frozen_sha256": "aff8688aee2a4a8cc2e2fd3caa0ae8417c2555768e37c77c8d375836960a8281",
+      "normalized_sha256": "444e99abf890ad290949c139efd61fa053c84ac51989a94527d592b4c62f263d",
+      "crlf_count": 6932
+    },
+    "apps/coa-tests/area52_steward_arcane_mind/run.py": {
+      "frozen_sha256": "df5078aaa0b22f531b73775ee17d01a52bfa92cd7dc498297cbf0370cb305189",
+      "normalized_sha256": "959230a44e4e745eaee1603cc67f31aab63249b38e357c64cda09151631dceb2",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_arcane_orb/run.py": {
+      "frozen_sha256": "4df8ea390141994b2480de0b3a71053c9ab709ea72a8574c24efa391a0b0c123",
+      "normalized_sha256": "a5b11f1d6328ff0385c2df62885c3e2baba08844ecc9b7ab29fb07e7f7f71871",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_arcane_snapshot/run.py": {
+      "frozen_sha256": "25d612af692bbda4b3124d1812b50fd3367ab190425f3469d37720a62d6a0ffd",
+      "normalized_sha256": "5a1cc08e7ecb7f2f0d2ab29d809e88be77ecc50a1147d9e35f7b4f789c757d71",
+      "crlf_count": 81
+    },
+    "apps/coa-tests/area52_steward_astral_recall/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_blink/harness.cpp": {
+      "frozen_sha256": "b834beeb91d3eb7c1e7a355a57a30ccc067ac899fbd80d65e246b3eca471c852",
+      "normalized_sha256": "f0a6b237202b15abae9b012db11fe5c1306f4d208f82d7d5c0583d05053e81cb",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_borrowed_proc/borrowed-proc-records.json": {
+      "frozen_sha256": "19501542e04139f388e183ac12b906e8963cd9fc35c8a2f1bbab02d9d892ad06",
+      "normalized_sha256": "39de3a37420f7cdd51ce23290944b9c146c4af591abc92d577323f65786f795c",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_borrowed_proc/run.py": {
+      "frozen_sha256": "bddcde456ac8606a7d87490b2dd9c4d183b4b0a09ee2fbd38cc9b5cdd1d9f621",
+      "normalized_sha256": "3ee242cb96f126cf91e460e39329398c5b7872925a589a26c8b0f5793ca4608c",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_borrowed_time/borrowed-records.json": {
+      "frozen_sha256": "864fd17f7e61ad5813f5c0577fb879d382e23afbdb6307c4f5c2e7f8930912e1",
+      "normalized_sha256": "766ecf8b48e2a0c248c75149ec2cf30384e1206b7b2ddad10b4b3229ec695597",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_borrowed_time/run.py": {
+      "frozen_sha256": "e2030574340a4c572a99ba5db34d1160d39470f298ed98472818846e18c14eb3",
+      "normalized_sha256": "878fa9390d566476bd50871d8a3faea168d099fc2972832d1a04222364e6034b",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_callbacks/harness.cpp": {
+      "frozen_sha256": "9b08a161644b65cb06a7fb7447f16429dd2635f5189db9be8d4bfc3929842179",
+      "normalized_sha256": "43521fa7ba0fc854aa574bc9079d9a6438ffe893a1d85f278f4cdbbee7130013",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_callbacks/run.py": {
+      "frozen_sha256": "4f009ce456146c5b4c8125f74631e4c35e4b78266d21ab1f23f58a6a7d584b49",
+      "normalized_sha256": "d95a01df5f0707abf2b30b9c34ed4542644a4c6c1eaea1e6aef446522b93c0f2",
+      "crlf_count": 4
+    },
+    "apps/coa-tests/area52_steward_cannot_miss/run.py": {
+      "frozen_sha256": "0efe80ec98db66794931124802f3079e3cf408acc6e5988b9728a9a1de6da56c",
+      "normalized_sha256": "6bc3772857cd785b6e2af31f61ea2cb6a481ba5b6309ab6f12e792a6a1494a04",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_cleanse/cleanse-record.json": {
+      "frozen_sha256": "f397324823f46db1c384de3688591640988553732cf770a479f96d844bb490ba",
+      "normalized_sha256": "9bdf6b4c860a6a3622ef5c255ee6c85c283a9c55d99a99ee78351ca93adf3836",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_cleanse/run.py": {
+      "frozen_sha256": "00658186752a8018e5b0125984175a035171c73184dca99b414f0e0ec9ae5ff5",
+      "normalized_sha256": "36cd73752f234d3d1dee4daee6a2aabb03745887b02aaeb1b07b2952d2be2ed3",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_cleanse_cooldown/run.py": {
+      "frozen_sha256": "32748b1293a28049746bdc6249b5497d0fce988c08197eb535ecc7b653aacae2",
+      "normalized_sha256": "273d455aa101dcc31a7d2f3283695383f086f2f9c3c95b386274c88285223e1d",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_clearcasting_charges/harness.cpp": {
+      "frozen_sha256": "b48153b8f92a02d3e3871facb1af5c0eb4ea2022b1f07c2407886445b18ff509",
+      "normalized_sha256": "e0eb2c514d61485422fb7aef0219d4301f59fa0a9f6a01eb9c0471897e3ae27b",
+      "crlf_count": 42
+    },
+    "apps/coa-tests/area52_steward_clearcasting_charges/run.py": {
+      "frozen_sha256": "01b5483a6c7d2ddf5483574774f81baf3cf1f67c8eacef46fb507f190f2b26b6",
+      "normalized_sha256": "fc373967df2a28c27dd0f8c8354894617370e2de11351a7bcf16643db0528505",
+      "crlf_count": 22
+    },
+    "apps/coa-tests/area52_steward_clearcasting_cost/run.py": {
+      "frozen_sha256": "1a8bab093db90661aab9da77d6024e4b3e11d4bc38120a3b6d80a8fd676b1e3a",
+      "normalized_sha256": "8c57c649f9b2e9b58ef0b19a9952004ccbc9c32e83586ecff0c7df4d4415157e",
+      "crlf_count": 48
+    },
+    "apps/coa-tests/area52_steward_clearcasting_delayed/run.py": {
+      "frozen_sha256": "0a054528b4210788736e41b4808d7984fa030f67dd5ffda63e287ece3144e62a",
+      "normalized_sha256": "6f0591256792150ab29613a8078ba6e94a035051a619b02cf15819d6c02eaaeb",
+      "crlf_count": 24
+    },
+    "apps/coa-tests/area52_steward_coefficients/coefficient-cases.json": {
+      "frozen_sha256": "3d08352e2bc7ab94c079c0b79f98e004c87b85a288f52b9252a55cf843b43b16",
+      "normalized_sha256": "c53ee141e570a36f6d949303aac53bcc70e08ae36dd84de1e56106df89691f9a",
+      "crlf_count": 1521
+    },
+    "apps/coa-tests/area52_steward_coefficients/run.py": {
+      "frozen_sha256": "14bafb373f538653eca24a0ffe32d9d2f72616d5aec1d145338db8b358ea0cb3",
+      "normalized_sha256": "9b88b819f4907d899dda2311e3d21a68954996acf3a50458353fecdd25063637",
+      "crlf_count": 25
+    },
+    "apps/coa-tests/area52_steward_concentration/harness.cpp": {
+      "frozen_sha256": "9936784468fa690dceb869c54184d9f0b94f4d940b0b07efde97646aa5a9a608",
+      "normalized_sha256": "1de344e1106898a035dc7547f5185cd4c690e9f71a179ee80e5ce8a37df1e8ee",
+      "crlf_count": 34
+    },
+    "apps/coa-tests/area52_steward_concentration/run.py": {
+      "frozen_sha256": "41535abd2294e5acffc35cc77116f5c12478ac2b5e755df4fabb505d5812cb7d",
+      "normalized_sha256": "6415806d42a19f8cb281cdce99f3e4fbe49a4acc35eaaf84653b42b3caeb7547",
+      "crlf_count": 14
+    },
+    "apps/coa-tests/area52_steward_conjure_create/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_conjured_expiry/run.py": {
+      "frozen_sha256": "5be85936ed845474d74b6765e6fff95de550e2eb5082ee697e59ef8ddb004996",
+      "normalized_sha256": "ec9f351ef984eebcc93ef35b9579ca82fddb238f7e70d1fd6880788c68733c88",
+      "crlf_count": 28
+    },
+    "apps/coa-tests/area52_steward_connected/harness.cpp": {
+      "frozen_sha256": "66ac3f77a61567a0b99822217a0f88c496c4ba57be249445c03d621f7012ce2f",
+      "normalized_sha256": "6a9d3bc4205eefa97a9a319a8d7511dc518dab4a74b2b2f17c4b695acc442ec7",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_connected/run.py": {
+      "frozen_sha256": "7ad89569730dce8cfbc776c94ed1eb9de9ac76697088d974f9fefc701e989457",
+      "normalized_sha256": "bc7736cd779f2020a0181a6883c434db61d6297578633fceedbc71dca9de52b1",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_core_callbacks/run.py": {
+      "frozen_sha256": "75ccef0742508ce49a650cffda2bbae29c7531f7733b53faab463e66ab01ad2d",
+      "normalized_sha256": "e544ed04e0aaa29906d5f0339424614ba2e4b9867714b43fc900dfd06cb5b8b5",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_counterspell/run.py": {
+      "frozen_sha256": "9ef1c3a966b43bb0c04f4a11ed6f496fbff1e4c6890a93ef8030c2a4291f5a16",
+      "normalized_sha256": "f829fa7026d138bdae7b3e1e5d8e638a5297a9eae2d03fe58f0233fdfbafc1ca",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_crit_rating/run.py": {
+      "frozen_sha256": "9f2e86b2fa6bd69eec16bb921714e680527552a90ed876af3177dfee8d6cba11",
+      "normalized_sha256": "790d328196cfc40ee1c2660576b2f5cc42515de88d9edbaf779331269cb03fd1",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_doomguard_delivery/harness.cpp": {
+      "frozen_sha256": "78055135b4d8daa6dc4a237584ec75d0bb16238a7f926acea2f2e1d99ae2cba0",
+      "normalized_sha256": "e960e78c47c9f3e7dbf59d4fcecf0c28758982cca60fffbf6996580df5794841",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_drink/item-use-records.json": {
+      "frozen_sha256": "5b466541cd46958316f9152742477d2947fa9f49699ff0a11aecde7b011fb3f1",
+      "normalized_sha256": "6536b71f1aaeaf03daccf24e421119d322efcc9879214f71776a99c6512d38c0",
+      "crlf_count": 5691
+    },
+    "apps/coa-tests/area52_steward_empowerment/harness.cpp": {
+      "frozen_sha256": "a4754c821522cc19026552811c03c92c822687d08d97e439d6a77a0a81e9ec79",
+      "normalized_sha256": "b80dd11742c62e9607d7248f5dac884aaa90f5bca5aabbd983b6f23373490262",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_empowerment/lifecycle.cpp": {
+      "frozen_sha256": "9f30f779f59fec000db8e8728bf4817d82801f68d130319a5b077470e7cf0d7a",
+      "normalized_sha256": "22b05e287c47233a034b54691a43922a3372a93e66e30a9952645b6ad4832c46",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_empowerment/lifecycle.py": {
+      "frozen_sha256": "34c7a9bf1b652e770f2ac345aee4858a0566530080613c6cf6fa6895fd879c41",
+      "normalized_sha256": "f1e6876558d61f3324bb8eafde831a88d891df01ef8dfe21ad1530dbcc048304",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_empowerment/run.py": {
+      "frozen_sha256": "ffd37617719c94f13f7e535d40851d8c71fcc56a6d6790cd812d00714ecbfe52",
+      "normalized_sha256": "5ce83bbd8467123a390053ea3cb36fea6b29d383cf83eb790c3089bf31a71294",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_empowerment_baseline/harness.cpp": {
+      "frozen_sha256": "836e9364208e18b10de05470a127e667e1cd284630d6126564b0b277b7c60cbe",
+      "normalized_sha256": "01ea587de7a3b4e7be4a8cc410cfe103d7a06449010a84ed8eda86d2ec60acec",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_energy/harness.cpp": {
+      "frozen_sha256": "e74f2549d954433f20e2746e96a840644abb63ef13c200b2f91ab50b393904f9",
+      "normalized_sha256": "81cb73b7f7d809ec2b628c1019569fd9b815d75c7ee04dad531f94e03c653d8b",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_energy/run.py": {
+      "frozen_sha256": "a93f16eb0439b574f9088264bf3ddbe724fe84b1d6739d68820d176f40d756f4",
+      "normalized_sha256": "3c3e7599bb7a36ac4514a07238e2997ae175f5063c9400dd326dfb1e705b08b5",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_evocation/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_evocation/run.py": {
+      "frozen_sha256": "32d8a6331b92638a50322a01dd63ff7ff37ebd6c7ce381ae6bf7c7a0b0ac6446",
+      "normalized_sha256": "8de15e91397b45cb99af228d7946ab0184e4847095fe8422b823ec510512d2b4",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_evocation_immunity/run.py": {
+      "frozen_sha256": "2ed7df156c52f43874129ab536f903d0100bd8fff0d2145cd432e0787ae20aec",
+      "normalized_sha256": "dc94f932ebf1cf17f8bbf9630155cec7a15ccecf798a9e2d03ab0614cd68047a",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_eye/run.py": {
+      "frozen_sha256": "a671eda06d19a6a1f627c89735427a2088cd5208d30f72826c68a528956d1f00",
+      "normalized_sha256": "9bbc3089838c542ead6fce36d6f24c53def98ea115672dd49f2c4eb23b5d6500",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_grace_proc/harness.cpp": {
+      "frozen_sha256": "75d817ba0bd5f0a14f010df113d6ab3bb30d554451c412ad721aa207ee63c182",
+      "normalized_sha256": "a4970ed30ba68b66a48afb41566139384b9bcef5d367c9372ab34fdaff9c12c4",
+      "crlf_count": 35
+    },
+    "apps/coa-tests/area52_steward_grace_proc/run.py": {
+      "frozen_sha256": "13d39500fc7b15377a4bc0ca18e4337733bfce137e969761bcf0de88d367c403",
+      "normalized_sha256": "828175d5a73fd386a356ed6461c0fb26ddeb98d9eaf2c820d002cc9287bf7606",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_grants/harness.cpp": {
+      "frozen_sha256": "0ee161e7856547c6a574b989b13f8eababbd03c17a6d68f46e92eb502d22614d",
+      "normalized_sha256": "06457acbe073d552fb7377a14435ed0d8d0644cb0aeef3246d6f3d65e17998c8",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_grants/run.py": {
+      "frozen_sha256": "e4be656b6301c251cf555c16e6383f171fa0a7e95378b163108d84661ff8720d",
+      "normalized_sha256": "fdbb24757dbee1776f66b7372b3f90b8331a8ec3facadd401e3f754239c98b9e",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_group_aura/group-aura-records.json": {
+      "frozen_sha256": "266b9c4d14af9b32dad2511da8bbb831ba747105f613fc730e4c9d9626bc25b5",
+      "normalized_sha256": "d0a5d8c2ca1597eedb2619a5e9ca74ec57443e397ab67ea6685460f804e7a048",
+      "crlf_count": 2630
+    },
+    "apps/coa-tests/area52_steward_group_aura/timing-radius-records.json": {
+      "frozen_sha256": "45019dc4d39321ce59554550ce424848b1b72198bb0af14e6d8336b1cf2698ec",
+      "normalized_sha256": "327c67a46d8a1a03f781553a3b9b2f386c435f5420e760296040d12ff7284849",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_group_buffs/missing-rank-records.json": {
+      "frozen_sha256": "4f33df6384e5b9b76a903134f42d678f82c1211720f3950624211368661e0c62",
+      "normalized_sha256": "e3a18dda34aab12a220102c33d0519d0015eb94b9b45f8b950f4cd9432153226",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_guardian/guardian-record.json": {
+      "frozen_sha256": "c4f1294bc9bc605e2a84d58e3b895c1a0bacea444173d9739ff9dac142ef8320",
+      "normalized_sha256": "6588c76ea5c7011a36ea187f4446ccd3f8e7d4634455fda54391ae1b47e9e4d2",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_guardian/run.py": {
+      "frozen_sha256": "968a48905cce7094f25d71fe6fb27d242083c148ada959182c2f7846cf8b77af",
+      "normalized_sha256": "f498661cbd2afe37573bff7c5e63befdd89354bf5352322db66cbdb621082f61",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_halo_growth/halo-growth-records.json": {
+      "frozen_sha256": "c801f361027108cdc15cda4a2ff8787f40280c6ae80d563bd5bf26a113ee172d",
+      "normalized_sha256": "137093b84f13c40ea223a6c8a2382c3ee9c6cc0f61da832e06eafcaa370b6e89",
+      "crlf_count": 497
+    },
+    "apps/coa-tests/area52_steward_haste/borrowed-haste-records.json": {
+      "frozen_sha256": "7215ad75a0ebe53a73bae7b35f6e14e0d3aec50401e24abac10dd3fe23fa263a",
+      "normalized_sha256": "919996684324140d0ebfdcd16d000b3218a20a5eee8096d27465e0b98780a9dc",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_haste/resource-helper-records.json": {
+      "frozen_sha256": "b364089fb8959b760daea6291d76ecb6b620d0413e4c17355fcbd94d6dbd89c8",
+      "normalized_sha256": "6a04798383081b10a394a9091434fcbdf2d05c1c42e923fb8e97dc96656c4f00",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_haste/run.py": {
+      "frozen_sha256": "25a506455866ed8a04414a51aa8474b1e6f64322edd9540887e1200edef25a17",
+      "normalized_sha256": "3659fc7dbf332ea8a93c88f958a6b94365a10ea2697c5beb88a9fd1406dd519b",
+      "crlf_count": 49
+    },
+    "apps/coa-tests/area52_steward_helper_lifecycle/harness.cpp": {
+      "frozen_sha256": "ec7c6056d4cc713e985b32683f3cc59af64c7f17d35002e2d56c39c547c45b8a",
+      "normalized_sha256": "ef427ab0ef17d12e24efc41a23dc21cb47d99ecbede287c46b6bd7da6f372707",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_helper_lifecycle/run.py": {
+      "frozen_sha256": "666707d49c3b22aae2cf3fd4627cfdc69f9d499c19f946eb51c7c2afb6c0c8e0",
+      "normalized_sha256": "0bb6f923190776f0bfdd393cc8ea1c8afc53155bee4ba8a2c0517a241f8af5df",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_holy_guidance/run.py": {
+      "frozen_sha256": "a8e8170fd7b6fc38c65740fb6317537ffd9d2fe33e4f7f4c4ff9c34857b8f1f6",
+      "normalized_sha256": "fff312bdfbecf50eefbd7a0d878678482df10d7a1029da0a47a5f832a9053a1f",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_improved_moonfire/run.py": {
+      "frozen_sha256": "27f5b27cbecde2a4a279695957e328de4ddea80221af882a1b7665cdc9c3948e",
+      "normalized_sha256": "1aa58721ee4e6fb67c1f853441fc318b24de0659b6b9fceccc4201ae8e6c0e81",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_interrupt/run.py": {
+      "frozen_sha256": "2f7df948c61ad01e657c49a33342c6d60e924aac317dd84f9de74136ae1fcade",
+      "normalized_sha256": "0775e57bd07558f3232e677a017a7776e6a6930ba6499d2551c37c0612ec728d",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_invisibility_actions/harness.cpp": {
+      "frozen_sha256": "8f74096684581c6a07457cec0df80e774c3f94ce40cbd18ddefe826731aa12fa",
+      "normalized_sha256": "9a8e7327925b0fb5af1eb9eb49baa1931daa497c636a828c2a71076526b7a894",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_invisibility_fade/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_item_charges/run.py": {
+      "frozen_sha256": "61facdb9bac9f0c064336f8718e249bc63158b280becac3fb79fcbd7f6c4b0ad",
+      "normalized_sha256": "9c10e6012812d219192e7c3e189d88ca04f620724b84539142d9cd1e17bcc3b6",
+      "crlf_count": 35
+    },
+    "apps/coa-tests/area52_steward_levitate/run.py": {
+      "frozen_sha256": "13eae2adb4c28f0917589b9882e346808e4e563b95a5ddedc5699793ab1f9a66",
+      "normalized_sha256": "eb5f600667097370036c3b4b61869fc787af8ac4f5feba95cb8cbb46cad7485e",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_linked_login/run.py": {
+      "frozen_sha256": "569d0b93468bb47284166c100e9c72fcc86b7832b891cb8b35325d26d36fb6f5",
+      "normalized_sha256": "838ee1be347f61e7ba07f8271ba0202b1e05cbfc4b7d9f3d3253d6ce8b6dfe4c",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_mage_armor/mage-armor-records.json": {
+      "frozen_sha256": "35b8af5ed7ede001149e4edc936a3cc0e9cae56dab49f049d0596a020104ab99",
+      "normalized_sha256": "1506a8b7ce497829ada896176551a1e321bc048d12e1c4b656c4726d79df0349",
+      "crlf_count": 3375
+    },
+    "apps/coa-tests/area52_steward_mana_gem_energize/item-use-records.json": {
+      "frozen_sha256": "5b466541cd46958316f9152742477d2947fa9f49699ff0a11aecde7b011fb3f1",
+      "normalized_sha256": "6536b71f1aaeaf03daccf24e421119d322efcc9879214f71776a99c6512d38c0",
+      "crlf_count": 5691
+    },
+    "apps/coa-tests/area52_steward_mana_gem_refill/mana-gem-helpers.json": {
+      "frozen_sha256": "7cfc58f56ab65acdb26a6339cb49c50f4b01bdfe8be4b28d6bebbc925be5b6a4",
+      "normalized_sha256": "47ffb5b87660fad42e0385df5ff632f071a33e589a69a719beac9f0dbde661d0",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_mana_gem_refill/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_mana_gem_refill/run.py": {
+      "frozen_sha256": "d32027cac3499613a464e26384e56c1f24da6e5f21f6be62cf743e4d25b2ad01",
+      "normalized_sha256": "b2a108a2ba66b3901e79dc0499b9f6e809e8012a4a5bb5333d99714acea9bdba",
+      "crlf_count": 36
+    },
+    "apps/coa-tests/area52_steward_mana_regen/group-aura-records.json": {
+      "frozen_sha256": "266b9c4d14af9b32dad2511da8bbb831ba747105f613fc730e4c9d9626bc25b5",
+      "normalized_sha256": "d0a5d8c2ca1597eedb2619a5e9ca74ec57443e397ab67ea6685460f804e7a048",
+      "crlf_count": 2630
+    },
+    "apps/coa-tests/area52_steward_mana_regen/item-use-records.json": {
+      "frozen_sha256": "5b466541cd46958316f9152742477d2947fa9f49699ff0a11aecde7b011fb3f1",
+      "normalized_sha256": "6536b71f1aaeaf03daccf24e421119d322efcc9879214f71776a99c6512d38c0",
+      "crlf_count": 5691
+    },
+    "apps/coa-tests/area52_steward_mana_regen/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_mana_regen/run.py": {
+      "frozen_sha256": "998a153831b89b8a817da9be4396db45bc06b22d6039a5cd4aa80eefdd82d9dc",
+      "normalized_sha256": "70be9489b06bbf4831ece22c931bb13264f5f274a6cd20e1904dbb8cc4223a5a",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_mana_spring_lifecycle/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_mana_spring_lifecycle/run.py": {
+      "frozen_sha256": "1db5aee7c3e8d578d45430f6cad1d8358203fd6e5872307dfeb107f7904a2591",
+      "normalized_sha256": "25f6d07e9ea0a5cba56097e89aa7364d20e3a06518a9efd1b056a2f62dc24925",
+      "crlf_count": 46
+    },
+    "apps/coa-tests/area52_steward_mana_spring_lifecycle/timing-radius-records.json": {
+      "frozen_sha256": "45019dc4d39321ce59554550ce424848b1b72198bb0af14e6d8336b1cf2698ec",
+      "normalized_sha256": "327c67a46d8a1a03f781553a3b9b2f386c435f5420e760296040d12ff7284849",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_mastery/mastery-records.json": {
+      "frozen_sha256": "cb745bd4fa9dc14b5410d4128872624e7748788ea2bb9a72ecbcadfbfdad5474",
+      "normalized_sha256": "77c7d48371c09c517e013e9a66289b89bb2dfb079f5f2d109ec8235cb50a8312",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_mb_chance/harness.cpp": {
+      "frozen_sha256": "df1ea9bb7c80574bd3d81c967ac53cf75f290a61577f6bc8553f088b33e7e035",
+      "normalized_sha256": "2b8b8a87d62aa77bc6ce73ae87de2ceca0a29f25e22c0c8ce1b241362f67722b",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_mb_chance/run.py": {
+      "frozen_sha256": "2b858038d11c86cb599089a9cda6eed75033ccfc7117ff73c677ad1ff28e283c",
+      "normalized_sha256": "ea44b2d142e0e7d933f211f3fc97f253788e1f7d246dfcb36127a3ce3ef1d5bd",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_mental_mitigation/mage-armor-records.json": {
+      "frozen_sha256": "35b8af5ed7ede001149e4edc936a3cc0e9cae56dab49f049d0596a020104ab99",
+      "normalized_sha256": "1506a8b7ce497829ada896176551a1e321bc048d12e1c4b656c4726d79df0349",
+      "crlf_count": 3375
+    },
+    "apps/coa-tests/area52_steward_mental_mitigation/mental-records.json": {
+      "frozen_sha256": "6803fbdd96a5f8e8b9da55f6bc33bf5c97b9de3bd821872cd1996eca263bc2c5",
+      "normalized_sha256": "371c304baa277114fd8d5d015e58c618394f589a31c397fdc8778242a2333af3",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_mental_mitigation/run.py": {
+      "frozen_sha256": "f61da90ff9cee638724142536570cb47f403ef979a6d16d6cf82084ab47edbfa",
+      "normalized_sha256": "24deec484e850639df05777a92769315682e0fbfd7e7c00650202a53091b3886",
+      "crlf_count": 46
+    },
+    "apps/coa-tests/area52_steward_metadata/run.py": {
+      "frozen_sha256": "6335f0439dd6ab7fe86f4529a34d3c15ad48d5fb921c1d4ad0d16698f805cbd3",
+      "normalized_sha256": "3301585dc2f7960528487d55fff3f4eb25cd07c1b444fe0e4c8cbe0c5728b498",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_missile_channel/missile-channel-records.json": {
+      "frozen_sha256": "5af23a7dbe1d4de6c9b57e81b4595c7f77b86bfefd9467117a9a37fa6234f732",
+      "normalized_sha256": "07ba54837499c0207714def823c61e71a8655a4b01360ee87a1a45f47a20ffc9",
+      "crlf_count": 6345
+    },
+    "apps/coa-tests/area52_steward_missile_channel/run.py": {
+      "frozen_sha256": "62dfb15e2b9350bc36817ef11946914095400d7f1e2c72c47c6cdf6e9f084725",
+      "normalized_sha256": "5ceacbbf9229ed7586f405b82a80608b62c40a9d95a7774b024a68168fc2f16e",
+      "crlf_count": 37
+    },
+    "apps/coa-tests/area52_steward_modifiers/run.py": {
+      "frozen_sha256": "1efd702a288185efe2e93dd3051abff428df29b86d9408db168336ba40d441fc",
+      "normalized_sha256": "f6089fa6a1afd7a8fef4af1868cbc1ea928b92c3c237d5f1926b277cd74371e9",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_moonfury/run.py": {
+      "frozen_sha256": "040adb2a6ef0dfefe7069f452fd89584f3387121e2c3b806335483e66c379807",
+      "normalized_sha256": "b390ae58519d709cbfef189e9565951f037bb1bfdc3de608a102b06aebfef767",
+      "crlf_count": 52
+    },
+    "apps/coa-tests/area52_steward_movement_visibility/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_movement_visibility/talent-stat-ranks.json": {
+      "frozen_sha256": "68c81bfcfd851d8f9857a39186a8d22072adf830976c2b107d4a1089ca78b5c9",
+      "normalized_sha256": "a918546b1973f2be1cb7927309219a9073b02eec89f184afe5211ed1c19bb06d",
+      "crlf_count": 2893
+    },
+    "apps/coa-tests/area52_steward_mystic_login/harness.cpp": {
+      "frozen_sha256": "f7875eebca68815c764412a8cce5e5519e47e268d492932bf4c7816edeb09f1d",
+      "normalized_sha256": "9d92d5bdebd9bba4377d17cf95ea71dd28d00be2f79bb29766b004fe4b66c183",
+      "crlf_count": 4
+    },
+    "apps/coa-tests/area52_steward_mystic_login/run.py": {
+      "frozen_sha256": "a9eb740d26bf1c646f78f1f38f209fe09e5e9857fa8ae592c0231ce485a10aa6",
+      "normalized_sha256": "db9bb1b3ed76a751f7edc589d27f828817cbe27e18d311cc8d72035811121d5c",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_mystic_login/wrapper.cpp": {
+      "frozen_sha256": "20594745e175b0a30316ae11a349b0a9537b9c004c0a97f3cb7bc4d0e344c4ac",
+      "normalized_sha256": "54251ae3f687d8e305c009a85e93e0a95048e9a3bee229a6472b83937e39f22c",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_native_modifiers/harness.cpp": {
+      "frozen_sha256": "666f1d601ec737e519fae2f79cbca5011fb3d21982ea78cfbba8a098c2708e7f",
+      "normalized_sha256": "752ad5f72ed8ce1fc3dd6bcf46c9983f0fcf80b9fb136c02f313d880d40d9ade",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_native_modifiers/run.py": {
+      "frozen_sha256": "a401feb91b1fe284b256e93871cb5b3cb907d044d4519c2b1cfff860d244f5fc",
+      "normalized_sha256": "bcc56fcafd87a1fc181ec3699c8fec3e8752e1ab93d696bb19b5737c8f75d439",
+      "crlf_count": 4
+    },
+    "apps/coa-tests/area52_steward_netherwind/run.py": {
+      "frozen_sha256": "2981ff3cd2609f5b2c47f4b8ef651bdeaa6a4aeea1a4b97fe4f3ce990f3f8fb2",
+      "normalized_sha256": "955730f482e68f8f7a2116bc6e5ef09576ef21bd6b9bb91fe2ef529e5bb7e9c8",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_netherwind_speed/resource-helper-records.json": {
+      "frozen_sha256": "b364089fb8959b760daea6291d76ecb6b620d0413e4c17355fcbd94d6dbd89c8",
+      "normalized_sha256": "6a04798383081b10a394a9091434fcbdf2d05c1c42e923fb8e97dc96656c4f00",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_orb_family/orb-travel-records.json": {
+      "frozen_sha256": "c3a782d6cd665956c96ff64d0ac99b5c8c5d49decfe7c834af6033dfa0bf0edd",
+      "normalized_sha256": "8c1b2c37b517222578a45a817dc161cb300f4b967a54d115ea9da1d8757042ed",
+      "crlf_count": 3707
+    },
+    "apps/coa-tests/area52_steward_orb_travel/orb-travel-records.json": {
+      "frozen_sha256": "c3a782d6cd665956c96ff64d0ac99b5c8c5d49decfe7c834af6033dfa0bf0edd",
+      "normalized_sha256": "8c1b2c37b517222578a45a817dc161cb300f4b967a54d115ea9da1d8757042ed",
+      "crlf_count": 3707
+    },
+    "apps/coa-tests/area52_steward_ordinary_lifecycle/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_ordinary_lifecycle/run.py": {
+      "frozen_sha256": "1496497f648f52e4d971709ad1a26dcf5d18281303c4db9eeede41559e48120a",
+      "normalized_sha256": "349965b6e5c2fd1edc4f575fa7f66ed30c98f2c4e467c357aed6198ab4ed0669",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_passive_helpers/run.py": {
+      "frozen_sha256": "bb908e81923c96d0815704a034e8c0263b9e99e631c7a189d296d13c2000b3b5",
+      "normalized_sha256": "8efc59aa3a6c0060aa638221680221d2b5a12bad0c53e52d3d6b4cb3c0cf436d",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_periodic/periodic-cases.json": {
+      "frozen_sha256": "764f38ebac62458bdbec330c179c945e54fed6dfdee36ce351d6b36cc3acafd9",
+      "normalized_sha256": "afb85f9ea697fcdcaf53028849b31c5ba6acd03ee9f107ec386d420f79b7cf46",
+      "crlf_count": 467
+    },
+    "apps/coa-tests/area52_steward_pet_registration/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_pet_registration/talent-stat-ranks.json": {
+      "frozen_sha256": "68c81bfcfd851d8f9857a39186a8d22072adf830976c2b107d4a1089ca78b5c9",
+      "normalized_sha256": "a918546b1973f2be1cb7927309219a9073b02eec89f184afe5211ed1c19bb06d",
+      "crlf_count": 2893
+    },
+    "apps/coa-tests/area52_steward_pick_lock/run.py": {
+      "frozen_sha256": "7d19ce91750f295aee5ab3fee63f7cbd084365f72a98e5b255f3a3f77e139d38",
+      "normalized_sha256": "e6ba5ccfc36bcb87c153a7d458c06f23748d1ecab766a9e34fdde609b5482f12",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_pick_lock_open/run.py": {
+      "frozen_sha256": "2ffe0337a80aaa207202dd1d22890e563cba01df1cd02cc24317f32538402dbe",
+      "normalized_sha256": "e4e0ae00d15b6b0be413b28ab294a53237249eb65cbf29b49534d420a17d768c",
+      "crlf_count": 29
+    },
+    "apps/coa-tests/area52_steward_polymorph/run.py": {
+      "frozen_sha256": "5fe2156aa1a9cd13def247bdd23b7e2b6ab78c1588678d56537073ee7b3d7ac7",
+      "normalized_sha256": "a34d3e9897ec6f7952b4f8068263f4a78585b1a0af893054c93bac67ae642a94",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_portal_use/run.py": {
+      "frozen_sha256": "04f42b111a702bc578ce0e6d73d58cfedd435d8ef29e32209672157d78e8a998",
+      "normalized_sha256": "7219d45d743052aad62253b6c22070297517b1bf33a881743ce4a4c1af488af8",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_potency/harness.cpp": {
+      "frozen_sha256": "1ca2316a790bb07f5b2dac3c49ba8e520bd62369acec03810689cb2d00cfc283",
+      "normalized_sha256": "7f9fc1a06ff1a229a4ab7b867430f979fe1fcf270df9e4d99f9c50d35a0d6f18",
+      "crlf_count": 45
+    },
+    "apps/coa-tests/area52_steward_potency/run.py": {
+      "frozen_sha256": "d55dca729709913ff70840fc995fe6ae897546b4ed93060d7112fe3214709bb8",
+      "normalized_sha256": "c1a98d164ee90f0b4bdce4e051637ea22dcb0206894c6baa8941210f68f9c6fe",
+      "crlf_count": 20
+    },
+    "apps/coa-tests/area52_steward_potency_crit/run.py": {
+      "frozen_sha256": "9eefa6681e970799e172490330e4e6239c807e13f3373fb250db13bab83e70a6",
+      "normalized_sha256": "df8ea098503fd73c5a0173b9daeae5bc4b2ebf7a7fbd1a4454eacea43d5e2392",
+      "crlf_count": 39
+    },
+    "apps/coa-tests/area52_steward_power_admission/harness.cpp": {
+      "frozen_sha256": "370aed9465aed12bb18f842bc6ace6c73a410ff21c71193b9d6be112b9594998",
+      "normalized_sha256": "44a4a2c7bf8a1c71c17e8153f192af403202d090b828aac31880bad7b7634025",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_power_admission/run.py": {
+      "frozen_sha256": "6116a6cbd126e34bdbe0cb5bb9a4726523cdc6e3459f6b4a0170ac5ec40601d3",
+      "normalized_sha256": "abf40ee229f3def6f401824a0cd65f4feb168dd8553b1b8df65e915ca103d67e",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_power_cost/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_power_cost/run.py": {
+      "frozen_sha256": "c52fd7518b0c15bae1f3553913daccd7517b367a501a9d694b00cf1208d47099",
+      "normalized_sha256": "5f5a90c9e7fc66df46441105cb7ef0fe73befe7f9ce243a445dbdf77900cd44b",
+      "crlf_count": 37
+    },
+    "apps/coa-tests/area52_steward_power_spend/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_proc_scope/harness.cpp": {
+      "frozen_sha256": "4f1dc6e6a47c3234c87e427e7be67a31e3cba8750b534b0ba025d00e66d626cd",
+      "normalized_sha256": "bc0c6b187580c540a0219ccde2f03f26d78f10885332d4d644194fa3224f75cd",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_proc_scope/run.py": {
+      "frozen_sha256": "653af8f64c4ae1deff94f557e38da5e6eea5a3d2de3f16df3dc3b01ae7552547",
+      "normalized_sha256": "52114673217d097c0b034bfc8176022be0d9ec60e2a5c37508ff40750c7da24c",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_raid_multiplier/raid-helper-records.json": {
+      "frozen_sha256": "fb5c8f2ab7776b4a863ad1234ce2107a7a096a68dceaacab4afed1660f660c67",
+      "normalized_sha256": "1541f3a9164d6122cead9043a4687b34833ac976e4dff797af4e956010445e53",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_raid_multiplier/run.py": {
+      "frozen_sha256": "c0f0dd57250ddcf6c193eaffc90804cab61e34c9efa636bed8cb342234b77cb1",
+      "normalized_sha256": "8cd96725ea98602a958b8ec1a32e892c98d308ce9e5d48bd221fdde9e32848e3",
+      "crlf_count": 33
+    },
+    "apps/coa-tests/area52_steward_raid_sql/apply.sql.txt": {
+      "frozen_sha256": "2c6de25dbedcf18fdf32650df36c02487091fd90d11873ff54c672715b4a162a",
+      "normalized_sha256": "e5744e3c211bf81257c0653c84a59ec2d45fb8607a1b3cb4889895c75f8aa28d",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_raid_sql/baseline.json": {
+      "frozen_sha256": "109693aa0059d0dc70b5199504e97676f1b9445a53a4a6844ea705b5124dbaee",
+      "normalized_sha256": "88c97219ca47dca8b0ce8490654faacf038162a6467e14dbecb0bad1047dca70",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_raid_sql/rollback.sql.txt": {
+      "frozen_sha256": "f702d3794594f32c66fbe6464a52d513c407860a546048815425a5fcc6d72c5d",
+      "normalized_sha256": "18e1cf450936818e1edcaec6d768c69c5f5923ac307fb771cf38b16bf6145ad4",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_raid_sql/run.py": {
+      "frozen_sha256": "fb2aac5348cd7d5ca8d47d4344614e5b083335cf9aafcd982f36c0b0cb0799fd",
+      "normalized_sha256": "9f432bb79b16075f87ba3dbd7ba40efe84592bec59f01b5260cec0856e10f4ed",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_reagents/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_redemption/run.py": {
+      "frozen_sha256": "1745fc3d74893e28e13d299bf0734c0316e326f29cd5f5dd864afc1344e36730",
+      "normalized_sha256": "7756c35f82bb0b5ad24654ce842f62fba122b3603ae80f80cf7028bde5249556",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_reincarnation/resource-helper-records.json": {
+      "frozen_sha256": "a3fce4f54b2e5e4c4bfc2c43c70e5106fe7b2bd8676feee80978993cddc4e1e2",
+      "normalized_sha256": "baf3275d43bf4dcdaf223f9c6e909805cbe4a69e5e388266ebf4135ca6167f0e",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_reincarnation/run.py": {
+      "frozen_sha256": "1cbf44405b4e3d456a31459f862ab3824eb26a6dd289df03d5a1c490f902dcc9",
+      "normalized_sha256": "a36ffa3b39ada4f7ffb64ab0cd5dc08663b3c4ae7b748b8e423d197adc71b082",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_resurrection/run.py": {
+      "frozen_sha256": "59a412a005c43806bd3d063ca6874fadd1bf15384715cceb35167a49ef9197c5",
+      "normalized_sha256": "e081e9a58757807094d0b7c9f6b0d012df2acd48c9abe4f8d86d71538ee956fb",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_ritual_delivery/ritual-records.json": {
+      "frozen_sha256": "9fe39bee3722076b2070c330abfee36ebc462167819578c8fc85c7499a8c3d90",
+      "normalized_sha256": "deabc5d45524318f78d666bf91aa0f897f576500c84935f74910f4300a746494",
+      "crlf_count": 1435
+    },
+    "apps/coa-tests/area52_steward_runtime/harness.cpp": {
+      "frozen_sha256": "7a7d0eb5ea1906b75dcce265a312c1734dab41c09eb3097fcef02311ff7b3d5e",
+      "normalized_sha256": "94a03075e73c67eddbd23180322e450d341bf60631c94009f019147feebdbcf8",
+      "crlf_count": 6
+    },
+    "apps/coa-tests/area52_steward_runtime/run.py": {
+      "frozen_sha256": "04a08a5d1e6b9ccfd83e6352bd5a373ed672472f0583a45564f92e58b9ecb32c",
+      "normalized_sha256": "a982e5f7dfe8f9614781933fec4241364368dfe3da83373d1243c10754bda47a",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_shared_helpers/run.py": {
+      "frozen_sha256": "ddc72b131036e6c96453d24c36513db99e32b53fba3a843f2e361f114211de62",
+      "normalized_sha256": "5e7839fa7e129c5ac5f831b4193bca5d5f5a41cbe3d4eae0f0320efc74008e1f",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_solar_lifecycle/run.py": {
+      "frozen_sha256": "75b62673eef22962acb271256f113fac1eda31acbc92c095a42a0d642d95ada7",
+      "normalized_sha256": "70795483c28694f5f46b1599dfa3cc98098ceefe5b84eeaaf08685cffdb14670",
+      "crlf_count": 34
+    },
+    "apps/coa-tests/area52_steward_solar_silence/solar-records.json": {
+      "frozen_sha256": "6e08517cbef6d2374bbaa1fb6e69b5d5e8720ae30fd2e83b8e6907e28b0a90a6",
+      "normalized_sha256": "417b1378ccb5e9b48a9b8b74f388ebf5ba91fd7162bb2d5b28f286f64593d675",
+      "crlf_count": 495
+    },
+    "apps/coa-tests/area52_steward_solar_targets/solar-records.json": {
+      "frozen_sha256": "6e08517cbef6d2374bbaa1fb6e69b5d5e8720ae30fd2e83b8e6907e28b0a90a6",
+      "normalized_sha256": "417b1378ccb5e9b48a9b8b74f388ebf5ba91fd7162bb2d5b28f286f64593d675",
+      "crlf_count": 495
+    },
+    "apps/coa-tests/area52_steward_soulstone/soulstone-records.json": {
+      "frozen_sha256": "1ea87716599d6f5f4ce96bb0ef4a8a203029707de18f832686d711cc513e421c",
+      "normalized_sha256": "400ab157a726d902b913dcb6e7f3e61eb64d091b2dab3a6208574365e8460372",
+      "crlf_count": 3375
+    },
+    "apps/coa-tests/area52_steward_spellsteal_provenance/harness.cpp": {
+      "frozen_sha256": "cdcad0b982e54cabbb0c722c90144451e02ac221d8ace42883f0b7d5381f74aa",
+      "normalized_sha256": "40a736478b47306a35ae0438a9d29bf80e48bc56e93a15d528feb8c0610fe73d",
+      "crlf_count": 3
+    },
+    "apps/coa-tests/area52_steward_spirit_battleground/run.py": {
+      "frozen_sha256": "50cb27f30a776623f8834886e441873048fd763609961d921b363159ddcf5293",
+      "normalized_sha256": "12b008d6030f404b0cb9c23c3f603d8c4081ae0e329cf0afe14990ccfd3488bc",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_spirit_controls/run.py": {
+      "frozen_sha256": "ee265e058c25e72a84e93c9e129fb9c940588230419ea8f7edff0ddb3a6adfbe",
+      "normalized_sha256": "b24683eb14a0aaaba0e6d15d74e0ca1052290460ac66ad3a5807c95ea8f94d91",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_spirit_form/run.py": {
+      "frozen_sha256": "04810e4f02b9d861d5d3f75833962ca7c2ca82c80812ec53bfd2f425e3cd48cc",
+      "normalized_sha256": "de164f45abd83fbe308cbb4ab6273bee0900f4475606b51aa45102508198e631",
+      "crlf_count": 65
+    },
+    "apps/coa-tests/area52_steward_spirit_form/spirit-heal-records.json": {
+      "frozen_sha256": "f0ecd13801ee79a899c0b61631def7028ce7bdb2bdd70ead542d90e429479858",
+      "normalized_sha256": "978269abbb1352cd8354d02303f9b5a11ebe4a16c35fcc2e276c92ed80a9406a",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_splendor_glyph/run.py": {
+      "frozen_sha256": "736f192827be13d06bef1f553478645afe9fb29554271ba8f4226df50bc41475",
+      "normalized_sha256": "c2e8478e9b911411dada34cd2857f00775f5d795b8d4708a2593f13eaf28e9d8",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_sql/run.py": {
+      "frozen_sha256": "f2f50166e7d341587051216c6722395f3ea77cfbbcbe4f9832ed6b76857725e3",
+      "normalized_sha256": "02cdc636e51e0592d226097c9b61dc2cf5971832d92672926598251f3e399af1",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_starfall/run.py": {
+      "frozen_sha256": "1f03af6a0aeb1374228aceaad2246aec48ecb5dbd10c06f1ab0961dee0dfd6c8",
+      "normalized_sha256": "596ee39a46ef9715dd4fa2642926b47fc786db30a094830a04fdacf9d9296712",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_starfall/starfall-records.json": {
+      "frozen_sha256": "cf7c687fb96fb7493bf7330ad25bb03f20e62d0544dd4ff7bdfb011ea7420a77",
+      "normalized_sha256": "9c89bf522eaf4d24c1701f08a03bff6932b547464caf408e8aa5d31122990c12",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_starsurge_levels/run.py": {
+      "frozen_sha256": "311588e69bad5bef540bc122c491a1280b4a5db08bbc227617dd1487cd33e547",
+      "normalized_sha256": "6fd80f99d407f43fe0f9c76aaeeb5d43597abbae1443ec7882259134dc1c636f",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_startup/harness.cpp": {
+      "frozen_sha256": "6c74ff2fd32e53da13d19ba8f5a23f410e5b07cd1f1d6113a49f070c7c8b78f5",
+      "normalized_sha256": "c38162116e828d4818533bd2ee0a0322e224190376729f3cd01a5396928e2088",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_startup/run.py": {
+      "frozen_sha256": "ba31738d64ed68268a561f6630de1eed5effb410f6929413d70a80fefff57fb2",
+      "normalized_sha256": "89672539507d27020adc10c4f9deab0e8c9398ca00ac48ec221273da65d27f0a",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_starweaver/run.py": {
+      "frozen_sha256": "bea39955aecc10ea351136cbf5854fad873bb595b362053b641a55fb0e62585e",
+      "normalized_sha256": "d63a9ebdc56696c0b4c8a9e8cec21ffdf22aa86b399935933edb0f4d49ecde8f",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_starweaver/starweaver-records.json": {
+      "frozen_sha256": "d01ea802427567ad5a48dc7acbaacfa8929b3003faa47dc4088a135b9a590a2a",
+      "normalized_sha256": "a93e6ca4e26009e3e7732640c5ec42192e75ac569bbeae9c2555d8518cb343d4",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_stat_buffs/rank-chains.json": {
+      "frozen_sha256": "19b38e5276dd82941e639072172f317ed00402478014402659b3b62073414e6a",
+      "normalized_sha256": "ff5843d71af634b0b46be186123ddc09fccb2505580dbf47945ecbd7c30ba2f8",
+      "crlf_count": 0
+    },
+    "apps/coa-tests/area52_steward_stat_buffs/run.py": {
+      "frozen_sha256": "8a8b8466d255cf395fc96e71a51606c247df23c3e93878422a499d8a893cda67",
+      "normalized_sha256": "a22ea8f3ed7f854dbd2e3850fccdc7ba1b2f2f9cf78c4d7214ea94b58bd86827",
+      "crlf_count": 43
+    },
+    "apps/coa-tests/area52_steward_stat_buffs/talent-stat-ranks.json": {
+      "frozen_sha256": "68c81bfcfd851d8f9857a39186a8d22072adf830976c2b107d4a1089ca78b5c9",
+      "normalized_sha256": "a918546b1973f2be1cb7927309219a9073b02eec89f184afe5211ed1c19bb06d",
+      "crlf_count": 2893
+    },
+    "apps/coa-tests/area52_steward_stat_power/run.py": {
+      "frozen_sha256": "c2f529e012db468c0176cb78a9608b01b67e25dd9f1869f09e9c24a9fe88018c",
+      "normalized_sha256": "3d1ad00ff38712bd8f0c63aba8612c250ba3753f730e14bce05607844419f874",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_talent_lifecycle/run.py": {
+      "frozen_sha256": "a6a5d66872d454f8df5e16d43c85b572ca12bc2ad26e0565611acbad3060359a",
+      "normalized_sha256": "c5864ced853d06750eb2da3f60443bb7167913cde56593548ccaf93b52e877c8",
+      "crlf_count": 171
+    },
+    "apps/coa-tests/area52_steward_taming/run.py": {
+      "frozen_sha256": "90ff6555a4763a6d272c37b9929ea528d0da3d31f97ea20ffd0d88dc9d10a6fc",
+      "normalized_sha256": "b80c04417af2385b2395020993dc71757825fe025263b7351fc5f703962d6505",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_utility_metadata/harness.cpp": {
+      "frozen_sha256": "4e6bede59e7663e81cd39ba4e255b9df20157e440cd82ba1eeae407a3f031e8c",
+      "normalized_sha256": "fd8ad68b65d9a09de593ba0f22535dfefd78b5f4172d2faff1ecca7dc498ee5a",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_utility_metadata/run.py": {
+      "frozen_sha256": "238729fca298ca1a4bf4cca16cd811f515fd6171c1703b866c1849eab3e35519",
+      "normalized_sha256": "7b8151a4453538c6e52e2a7e6d91502092ea8478953b9f795528a77cb2fb4533",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_steward_water_charges/harness.cpp": {
+      "frozen_sha256": "4ccbe5e1e1beb4dcf197361971fb1ba511bf1e14a73bcf4c508fb8f373bcf040",
+      "normalized_sha256": "54e4594b6189587ae3dca34d8586ba754f10ed00bab78bde1b03118f05702d0c",
+      "crlf_count": 43
+    },
+    "apps/coa-tests/area52_steward_water_charges/run.py": {
+      "frozen_sha256": "56a845af3608873d0d6bb8133a03bc81b01c65b6ebab786e63a4235dd1e6711a",
+      "normalized_sha256": "0ad66eaa31276821f2d605f3c30efe002a6a17a4ea123b45c7323e5874cc2130",
+      "crlf_count": 21
+    },
+    "apps/coa-tests/area52_steward_water_payload/run.py": {
+      "frozen_sha256": "4c8fd8e41f33e36326fd0ac8fe0f57caac76a0f094ab58fec3a7786b213f8feb",
+      "normalized_sha256": "e55882bb24fccf9a4c9a2296435254d79e32e4fc3851c0b0b6942c74e3f8f5b6",
+      "crlf_count": 38
+    },
+    "apps/coa-tests/area52_steward_water_shield/run.py": {
+      "frozen_sha256": "fb389643c9388e67de64a515510c4d5967484058d4bfeb38b4c0c958f29952e5",
+      "normalized_sha256": "12a7e4d647168e02b354331edec9426c4af7db0fa733b81aec3449fc2a56c6f0",
+      "crlf_count": 2
+    },
+    "apps/coa-tests/area52_steward_wrath/run.py": {
+      "frozen_sha256": "a3320915a81f78fc2e849d1768a0a97bcdf94193cdc3d93db3cafe59b5d74afd",
+      "normalized_sha256": "2702b191246f03df19b36d35a6fba9cdc8c0cc449c8b8603ac26e79b7e72663d",
+      "crlf_count": 1
+    },
+    "apps/coa-tests/area52_vindication_tooltip/changes.json": {
+      "frozen_sha256": "49f7b020666def0728d89b68feef3b9ae7eb909279e0eb8d83b045fc8c7f843b",
+      "normalized_sha256": "ee2ab39b10d91062070adc245d0e37d0affcfd11e6a6b7c9b848b13d1f313757",
+      "crlf_count": 20
+    },
+    "apps/coa-tests/combined_purchase_handler/run.py": {
+      "frozen_sha256": "03f7445b0d28628e9072b4a63ad0ece669de36cd74a79b1ef10c61fd95225696",
+      "normalized_sha256": "c4232a1c393d859bc38d543f15492f4c14369d7ec541c5ff2ac528d61f856c4b",
+      "crlf_count": 50
+    },
+    "apps/coa-tests/combined_purchase_payment/run.py": {
+      "frozen_sha256": "2ff39cc935991a1dc3c0c4fb2c6259580b314d322e20f2f1e128d258e0ba0b00",
+      "normalized_sha256": "2444748ee6456646b4d64fafdf34e9a89fbf94a0fa40ced066ffd9bbfd52ce63",
+      "crlf_count": 82
+    },
+    "data/sql/updates/pending_db_world/rev_20261130_01_area52_arcane_orb.sql": {
+      "frozen_sha256": "6c2d1af4135cdc27085bb66b8e428fa9c66a70874ef16fe42cb055031c53fd94",
+      "normalized_sha256": "7a372d62b958d15c3e346f9523012ace75a7c445b669888efcb23278ed4e731b",
+      "crlf_count": 8
+    },
+    "data/sql/updates/pending_db_world/rev_20261130_90_steward_eternity.sql": {
+      "frozen_sha256": "f47edf67a5cb412a8a3f8f5ef31a3e16b71a979e9bfac9bbbe32fbdb963e745d",
+      "normalized_sha256": "0b2c1b60af7dada728c5b9d2642d9cae3185a4e1fc88166ed36247aacf3f97c7",
+      "crlf_count": 2
+    },
+    "data/sql/updates/pending_db_world/rev_20261130_91_area52_steward_raid_damage.sql": {
+      "frozen_sha256": "2c6de25dbedcf18fdf32650df36c02487091fd90d11873ff54c672715b4a162a",
+      "normalized_sha256": "e5744e3c211bf81257c0653c84a59ec2d45fb8607a1b3cb4889895c75f8aa28d",
+      "crlf_count": 3
+    },
+    "data/sql/updates/pending_db_world/rev_20261202_master_shadows.sql": {
+      "frozen_sha256": "a65512bd94d0ab0e440ddfe8ad9f067b5f7578ccd392a589d74106111af5d4be",
+      "normalized_sha256": "7550a155f71fbbe8d25754e0cbd11c8068eb38f7793616d6edc37fb92592d981",
+      "crlf_count": 1
+    },
+    "src/server/coa/Area52ArcaneBlast.h": {
+      "frozen_sha256": "efa0946dcb34a47997ba44dc8846065db20bd6ba30e73ce773bf80578223779b",
+      "normalized_sha256": "76f4983c8edbbfa13054ba66dcab31933bcf521f0302400f5640c9b82f0084fd",
+      "crlf_count": 140
+    },
+    "src/server/coa/Area52FollowupProcs.inc": {
+      "frozen_sha256": "183d889bf6202c6ffc7ac84a29907fb43c53d87ff0977a5f43a219f0e0c8fe83",
+      "normalized_sha256": "dac2c9cf14917f7b6c4d0d47e353d54a79260b806c42621bbfcb5c31afc750da",
+      "crlf_count": 194
+    },
+    "src/server/coa/Area52MasterShadows.inc": {
+      "frozen_sha256": "94145c1688d36804f19ac45af45bac19e4da4bea3f22d14e7ea73c6105d0b7cd",
+      "normalized_sha256": "6a4e02ecb2305b321a2f52820afa7f676f9d6b4afb4dcbc14e4280c7e6b441a7",
+      "crlf_count": 0
+    },
+    "src/server/coa/Area52MissileBarrageRules.h": {
+      "frozen_sha256": "dc7ef3a9ef69baa67ab51387f97a48c9a93c08ce1dbb022c3dae5c99cd3964ab",
+      "normalized_sha256": "9d4c7e3860f71e061da299008287a006bcba7ff67ddae04f71be4aba7e4ae0a7",
+      "crlf_count": 0
+    },
+    "src/server/coa/Area52SceneIncarnationDefaults.h": {
+      "frozen_sha256": "b49c34c089a998c849a1b8b296e904ddfcb465709f7b5f774f892b487706a562",
+      "normalized_sha256": "5aa4213930a9e7f232b24891b46c8febc04cc0377049694b2dc0478a6f54cb30",
+      "crlf_count": 109
+    },
+    "src/server/coa/Area52Steward.h": {
+      "frozen_sha256": "dbe7658a16a65ca1c44776bfae76ba2e802c639cb14c9f4f55234301c81a9081",
+      "normalized_sha256": "7152a12e3c4192380b33ca1f8c6cecbc3d2ca045e2889dcc22ebc21d4c501edc",
+      "crlf_count": 0
+    },
+    "src/server/coa/Area52Steward.inc": {
+      "frozen_sha256": "c6c1bf4fde24ed69cca08bada8fe30c480d74b1752c460cc5f84ac47386a4973",
+      "normalized_sha256": "dee54207d992d6f907ababec9a268bac32cb670a600a7cc4440975afad51fa70",
+      "crlf_count": 0
+    },
+    "src/server/coa/Area52StewardRules.h": {
+      "frozen_sha256": "6870823fc8cc6a2ed62c8c18da314ada9faccc54fe1b37531bc6f768783c5e44",
+      "normalized_sha256": "5a7363496d3935df0ad217954e62f899cc7ed0bb2d2bf887f49db19dadec40f5",
+      "crlf_count": 0
+    },
+    "src/server/coa/AscensionSummonedEffects.cpp": {
+      "frozen_sha256": "2ef4df3db79bf8a69f35539d906ed8a2dbcf5aac156bc0145f915bbf6f519114",
+      "normalized_sha256": "45ef49eb816eea4ea12936d95290a972ed5b40e309d4c1606e79e7925e916cd2",
+      "crlf_count": 2
+    },
+    "src/server/game/Spells/Auras/SpellAuraEffects.cpp": {
+      "frozen_sha256": "e8b9c3f5c6d5817758843232be244ebeff37fd84bfaba2e4545f28def542d7ff",
+      "normalized_sha256": "69320c6cb6d664b6190ea3d50e44723f1f117400bc391c376ec395494b8c7da2",
+      "crlf_count": 6
+    },
+    "src/server/game/Spells/SpellDefines.h": {
+      "frozen_sha256": "86be46af3ac78676e828819023b4c36e8ae690399762b0531f190182cc9954bf",
+      "normalized_sha256": "8d9694e20a45a145657c961c48d4c8fca1fe9fe0da627c3d6b31663163322f87",
+      "crlf_count": 1
+    },
+    "src/server/game/Spells/SpellInfo.cpp": {
+      "frozen_sha256": "be258dd2ff30f3fc18c2f65ece56404771c7f4b26c0c327aa05bf1a6ecf3a1f8",
+      "normalized_sha256": "c68d67787611831dff29e2e65d7d5ace70a1ace337f42455a220dd5b41eb15ca",
+      "crlf_count": 15
+    },
+    "src/server/game/Spells/SpellMgr.cpp": {
+      "frozen_sha256": "80959d577cafa691c7cfa84f4b9ef5f3a9cad0768992116b32858141c2608dbc",
+      "normalized_sha256": "13509fb386143d63a4fb39a0f05767b05dec23c67be250d66f10b81bb4d5550b",
+      "crlf_count": 17
+    },
+    "src/server/scripts/Spells/spell_druid.cpp": {
+      "frozen_sha256": "a53b0d72e84c7fb46ce6fbf38bddc7449352381c125b67686174c16086c8eafe",
+      "normalized_sha256": "a7b8131f27bbcc594855ee16c25471703e6cb3d4d149a3b4eb546d2653b40449",
+      "crlf_count": 6
+    },
+    "tools/vanity_auras/catalog.json": {
+      "frozen_sha256": "842503d8cb2c9f077327b5bb9ed2fda62e75b3c1b34cb3ec0bc20f99998c428b",
+      "normalized_sha256": "a3546369e1d9fc00f0d671f80561e731bdfdc5cb5906c974a6b26dfad0a51bae",
+      "crlf_count": 590
+    }
+  }
+}

@@ -1,0 +1,25 @@
+#include <cassert>
+#include <cstdint>
+#include <list>
+#include <vector>
+#include <map>
+using uint8=std::uint8_t;using uint32=std::uint32_t;using SpellSpecificType=int;
+constexpr int AURA_EFFECT_HANDLE_SEND_FOR_CLIENT_MASK=3,AURA_EFFECT_HANDLE_REAL=1,SPELL_ATTR0_NO_IMMUNITIES=1,SPELLFAMILY_MAGE=3,SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED=206,UNIT_FIELD_MOUNTDISPLAYID=1,IN_MILLISECONDS=1000,SPELL_AURA_MOUNTED=78,SPELL_SPECIFIC_JUDGEMENT=1,SPELL_SPECIFIC_MAGE_POLYMORPH=2,SPELL_AURA_CONTROL_VEHICLE=236;
+#define LOG_ERROR(...) ((void)0)
+#define ASSERT(x) assert(x)
+struct Unit;struct Aura;struct AuraEffect;
+struct Guid{bool player=true;bool IsPlayer()const{return player;}bool operator==(Guid const&)const=default;};
+struct SpellInfo{uint32 Id=118,SpellFamilyName=3,SpellIconID=82,SpellVisual[1]{12978},root=118;int specific=2;bool positive=false;bool HasAttribute(int)const{return false;}bool IsPositive()const{return positive;}bool IsSingleTarget()const{return true;}bool IsRankOf(SpellInfo const* other)const{return root==other->root;}int GetSpellSpecific()const{return specific;}};
+struct CreatureTemplate{};struct CreatureModel{uint32 CreatureDisplayID=856;};
+struct ObjectMgr{CreatureTemplate ci;bool found=true;CreatureTemplate const* GetCreatureTemplate(uint32 id){assert(id==16372);return found?&ci:nullptr;}static CreatureModel const* ChooseDisplayId(CreatureTemplate const*){static CreatureModel model;return &model;}void GetCreatureModelRandomGender(CreatureModel*,CreatureTemplate const*){}}objects;ObjectMgr* sObjectMgr=&objects;
+struct Manager{std::map<uint32,SpellInfo>spells;SpellInfo const* GetSpellInfo(uint32 id){auto i=spells.find(id);return i==spells.end()?nullptr:&i->second;}}manager;Manager* sSpellMgr=&manager;
+struct Unit{using AuraList=std::list<Aura*>;AuraList singles;bool player=true,mounted=true,glyph=false;uint32 display=100,transform=0,regen=0,restores=0;std::vector<AuraEffect*>empty;bool IsPlayer(){return player;}Unit* ToPlayer(){return this;}bool HasAura(uint32 id){return id==52648&&glyph;}int GetModelForForm(int,uint32){return 0;}int GetShapeshiftForm(){return 0;}void SetDisplayId(uint32 n){display=n;}uint32 GetMountID(){return mounted?42:0;}auto const& GetAuraEffectsByType(int){return empty;}void SetUInt32Value(int,uint32){}uint32 getTransForm(){return transform;}void setTransForm(uint32 n){transform=n;}bool IsPolymorphed(){return transform!=0;}void setRegenTimerCount(uint32 n){regen=n;}bool IsMounted(){return mounted;}void RemoveAurasByType(int){mounted=false;}void RestoreDisplayId(){display=100;++restores;}Guid GetGUID(){return {};}bool IsInWorld(){return true;}bool IsDuringRemoveFromWorld(){return false;}AuraList& GetSingleCastAuras(){return singles;}void Register(Aura*,Unit*);};
+struct AuraApplication{Unit* target;Unit* GetTarget()const{return target;}};
+struct AuraEffect{SpellInfo info;Unit* caster;uint32 GetMiscValue()const{return 16372;}uint32 GetId()const{return info.Id;}SpellInfo const* GetSpellInfo()const{return &info;}Unit* GetCaster()const{return caster;}Guid GetCasterGUID()const{return {caster&&caster->player};}void HandleAuraTransform(AuraApplication const*,uint8,bool)const;};
+struct Aura{SpellInfo info;Unit* caster;bool single=false,removed=false;SpellInfo const* GetSpellInfo()const{return &info;}bool HasEffectType(int)const{return false;}bool IsSingleTargetWith(Aura const*)const;void SetIsSingleTarget(bool v){single=v;}bool IsSingleTarget(){return single;}Guid GetCasterGUID(){return {};}void Remove(){removed=true;caster->singles.remove(this);}};
+@TRANSFORM@
+@SINGLE@
+@REGISTER@
+int main(){for(uint32 rank:{118u,12824u,12825u,12826u}){Unit caster,target;AuraEffect effect;effect.info.Id=rank;effect.caster=&caster;manager.spells[rank]=effect.info;AuraApplication app{&target};effect.HandleAuraTransform(&app,0,true);assert(target.display==100);effect.HandleAuraTransform(&app,1,true);assert(target.display==856&&target.transform==rank&&!target.mounted&&target.regen==1000);effect.HandleAuraTransform(&app,1,false);assert(target.display==100&&target.transform==0&&target.restores==1);caster.glyph=true;effect.HandleAuraTransform(&app,1,true);assert(target.display==26452);target.transform=999;effect.HandleAuraTransform(&app,1,false);assert(target.transform==999);caster.player=false;target.regen=0;effect.HandleAuraTransform(&app,1,true);assert(target.regen==0);}
+ Unit caster,foreign,firstTarget,secondTarget;Aura old;old.caster=&caster;firstTarget.Register(&old,&caster);Aura other;other.caster=&foreign;firstTarget.Register(&other,&foreign);Aura unrelated;unrelated.caster=&caster;unrelated.info.root=123;unrelated.info.specific=0;firstTarget.Register(&unrelated,&caster);Aura next;next.caster=&caster;next.info.Id=12826;secondTarget.Register(&next,&caster);assert(old.removed&&!other.removed&&!unrelated.removed&&caster.singles.size()==2);Aura variant;variant.caster=&caster;variant.info.root=28271;secondTarget.Register(&variant,&caster);assert(next.removed&&!other.removed&&!unrelated.removed&&caster.singles.size()==2);
+}

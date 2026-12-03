@@ -32,7 +32,7 @@ struct AuraEffect{int GetAmount()const{return 0;}};
 bool roll_chance_i(int){return false;}
 struct SpellModifier{uint32 spellId;Aura* ownerAura;};
 struct Spell {using UsedSpellMods=std::set<Aura*>;UsedSpellMods m_appliedMods;SpellInfo* m_spellInfo;};
-struct Manager{bool proc=false;bool GetSpellProcEntry(uint32)const{return proc;}} manager;
+struct Manager{bool proc=false;bool GetSpellProcEntry(uint32)const{return proc;}bool GetSpellProcEntryForActor(uint32,void const*)const{return proc;}} manager;
 auto* sSpellMgr=&manager;
 using SpellModContainer=std::list<SpellModifier*>;
 struct Player{SpellModContainer m_spellMods[1];AuraEffect* GetAuraEffectDummy(int){return nullptr;}void RemoveSpellMods(Spell*);};

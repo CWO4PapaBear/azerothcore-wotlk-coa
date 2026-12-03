@@ -1,4 +1,6 @@
 #include "Area52CreationPreview.h"
+#include "Area52SceneWire.h"
+#include "Area52FeaturedAssignments.h"
 #include "Area52CreationPreviewDefaults.h"
 #include "Area52BuildProtocol.h"
 #include "Config.h"
@@ -29,7 +31,7 @@ bool DecodePreviewBuild(std::string const& hex, Area52Build::Entry& entry)
 }
 }
 
-void SendArea52CreationPreview(WorldSession* session)
+void SendArea52CreationPreview(WorldSession* session, bool sceneOnly)
 {
     if (!session || session->IsBot() || !sConfigMgr->GetOption<bool>("CoA.FreePickBuilds.Enable", false)
         || !sConfigMgr->GetOption<bool>("CoA.Enable", true)
@@ -59,18 +61,53 @@ void SendArea52CreationPreview(WorldSession* session)
         } while (result->NextRow());
     }
     std::vector<WorldPacket> packets;
-    for (auto row : Area52Build::CreationPreviewDefaults)
+    std::map<uint32, std::string> scenes;
+    for (auto const& baseline : Area52Build::CreationPreviewDefaults)
     {
+        auto row = baseline;
         auto const selected = descriptions.find(row[1]);
         if (selected != descriptions.end() && !Area52Build::ProjectCreationPreview(row, selected->second))
         {
             LOG_ERROR("coa", "Character Creation preview rejected malformed selection metadata");
             return;
         }
-        WorldPacket packet(Area52Build::CreationPreviewOpcode, 112);
-        for (auto value : row)
-            packet << value;
-        packets.push_back(std::move(packet));
+        std::string const description = selected != descriptions.end() ? selected->second : std::string{};
+        Area52Build::CreationSelection selection;
+        if (!Area52Build::ReadCreationSelection(description, selection))
+            return;
+        Area52Build::ResolveSceneIncarnation(row,
+            description.find("###AREA52_FEATURED_AURA\n") == std::string::npos,
+            selection.Stance == Area52Build::FeaturedPreviewDefault);
+        auto effectiveBaseline = baseline;
+        Area52Build::ResolveSceneIncarnation(effectiveBaseline, true, true);
+        if (!Area52Build::AppendSceneWire(scenes, row, effectiveBaseline, description))
+            return;
+        if (!sceneOnly)
+        {
+            WorldPacket packet(Area52Build::CreationPreviewOpcode, 112);
+            for (auto value : row)
+                packet << value;
+            packets.push_back(std::move(packet));
+        }
+    }
+    std::string assignments = "1:";
+    for (auto const& [archetype, scene] : scenes)
+    {
+        auto const selected = descriptions.find(archetype);
+        if (!Area52Build::AppendFeaturedAssignment(assignments, archetype, selected != descriptions.end(),
+            selected != descriptions.end() ? selected->second : std::string{}))
+            return;
+    }
+    WorldPacket assignmentPacket(Area52Build::SceneGlobalOpcode, assignments.size() + 64);
+    assignmentPacket << uint32(Area52Build::FeaturedAssignmentGlobal) << uint32(3) << uint32(0) << uint32(0);
+    assignmentPacket << "AREA52_FEATURED_ASSIGNMENTS" << assignments;
+    packets.push_back(std::move(assignmentPacket));
+    for (auto const& [archetype, value] : scenes)
+    {
+        WorldPacket scene(Area52Build::SceneGlobalOpcode, value.size() + 64);
+        scene << uint32(Area52Build::SceneGlobalBase + archetype) << uint32(3) << uint32(0) << uint32(0);
+        scene << ("AREA52_FEATURED_SCENE_" + std::to_string(archetype)) << value;
+        packets.push_back(std::move(scene));
     }
     for (auto const& packet : packets)
         session->SendPacket(&packet);

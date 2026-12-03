@@ -32,9 +32,13 @@ constexpr std::uint32_t DemonicLeap = 954521;
 constexpr std::uint32_t RollTheBonesLesser = 760082;
 constexpr std::uint32_t RollTheBonesGreater = 760083;
 
-constexpr std::uint32_t RollTheBonesEnhancement(bool greater)
+constexpr std::array<std::uint32_t, 8> RollTheBonesEnhancements = {
+    760082, 760083, 760084, 760085, 760086, 760087, 760088, 760089
+};
+
+constexpr std::uint32_t RollTheBonesEnhancement(std::uint32_t roll)
 {
-    return greater ? RollTheBonesGreater : RollTheBonesLesser;
+    return RollTheBonesEnhancements[roll % RollTheBonesEnhancements.size()];
 }
 
 constexpr std::int32_t MaelstromPvpDamage(std::int32_t damage, std::uint32_t stacks, bool playerTarget)

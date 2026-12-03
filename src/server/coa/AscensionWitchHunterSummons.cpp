@@ -1,6 +1,7 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
 #include "AscensionWitchHunterCompletion.h"
+#include "AscensionFreePick.h"
 #include "AscensionSpecialization.h"
 #include "Creature.h"
 #include "DBCStores.h"
@@ -48,10 +49,12 @@ bool InSmoke(Unit const* attacker, Unit const* target)
         for (auto const& [key, application] : unit->GetAppliedAuras())
         {
             Aura* aura = application->GetBase();
-            if (aura->GetId() != 805756 && aura->GetId() != 805757)
+            bool const area52Smoke = AscensionFreePick::Enabled() &&
+                (aura->GetId() == 954501 || aura->GetId() == 954502);
+            if (!area52Smoke && aura->GetId() != 805756 && aura->GetId() != 805757)
                 continue;
             if (Unit* caster = aura->GetCaster())
-                if (DynamicObject* cloud = caster->GetDynObject(805756))
+                if (DynamicObject* cloud = caster->GetDynObject(area52Smoke ? 954501 : 805756))
                     if (cloud->IsWithinDistInMap(attacker, cloud->GetRadius()) !=
                         cloud->IsWithinDistInMap(target, cloud->GetRadius()))
                         return true;

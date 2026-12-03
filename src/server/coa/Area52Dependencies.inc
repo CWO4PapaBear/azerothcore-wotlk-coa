@@ -82,6 +82,15 @@ public:
             return;
         switch (info->Id)
         {
+            case 30289:
+                info->Effects[EFFECT_0].SpellClassMask[2] |= 256;
+                break;
+            case 33589:
+            case 33590:
+            case 33591:
+                info->Effects[EFFECT_1].ApplyAuraName = SPELL_AURA_MOD_CRIT_PCT;
+                info->Effects[EFFECT_1].MiscValue = 0;
+                break;
             case 18697:
             case 18698:
             case 18699:

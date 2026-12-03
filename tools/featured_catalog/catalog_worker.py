@@ -10,6 +10,7 @@ import tempfile
 import time
 
 from catalog_summary import selection, transform
+from catalog_auras import AURAS
 SUMMARY="DBFilesClient/CharacterCreationArchetypes.dbc"
 
 DEFAULT=4294967295
@@ -23,7 +24,7 @@ ORDER BY a.archetype_id;"""
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
-def section(description,name,count):
+def section(description,name,count,version=1):
     marker='###'+name+'\n'
     if marker not in description:
         return None
@@ -33,12 +34,23 @@ def section(description,name,count):
     if start and description[start-1]!='\n':
         raise ValueError('Invalid metadata boundary')
     line=description[start+len(marker):].split('\n',1)[0]
-    if not re.fullmatch(r'1:\d+(?:,\d+)*',line):
+    if not re.fullmatch(str(version)+r':\d+(?:,\d+)*',line):
         raise ValueError('Invalid metadata version or encoding')
     values=[int(value) for value in line[2:].split(',')]
     if len(values)!=count or any(value>DEFAULT for value in values):
         raise ValueError('Invalid metadata values')
     return values
+
+def cosmetic_section(description):
+    marker='###AREA52_FEATURED_COSMETICS\n'
+    if marker not in description:
+        return None,0
+    line=description.split(marker,1)[1].split('\n',1)[0]
+    version=2 if line.startswith('2:') else 1
+    values=section(description,'AREA52_FEATURED_COSMETICS',6 if version==2 else 3,version)
+    if len([item for item in values if item])!=len(set(values)-{0}):
+        raise ValueError('Duplicate Featured cosmetic reward')
+    return values,version
 
 def dbc(data,fields):
     magic,count,width,size,strings=struct.unpack_from('<4s4I',data)
@@ -65,7 +77,16 @@ def records(raw,decode):
         result[archetype]={'revision':revision,'summary':selection(description),'items':section(description,'AREA52_FEATURED_VANITY',14),
             'effects':section(description,'AREA52_FEATURED_PREVIEW',4),
             'incarnations':section(description,'AREA52_FEATURED_INCARNATIONS',4),
-            'weapons':section(description,'AREA52_FEATURED_WEAPONS',1)}
+            'weapons':section(description,'AREA52_FEATURED_WEAPONS',1),
+            'aura':section(description,'AREA52_FEATURED_AURA',1),
+            'cosmetics':cosmetic_section(description)[0],
+            'cosmetics_version':cosmetic_section(description)[1]}
+        cosmetics=result[archetype]['cosmetics']
+        if cosmetics is not None and len([item for item in cosmetics if item])!=len(set(cosmetics)-{0}):
+            raise ValueError('Duplicate Featured cosmetic reward')
+        aura=result[archetype]['aura']
+        if aura is not None and aura[0] and aura[0] not in AURAS:
+            raise ValueError('Unsupported Featured aura')
         if result[archetype]['weapons'] is not None and result[archetype]['weapons'][0] not in (0,1,2,3):
             raise ValueError('Invalid preview weapon visibility')
     return result
@@ -103,6 +124,11 @@ def render(base,assigned,incarnations,item_data):
             row[25:27]=[0,0]
         if mode in (1,3):
             row[27]=0
+        aura=record.get('aura')
+        if aura is not None:
+            if aura[0] and aura[0] not in AURAS:
+                raise ValueError('Unsupported Featured aura')
+            row[11]=AURAS.get(aura[0],0)
         effects=record['effects'] or [DEFAULT]*4
         if effects[0]!=DEFAULT:
             row[13]=effects[0]

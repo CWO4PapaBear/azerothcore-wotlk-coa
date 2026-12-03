@@ -294,6 +294,52 @@ class spell_pri_glyph_of_prayer_of_healing : public AuraScript
     }
 };
 
+class spell_area52_spirit_redemption : public AuraScript
+{
+    PrepareAuraScript(spell_area52_spirit_redemption);
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({27727});
+    }
+
+    bool Load() override
+    {
+        Unit* owner = GetUnitOwner();
+        return owner && AscensionFreePick::Applies(owner->ToPlayer());
+    }
+
+    void CalculateAmount(AuraEffect const*, int32& amount, bool&)
+    {
+        amount = -1;
+    }
+
+    void Absorb(AuraEffect*, DamageInfo& damage, uint32& absorbed)
+    {
+        absorbed = 0;
+        Player* player = GetTarget()->ToPlayer();
+        if (!player || damage.GetDamage() < player->GetHealth() || player->HasAura(27727) ||
+            player->HasSpellCooldown(66233) || player->HasSpellCooldown(31231) ||
+            player->HasSpellCooldown(20711))
+            return;
+        uint32 const candidate = uint32(std::min<double>(damage.GetDamage(),
+            std::max<double>(0, 3.0 * player->GetStat(STAT_SPIRIT))));
+        if (damage.GetDamage() - candidate >= player->GetHealth())
+            return;
+        absorbed = candidate;
+        for (uint32 spell : {66233u, 31231u, 20711u})
+            player->AddSpellCooldown(spell, 0, 2 * MINUTE * IN_MILLISECONDS);
+        player->CastSpell(player, 27727, true);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_area52_spirit_redemption::CalculateAmount,
+            EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_area52_spirit_redemption::Absorb, EFFECT_0);
+    }
+};
+
 // 47788 - Guardian Spirit
 class spell_pri_guardian_spirit : public AuraScript
 {
@@ -667,7 +713,7 @@ public:
 
 static int32 CalculateSpellAmount(Unit* caster, Unit* target, int32 amount, SpellInfo const* spellInfo, AuraEffect const* aurEff)
 {
-    bool const area52Shield = Area52ShieldEnabled && caster->ToPlayer() && spellInfo->GetFirstRankSpell()->Id == 17;
+    bool const area52Shield = Area52ShieldEnabled && caster->ToPlayer() && caster->ToPlayer()->MatchesSpellInteraction(spellInfo->Id, 17);
     // Area 52's client specifies 21% SP; Borrowed Time explicitly adds healing-power scaling.
     float bonus = area52Shield ? 0.21f * caster->SpellBaseDamageBonusDone(spellInfo->GetSchoolMask()) :
         0.8068f;
@@ -1141,7 +1187,8 @@ class spell_pri_body_and_soul : public AuraScript
     bool CheckProcTriggerSpell(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
     {
         SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
-        return spellInfo && (spellInfo->SpellFamilyFlags[0] & 0x00000001) != 0;
+        return spellInfo && ((spellInfo->SpellFamilyFlags[0] & 0x00000001) != 0 ||
+            (AscensionFreePick::Applies(GetTarget()->ToPlayer()) && spellInfo->Id == 86381));
     }
 
     bool CheckProcDummy(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
@@ -1561,6 +1608,7 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_divine_hymn);
     RegisterSpellScript(spell_pri_glyph_of_prayer_of_healing);
     RegisterSpellScript(spell_pri_guardian_spirit);
+    RegisterSpellScript(spell_area52_spirit_redemption);
     RegisterSpellScript(spell_pri_hymn_of_hope);
     RegisterSpellScript(spell_pri_lightwell);
     RegisterSpellScript(spell_pri_lightwell_renew);

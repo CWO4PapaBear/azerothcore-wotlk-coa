@@ -2,6 +2,7 @@
 #define AREA52_FEATURED_REWARD_VALIDATION_H
 
 #include "Area52FeaturedRewards.h"
+#include "Area52FeaturedMilestoneCollection.h"
 #include "Area52FeaturedFlyingMounts.h"
 #include "AscensionCollectibleSpellData.h"
 #include <algorithm>
@@ -46,7 +47,22 @@ inline bool ValidateFeaturedRewards(std::string_view description, FeaturedReward
         auto const* item = sObjectMgr->GetItemTemplate(items[slot]);
         if (!item || !FeaturedSlotAccepts(slot, item->InventoryType))
             return false;
-        if (slot >= 12)
+        if (slot >= 14)
+        {
+            if (description.find("###AREA52_FEATURED_COSMETICS\n") != std::string_view::npos)
+            {
+                if (!Area52FeaturedCosmeticRewardSupported(items[slot]))
+                    return false;
+            }
+            else
+            {
+                auto const* aura = FindFeaturedAura(items[slot]);
+                if (!aura || item->Spells[0].SpellId != 55884 || item->Spells[1].SpellId != aura->Effect
+                    || !sSpellMgr->GetSpellInfo(aura->Effect))
+                    return false;
+            }
+        }
+        if (slot == 12 || slot == 13)
         {
             bool mount = false, flying = false;
             std::set<std::uint32_t> seen;

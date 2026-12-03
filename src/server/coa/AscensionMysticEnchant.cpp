@@ -3,6 +3,7 @@
 #include "Area52FeaturedPets.h"
 #include "Area52DraftPet.h"
 #include "Area52DraftVanity.h"
+#include "Area52FeaturedMilestoneCollection.h"
 #include "Area52WorldforgedCatalog.h"
 #include "Area52Worldforged.h"
 #include "AscensionMysticEnchantCatalog.h"
@@ -83,6 +84,9 @@ extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 #include "Area52Dependencies.inc"
 #include "Area52HopliteSupport.inc"
 #include "Area52HopliteRemaining.inc"
+namespace AscensionMysticEnchant { bool HasIndependentGrant(Player const*, std::uint32_t, std::uint32_t); }
+#include "Area52Steward.inc"
+#include "Area52MasterShadows.inc"
 
 namespace { void ClearInvalidDefiasBuffs(Player* player); }
 
@@ -347,6 +351,8 @@ void Synchronize(Player* player)
             state->Applied.insert(spell);
         }
     }
+    Area52Steward::Synchronize(player);
+    Area52MasterShadows::Synchronize(player);
     Area52Arcanist::Synchronize(player);
     if (Applies(player) && !state->Applied.contains(978232))
         for (uint32 helper : {978938u, 978939u, 983986u, 983974u})
@@ -376,7 +382,8 @@ void Synchronize(Player* player)
                 grant.Enchant == 978232 || grant.Enchant == 997082) ? 0 : sSpellMgr->GetNextSpellInChain(rank))
         {
             SpellInfo const* info = sSpellMgr->GetSpellInfo(rank);
-            bool const rankDue = (grant.Enchant == 982743 || (grant.Enchant == 979740 && grant.Spell == 826679)) ?
+            bool const rankDue = grant.Enchant == 965295 ? info && info->SpellLevel <= player->GetLevel() :
+                (grant.Enchant == 982743 || (grant.Enchant == 979740 && grant.Spell == 826679)) ?
                 info && GrantRankDue(rank == grant.Spell, player->HasSpell(rank), info->SpellLevel, player->GetLevel()) :
                 rank == grant.Spell || player->HasSpell(rank);
             SetGrantedSpell(player, grant.Enchant, rank, enabled && info &&
@@ -390,6 +397,7 @@ void Synchronize(Player* player)
     for (auto const& retired : RetiredSpellGrants)
         SetGrantedSpell(player, retired.Enchant, retired.Spell, false);
     RefreshEpicReplacements(player);
+    AscensionFreePick::SynchronizeSharedTalentBuffs(player);
 }
 
 void Load(Player* player)
@@ -891,6 +899,13 @@ void LoadConnections()
         if (entry.Quality < 2 || entry.Quality > 5 || !info || !info->IsPassive() ||
             info->HasAttribute(SPELL_ATTR0_CU_FORCE_AURA_SAVING))
             continue;
+        if (spell == Area52MasterShadows::Pestilence || spell == Area52MasterShadows::ShadowStrikes ||
+            spell == Area52MasterShadows::Master)
+        {
+            if (HasArea52MasterShadowsHandlers(spell))
+                Connected.emplace(spell, 1);
+            continue;
+        }
         if (spell == 81279 || spell == 982743)
         {
             if (sSpellMgr->GetSpellProcEntry(spell) &&
@@ -917,6 +932,43 @@ void LoadConnections()
             if (sSpellMgr->GetSpellInfo(47585) && sSpellMgr->GetSpellInfo(954635)
                 && script && ScriptRegistry<SpellScriptLoader>::GetScriptById(script)
                 && std::any_of(begin, end, [script](auto const& row) { return row.second == script; }))
+                Connected.emplace(spell, 1);
+            continue;
+        }
+        if (spell == 986162 || spell == 81389 || spell == 944401)
+        {
+            auto bound = [](uint32 id, char const* name)
+            {
+                auto script = sObjectMgr->GetScriptId(name);
+                auto [begin, end] = sObjectMgr->GetSpellScriptsBounds(id);
+                return script && ScriptRegistry<SpellScriptLoader>::GetScriptById(script) &&
+                    std::any_of(begin, end, [script](auto const& row) { return row.second == script; });
+            };
+            bool supported = false;
+            if (spell == 81389)
+                supported = sSpellMgr->GetSpellProcEntry(81389) && sSpellMgr->GetSpellInfo(81390) &&
+                    bound(81389, "aura_area52_arcane_motes");
+            else if (spell == 944401)
+                supported = sSpellMgr->GetSpellInfo(944402) && sSpellMgr->GetSpellInfo(944403) &&
+                    bound(944401, "aura_area52_impeccable_timing");
+            else
+            {
+                supported = bound(986163, "spell_area52_steward_parent") &&
+                    bound(986163, "spell_area52_steward_align_marker") &&
+                    bound(986164, "spell_area52_steward_parent") && bound(986165, "spell_area52_steward_parent") &&
+                    bound(986169, "spell_area52_steward_energy") &&
+                    bound(986164, "aura_area52_steward_timebind") &&
+                    bound(986161, "aura_area52_steward_timebound") &&
+                    bound(986168, "spell_area52_steward_synchronize") && sSpellMgr->GetSpellProcEntry(986164);
+                for (uint32 id : {986160u, 986161u, 986162u, 986163u, 986164u, 986165u, 986166u, 986167u, 986168u, 986169u, 986170u, 986172u, 986173u, 59891u, 52800u, 8921u, 139u, 5143u})
+                    supported = supported && sSpellMgr->GetSpellInfo(id);
+                SpellBonusEntry const* bonus = sSpellMgr->GetSpellBonusData(986163);
+                SpellInfo const* channel = sSpellMgr->GetSpellInfo(986165);
+                supported = supported && bonus && std::abs(bonus->direct_damage - 0.1072f) < 0.000001f &&
+                    std::abs(bonus->ap_bonus - 0.048f) < 0.000001f && channel && channel->MaxCharges == 2 &&
+                    channel->ChargeRecoveryTime == 6000 && channel->Effects[EFFECT_0].Amplitude == 1000;
+            }
+            if (supported)
                 Connected.emplace(spell, 1);
             continue;
         }
@@ -1203,7 +1255,8 @@ public:
     void OnPlayerLearnSpell(Player* player, uint32 spell) override
     {
         if (spell == Area52Arcanist::Meteor || spell == 33831 || spell == 6117 || IsRangedEnchantPrerequisite(spell) ||
-            (sSpellMgr->GetFirstSpellInChain(spell) == 14914 || sSpellMgr->GetFirstSpellInChain(spell) == 8921))
+            (sSpellMgr->GetFirstSpellInChain(spell) == 14914 || sSpellMgr->GetFirstSpellInChain(spell) == 8921 ||
+             sSpellMgr->GetFirstSpellInChain(spell) == 139 || sSpellMgr->GetFirstSpellInChain(spell) == 5143 || spell == 54488))
             Synchronize(player);
         if (Applies(player) && std::find(AscensionFreePick::SpecializationSpells.begin(),
             AscensionFreePick::SpecializationSpells.end(), spell) != AscensionFreePick::SpecializationSpells.end())
@@ -1212,7 +1265,8 @@ public:
     void OnPlayerForgotSpell(Player* player, uint32 spell) override
     {
         if (spell == Area52Arcanist::Meteor || spell == 33831 || spell == 6117 || IsRangedEnchantPrerequisite(spell) ||
-            (sSpellMgr->GetFirstSpellInChain(spell) == 14914 || sSpellMgr->GetFirstSpellInChain(spell) == 8921))
+            (sSpellMgr->GetFirstSpellInChain(spell) == 14914 || sSpellMgr->GetFirstSpellInChain(spell) == 8921 ||
+             sSpellMgr->GetFirstSpellInChain(spell) == 139 || sSpellMgr->GetFirstSpellInChain(spell) == 5143 || spell == 54488))
             Synchronize(player);
     }
     void OnPlayerLogin(Player* player) override
@@ -1229,6 +1283,10 @@ public:
     {
         ProcessScrollRequests(player);
         ClearInvalidDefiasBuffs(player);
+        Area52Steward::Synchronize(player);
+        Area52MasterShadows::Synchronize(player);
+        if (AscensionFreePick::Applies(player) && (!player->IsAlive() || !GrantsActive(player, 81389)))
+            player->RemoveAurasDueToSpell(81390, player->GetGUID());
         RefreshArea52MarksmanTalentHelpers(player);
     }
     void OnPlayerLogout(Player* player) override
@@ -1337,6 +1395,57 @@ bool GrantsActive(Player const* player, std::uint32_t enchant)
         return false;
     auto const& entry = Data.BySpell.at(enchant);
     return InvestmentMet(player, entry, false) && InvestmentMet(player, entry, true);
+}
+
+bool BuffSourcesReady(Player const* player)
+{
+    auto const* state = player ? player->CustomData.Get<State>(StateKey) : nullptr;
+    if (!Active || !state || !state->Loaded)
+        return false;
+    auto value = [player](char const* key, std::size_t index)
+    {
+        auto const* settings = player->FindPlayerSettings(key);
+        return settings && index < settings->size() ? (*settings)[index].value : 0u;
+    };
+    return state->DraftResolved || !value("core.area52.active_build", 4) ||
+        value("core.area52.draft_progress", 2);
+}
+
+bool CanRetainBuffSource(Player const* player, std::uint32_t spell)
+{
+
+    auto const* state = player ? player->CustomData.Get<State>(StateKey) : nullptr;
+    if (!BuffSourcesReady(player))
+        return true;
+    if (Data.BySpell.contains(spell))
+    {
+        auto const slots = ReadSlots(player);
+        return ValidateOwnedSlots(*state, slots, player->GetLevel()) &&
+            std::find(slots.begin(), slots.end(), spell) != slots.end() &&
+            InvestmentMet(player, Data.BySpell.at(spell), false) &&
+            InvestmentMet(player, Data.BySpell.at(spell), true);
+    }
+    auto const* owners = player->FindPlayerSettings("core.freepick.mystic.grant." + std::to_string(spell));
+    if (!owners || owners->empty() || (*owners)[0].value == 2)
+        return true;
+    for (std::size_t i = 1; i < owners->size(); ++i)
+        if ((*owners)[i].value && GrantsActive(player, (*owners)[i].value))
+            return true;
+    return false;
+}
+
+bool HasIndependentGrant(Player const* player, std::uint32_t spell, std::uint32_t excludedSource)
+{
+    if (!player || !Applies(player) || !player->HasSpell(spell))
+        return false;
+    auto const* owners = player->FindPlayerSettings("core.freepick.mystic.grant." + std::to_string(spell));
+
+    if (!owners || owners->empty() || (*owners)[0].value == 2)
+        return true;
+    for (std::size_t i = 1; i < owners->size(); ++i)
+        if ((*owners)[i].value && (*owners)[i].value != excludedSource)
+            return true;
+    return false;
 }
 
 void SetGrantedSpell(Player* player, std::uint32_t enchant, std::uint32_t spell, bool enabled, bool announce)
@@ -1495,11 +1604,16 @@ bool GrantDraftReward(Player* player, std::uint64_t build, std::uint32_t revisio
             return false;
         spells.insert(enchant.Id);
     }
-    if (!Area52DraftPetRewardReady(player, build, revision))
+    uint32 petNumber = 0, petEntry = 0;
+    if (!Area52DraftPetRewardReady(player, build, revision, petNumber, petEntry))
         return false;
     Area52DraftAppearanceRewards appearances;
     if (!PrepareArea52DraftVanityReward(player, build, revision, appearances))
         return false;
+    std::set<uint32> cosmeticItems;
+    for (auto item : Area52Build::GetDraftVanityContext(player).Cosmetics)
+        if (item)
+            cosmeticItems.insert(item);
     auto const guid = player->GetGUID();
     auto const account = player->GetSession()->GetAccountId();
     auto const generation = state->Generation;
@@ -1510,11 +1624,12 @@ bool GrantDraftReward(Player* player, std::uint64_t build, std::uint32_t revisio
     claim->SetData(1, account);
     claim->SetData(2, build);
     claim->SetData(3, revision);
-    auto const petContext = Area52Build::GetDraftVanityContext(player);
-    claim->SetData(4, Area52Build::FeaturedHunterPet(petContext.Pet, petContext.Archetype));
+    claim->SetData(4, petNumber);
     claim->SetData(5, guid.GetCounter());
     claim->SetData(6, build);
     claim->SetData(7, revision);
+    claim->SetData(8, petNumber);
+    claim->SetData(9, petEntry);
     transaction->Append(claim);
     auto trophy = std::make_shared<std::unique_ptr<Item>>(Item::CreateItem(1297306, 1, player));
     if (!*trophy)
@@ -1556,7 +1671,12 @@ bool GrantDraftReward(Player* player, std::uint64_t build, std::uint32_t revisio
     petReward->SetData(1, build);
     petReward->SetData(2, revision);
     petReward->SetData(3, account);
+    petReward->SetData(4, petNumber);
     transaction->Append(petReward);
+    for (auto item : cosmeticItems)
+        transaction->Append("INSERT IGNORE INTO account_vanity_collection(account_id,item_id) "
+            "SELECT {},{} FROM area52_draft_reward WHERE guid={} AND account={} AND build_id={} AND revision={}",
+            account, item, guid.GetCounter(), account, build, revision);
     for (auto const& [appearance, item] : appearances)
     {
         auto* grant = CharacterDatabase.GetPreparedStatement(CHAR_INS_A52_DRAFT_REWARD_APPEARANCE);
@@ -1570,8 +1690,9 @@ bool GrantDraftReward(Player* player, std::uint64_t build, std::uint32_t revisio
         transaction->Append(grant);
     }
     state->Busy = true;
+    SetArea52DraftPetClaimPending(player, true);
     session->AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(transaction)).AfterComplete(
-        [session, guid, account, generation, build, revision, spells, appearances, mailId, trophy, now](bool success)
+        [session, guid, account, generation, build, revision, spells, appearances, cosmeticItems, mailId, trophy, now](bool success)
         {
             auto* owner = session->GetPlayer();
             auto* current = owner && owner->GetGUID() == guid ? owner->CustomData.Get<State>(StateKey) : nullptr;
@@ -1579,6 +1700,7 @@ bool GrantDraftReward(Player* player, std::uint64_t build, std::uint32_t revisio
                 return;
             if (!success)
             {
+                SetArea52DraftPetClaimPending(owner, false);
                 current->Busy = false;
                 return;
             }
@@ -1606,13 +1728,14 @@ bool GrantDraftReward(Player* player, std::uint64_t build, std::uint32_t revisio
             query->SetData(0, guid.GetCounter());
             query->SetData(1, account);
             session->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(query).WithPreparedCallback(
-                [session, guid, generation, build, revision, spells, appearances](PreparedQueryResult result)
+                [session, guid, generation, build, revision, spells, appearances, cosmeticItems](PreparedQueryResult result)
                 {
                     auto* player = session->GetPlayer();
                     auto* state = player && player->GetGUID() == guid
                         ? player->CustomData.Get<State>(StateKey) : nullptr;
                     if (!state || state->Generation != generation)
                         return;
+                    SetArea52DraftPetClaimPending(player, false);
                     state->Busy = false;
                     if (!result)
                         return;
@@ -1622,6 +1745,9 @@ bool GrantDraftReward(Player* player, std::uint64_t build, std::uint32_t revisio
                         state->Known.insert(spells.begin(), spells.end());
                         SendKnown(player, *state);
                         ConfirmArea52DraftVanityReward(player, appearances);
+                        Area52MilestoneCollection collection;
+                        collection.Items.assign(cosmeticItems.begin(), cosmeticItems.end());
+                        ConfirmArea52MilestoneUnlock(player, collection);
                         ConfirmArea52DraftPetReward(player, build, revision);
                     }
                     player->UpdatePlayerSetting("core.area52.draft_progress", 1, 1);
@@ -2348,6 +2474,18 @@ void AddSC_AscensionMysticEnchant()
 {
     if (!Area52MysticRealm::UsesFreePickEngine())
         return;
+    new area52_steward_metadata();
+    new area52_master_shadows_metadata();
+    new area52_master_shadows_casts();
+    RegisterSpellScript(aura_area52_master_shadows);
+    RegisterSpellScript(spell_area52_steward_parent);
+    RegisterSpellScript(spell_area52_steward_align_marker);
+    RegisterSpellScript(spell_area52_steward_energy);
+    RegisterSpellScript(aura_area52_steward_timebind);
+    RegisterSpellScript(aura_area52_steward_timebound);
+    RegisterSpellScript(spell_area52_steward_synchronize);
+    RegisterSpellScript(aura_area52_impeccable_timing);
+    RegisterSpellScript(aura_area52_arcane_motes);
     new area52_defias_combat();
     RegisterSpellScript(spell_area52_defias_weapon);
     RegisterSpellScript(aura_area52_dark_arrow_mark);

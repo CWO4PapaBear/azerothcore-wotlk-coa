@@ -1,3 +1,5 @@
+#include "Area52ArcaneBlast.h"
+#include "Area52StewardSpellLevels.h"
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 #include "Area52MysticRealm.h"
 #include "AscensionSummonedEffects.h"
@@ -23,6 +25,7 @@
 #include "TemporarySummon.h"
 #include <algorithm>
 #include <list>
+#include <set>
 
 using namespace AscensionSummonedEffects;
 
@@ -153,6 +156,15 @@ struct npc_ascension_summoned_effect : public ScriptedAI
     float velocity = 0.0f;
     bool slowed = false;
     bool featherConsumed = false;
+    std::set<ObjectGuid> arcaneOrbHits;
+
+    int32 ArcaneOrbDamage(uint32 spellId, ObjectGuid target, int32 damage)
+    {
+        if (!Area52MysticRealm::UsesFreePickEngine() || !row || row->Creature != 840040 ||
+            row->Payload != spellId || damage <= 0)
+            return damage;
+        return arcaneOrbHits.insert(target).second ? damage : damage / 2;
+    }
 
     bool Fights() const
     {
@@ -261,8 +273,14 @@ struct npc_ascension_summoned_effect : public ScriptedAI
                 me->CastSpell(me, row->Helper, true);
                 break;
             case Behaviour::PullOwner:
-                me->CastSpell(owner, row->Payload, true);
+            {
+                SpellCastTargets targets;
+                targets.SetUnitTarget(owner);
+                targets.SetDst(*me);
+                if (SpellInfo const* pull = sSpellMgr->GetSpellInfo(row->Payload))
+                    me->CastSpell(targets, pull, nullptr, TRIGGERED_FULL_MASK);
                 break;
+            }
             case Behaviour::Heal:
                 charges = LIGHTWELL_CHARGES;
                 events.ScheduleEvent(EVENT_ACT, Milliseconds(row->Milliseconds));
@@ -528,6 +546,26 @@ struct npc_ascension_summoned_effect : public ScriptedAI
     }
 };
 
+class spell_area52_arcane_orb_damage : public SpellScript
+{
+    PrepareSpellScript(spell_area52_arcane_orb_damage);
+
+    void HandleDamage()
+    {
+        Creature* anchor = GetCaster()->ToCreature();
+        Unit* target = GetHitUnit();
+        if (!anchor || !target)
+            return;
+        if (auto* ai = CAST_AI(npc_ascension_summoned_effect, anchor->AI()))
+            SetHitDamage(ai->ArcaneOrbDamage(GetSpellInfo()->Id, target->GetGUID(), GetHitDamage()));
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_area52_arcane_orb_damage::HandleDamage);
+    }
+};
+
 class aura_ascension_summoned_effect_tick : public AuraScript
 {
     PrepareAuraScript(aura_ascension_summoned_effect_tick);
@@ -745,6 +783,7 @@ class spell_ascension_summoned_effect_summon : public SpellScript
         Creature* summon = caster->GetMap()->SummonCreature(row->Creature, *destination,
             sSummonPropertiesStore.LookupEntry(uint32(effect.MiscValueB)), duration > 0 ? uint32(duration) : 0, caster,
             GetSpellInfo()->Id);
+        Area52ArcaneBlast::CaptureSummon(GetSpell(), summon, row->Helper);
         if (summon && row->Kind == Behaviour::Store && GetEffectValue() > 0)
         {
             summon->SetMaxHealth(uint32(GetEffectValue()));
@@ -813,6 +852,27 @@ public:
     }
 };
 
+static void ApplyArea52StewardTalentContract(SpellInfo* info)
+{
+    if (!AscensionFreePick::Enabled() || !info)
+        return;
+    if (info->Id >= 31837 && info->Id <= 31839 &&
+        info->Effects[EFFECT_1].ApplyAuraName == SPELL_AURA_MOD_SPELL_HEALING_OF_STAT_PERCENT)
+        info->Effects[EFFECT_1].MiscValue = STAT_INTELLECT;
+    if (info->Id == 16886)
+    {
+        info->Effects[EFFECT_1].ApplyAuraName = SPELL_AURA_MOD_MELEE_RANGED_HASTE;
+        info->Effects[EFFECT_1].BasePoints = 19;
+        info->Effects[EFFECT_1].DieSides = 1;
+    }
+}
+
+void RefreshArea52StewardTalentContracts()
+{
+    for (uint32 id : {31837u, 31838u, 31839u, 16886u})
+        ApplyArea52StewardTalentContract(const_cast<SpellInfo*>(sSpellMgr->GetSpellInfo(id)));
+}
+
 void RefreshArea52DruidControlContracts()
 {
     if (!AscensionFreePick::Enabled())
@@ -831,6 +891,8 @@ public:
 
     void OnLoadSpellCustomAttr(SpellInfo* info) override
     {
+        Area52StewardSpellLevels::Apply(info, Area52MysticRealm::UsesFreePickEngine());
+        ApplyArea52StewardTalentContract(info);
         if (!AscensionFreePick::Enabled())
             return;
         if (info->Id == 954507)
@@ -843,6 +905,7 @@ public:
 void AddSC_AscensionSummonedEffects()
 {
     RegisterCreatureAI(npc_ascension_summoned_effect);
+    RegisterSpellScript(spell_area52_arcane_orb_damage);
     RegisterSpellScript(aura_ascension_summoned_effect_tick);
     RegisterSpellScript(aura_ascension_summoned_effect_expire);
     RegisterSpellScript(spell_ascension_skull_banner);

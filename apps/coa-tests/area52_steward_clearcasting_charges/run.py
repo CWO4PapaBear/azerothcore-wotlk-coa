@@ -1,0 +1,22 @@
+from pathlib import Path
+import subprocess,tempfile
+ROOT=Path(__file__).resolve().parents[3]
+def extract(s,signature):
+ a=s.index(signature);b=s.index('{',a)+1;n=1
+ while n:n+=(s[b]=='{')-(s[b]=='}');b+=1
+ return s[a:b]
+def main():
+ mgr=(ROOT/'src/server/game/Spells/SpellMgr.cpp').read_text();lookup=''
+ needle='    if ((spellId == 57529 || spellId == 57531)'
+ lookup=''
+ aura=(ROOT/'src/server/game/Spells/Auras/SpellAuras.cpp').read_text();section=aura[aura.index('uint8 Aura::GetProcEffectMask('):];trigger=extract(section,'    if (Spell const* spell = eventInfo.GetProcSpell())')
+ effects=(ROOT/'src/server/game/Spells/Auras/SpellAuraEffects.cpp').read_text();start=effects.index('case SPELL_AURA_MOD_POWER_COST_SCHOOL_PCT:');cost=extract(effects[start:],'        {').replace('            break;','')
+ start=aura.index('    bool const area52Clearcasting =');end=aura.index('\n    }',start)+6;modgate=aura[start:end]
+ code=Path(__file__).with_name('harness.cpp').read_text().replace('@MODGATE@',modgate).replace('@COST@',cost).replace('@LOOKUP@',lookup).replace('@ACTORLOOKUP@',extract(mgr,'SpellProcEntry const* SpellMgr::GetSpellProcEntryForActor(')).replace('@PROC@',extract(mgr,'bool SpellMgr::CanSpellTriggerProcOnEvent(')).replace('@PREPARE@',extract(aura,'void Aura::PrepareProcToTrigger(')).replace('@CONSUME@',extract(aura,'void Aura::ConsumeProcCharges(')).replace('@TRIGGER@',trigger)
+ spell=(ROOT/'src/server/game/Spells/Spell.cpp').read_text();a=spell.index('if (m_originalCaster && !IsTriggered())');b=spell.index('// Okay, everything is prepared.',a)
+ assert 'PROC_SPELL_PHASE_CAST' in spell[a:b]
+ assert spell.index('HandleLaunchPhase();')<a and a<spell.index('handle_immediate()',a)
+ with tempfile.TemporaryDirectory() as tmp:
+  p=Path(tmp);(p/'test.cpp').write_text(code);subprocess.run(['c++','-std=c++20',str(p/'test.cpp'),'-o',str(p/'test')],check=True);subprocess.run([str(p/'test')],check=True)
+ print('PASS native Clearcasting CAST admission, cost-school eligibility, actual PrepareProcToTrigger/ConsumeProcCharges: all six spell classes, one charge removal, zero-cost/wrong-school/null/HIT exclusion, resource exemption and rejected preparation. Named-resource zero-cost/debit separately passed; proc priority separately passed.')
+if __name__=='__main__':main()

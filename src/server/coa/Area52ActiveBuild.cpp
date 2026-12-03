@@ -575,7 +575,9 @@ DraftVanityContext GetDraftVanityContext(Player* player)
     if (!ReadFeaturedIncarnations(state->Plan.Description, context.Incarnations)
         || !ReadFeaturedPreview(state->Plan.Description, preview) || !ValidFeaturedPet(preview[0]))
         return {};
-    context.Pet = preview[0];
+    if (!ReadFeaturedCosmetics(state->Plan.Description, context.Cosmetics, &context.ExplicitCosmetics))
+        return {};
+    context.Pet = context.ExplicitCosmetics ? 0 : preview[0];
     return context;
 }
 

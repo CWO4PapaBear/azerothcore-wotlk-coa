@@ -1,3 +1,5 @@
+#include "../../coa/Area52ArcaneBlast.h"
+#include "../../coa/AscensionMysticEnchant.h"
 #include "../../coa/Area52WindScaling.h"
 #include "../../coa/Area52MysticRealm.h"
 #include "../../coa/AscensionMysticEnchantCatalog.h"
@@ -669,6 +671,11 @@ void Spell::EffectAscensionSpreadAura(SpellEffIndex effIndex)
             !unitTarget->InSamePhase(target) || !unitTarget->IsWithinLOSInMap(target) ||
             !caster->IsWithinLOSInMap(target) || !m_spellInfo->CheckTargetCreatureType(target))
             return false;
+        if (m_spellInfo->Id == 983921 && AscensionFreePick::Applies(caster->ToPlayer()) &&
+            ((target->IsCreature() && target->ToCreature()->IsTotem()) ||
+                (target->IsPlayer() && (target->HasBreakableByDamageCrowdControlAura() ||
+                    target->HasUnitState(UNIT_STATE_CONTROLLED | UNIT_STATE_ROOT)))))
+            return false;
         if (preserveState && friendly && target != caster && !caster->ToPlayer()->IsInRaidWith(target))
             return false;
         if (preserveState || healingBounce)
@@ -1113,9 +1120,18 @@ void Spell::EffectAscensionTriggerSpellDelayed(SpellEffIndex effIndex)
     uint32 triggeredSpellId = triggeredSpell->Id;
     Milliseconds delay(std::max<int32>(1, damage));
     Unit* caster = m_caster;
+    uint32 const sourceAura = m_triggeredByAuraSpell.spellInfo ? m_triggeredByAuraSpell.spellInfo->Id : 0;
     caster->m_Events.AddEventAtOffset(
-        [caster, targetGuid, triggeredSpellId]()
+        [caster, targetGuid, triggeredSpellId, sourceAura]()
         {
+            // A queued proc must not recreate Clearcasting after its granting talent is removed.
+            if (triggeredSpellId == 12536 && sourceAura && AscensionFreePick::Applies(caster->ToPlayer()))
+            {
+                Player* player = caster->ToPlayer();
+                if ((!player->HasAura(sourceAura, player->GetGUID()) && !player->HasActiveSpell(sourceAura)) ||
+                    !AscensionMysticEnchant::CanRetainBuffSource(player, sourceAura))
+                    return;
+            }
             if (Unit* delayedTarget = ObjectAccessor::GetUnit(*caster, targetGuid))
                 caster->CastSpell(delayedTarget, triggeredSpellId, true);
         },
@@ -1674,7 +1690,9 @@ void Spell::EffectSchoolDMG(SpellEffIndex effIndex)
             if (damage < 0)
                 damage = 0;
 
-            damage = m_originalCaster->SpellDamageBonusDone(unitTarget, m_spellInfo, (uint32)damage, SPELL_DIRECT_DAMAGE, effIndex, 0.0f, 1, trackAgility ? &agilityDamage : nullptr);
+            damage = m_originalCaster->SpellDamageBonusDone(unitTarget, m_spellInfo, (uint32)damage, SPELL_DIRECT_DAMAGE, effIndex,
+                Area52ArcaneBlast::DamageMultiplier(this, m_originalCaster, unitTarget, m_spellInfo),
+                1, trackAgility ? &agilityDamage : nullptr);
             if (Player* player = m_originalCaster->ToPlayer(); AscensionFreePick::Applies(player) &&
                 (player->MatchesSpellInteraction(m_spellInfo->Id, 403) ||
                     player->MatchesSpellInteraction(m_spellInfo->Id, 421)))
@@ -1970,6 +1988,9 @@ void Spell::EffectTriggerSpell(SpellEffIndex effIndex)
     }
 
     CustomSpellValues values;
+    if (uint64 snapshot = GetScriptValue(Area52ArcaneBlast::SnapshotKey))
+        values.AddSpellMod(SPELLVALUE_AREA52_ARCANE_BLAST_SNAPSHOT, int32(snapshot));
+
     // set basepoints for trigger with value effect
     if (m_spellInfo->Effects[effIndex].Effect == SPELL_EFFECT_TRIGGER_SPELL_WITH_VALUE)
     {
@@ -2594,10 +2615,12 @@ void Spell::EffectPowerBurn(SpellEffIndex effIndex)
         // Remove fear
         unitTarget->RemoveAurasByType(SPELL_AURA_MOD_FEAR);
     }
+    else if (m_spellInfo->AscensionBurnsMaxManaPct && PowerType == POWER_MANA)
+        damage = int32(CalculatePct(unitTarget->GetMaxPower(PowerType), damage));
 
     int32 power = damage;
     // resilience reduce mana draining effect at spell crit damage reduction (added in 2.4)
-    if (PowerType == POWER_MANA)
+    if (PowerType == POWER_MANA && !m_spellInfo->AscensionBurnsMaxManaPct)
         power -= unitTarget->GetSpellCritDamageReduction(power);
 
     int32 newDamage = -(unitTarget->ModifyPower(PowerType, -power));
@@ -4984,6 +5007,18 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
         ApplyPct(weaponDamage, weaponDamagePercentMod);
         weaponDamagePercentMod = 100.0f;
     }
+
+    // Sinister Strike reduces only its weapon component with a two-handed weapon.
+    // Replacements with an authored weapon percentage retain their own mechanics.
+    if (Player* player = m_caster->ToPlayer())
+        if (AscensionFreePick::Applies(player) && player->MatchesSpellInteraction(m_spellInfo->Id, 1752) &&
+            !m_spellInfo->HasEffect(SPELL_EFFECT_WEAPON_PERCENT_DAMAGE))
+            if (Item* weapon = player->GetWeaponForAttack(m_attackType, true))
+                if (weapon->GetTemplate()->InventoryType == INVTYPE_2HWEAPON)
+                {
+                    ApplyPct(weaponDamage, 85.0f);
+                    ApplyPct(agilityDamage, 85.0f);
+                }
 
     // Sequence is important
     for (int j = 0; j < MAX_SPELL_EFFECTS; ++j)

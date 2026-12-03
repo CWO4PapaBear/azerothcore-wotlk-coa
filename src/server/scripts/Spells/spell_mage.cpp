@@ -18,6 +18,9 @@
 
 #include "Pet.h"
 #include "Player.h"
+#include "../../coa/AscensionFreePick.h"
+#include "../../coa/AscensionMysticEnchantCatalog.h"
+#include "../../coa/Area52MissileBarrageRules.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
@@ -1387,6 +1390,21 @@ class spell_mage_missile_barrage : public AuraScript
         if (!spellInfo)
             return false;
 
+        if (Player* player = GetTarget()->ToPlayer(); AscensionFreePick::Applies(player))
+        {
+            if (eventInfo.GetActor() != player)
+                return false;
+            if (Area52MissileBarrage::OrbPayload(spellInfo->Id))
+            {
+                DamageInfo const* damage = eventInfo.GetDamageInfo();
+                if (!damage || !damage->GetDamage())
+                    return false;
+            }
+            return Area52MissileBarrage::ChanceSource(GetId(),
+                [&](uint32 original) { return player->MatchesSpellInteraction(spellInfo->Id, original); },
+                spellInfo->Id) != 0;
+        }
+
         // Arcane Blast - full proc chance (100%)
         // Arcane Blast spell family flags: 0x20000000
         if (spellInfo->SpellFamilyFlags[0] & 0x20000000)
@@ -1396,9 +1414,21 @@ class spell_mage_missile_barrage : public AuraScript
         return roll_chance_i(50);
     }
 
+    void ConsumeTiming(AuraEffect const*, ProcEventInfo&)
+    {
+        Player* player = GetTarget() ? GetTarget()->ToPlayer() : nullptr;
+        if (AscensionFreePick::Applies(player) && GetId() == 54488 && player->HasActiveSpell(54488) && player->HasAura(944403) &&
+            AscensionMysticEnchant::GrantsActive(player, 944401))
+        {
+            player->RemoveAurasDueToSpell(944403, player->GetGUID());
+            player->CastSpell(player, 944402, true);
+        }
+    }
+
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_mage_missile_barrage::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_mage_missile_barrage::ConsumeTiming, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
 
@@ -1566,7 +1596,9 @@ class spell_mage_clearcasting : public AuraScript
             return true;
 
         // Missile Barrage has priority over Clearcasting for Arcane Missiles
-        if (spellInfo->SpellFamilyName == SPELLFAMILY_MAGE && (spellInfo->SpellFamilyFlags[0] & 0x800))
+        if (AscensionFreePick::Applies(GetTarget()->ToPlayer())
+            ? GetTarget()->ToPlayer()->MatchesSpellInteraction(spellInfo->Id, 5143)
+            : spellInfo->SpellFamilyName == SPELLFAMILY_MAGE && (spellInfo->SpellFamilyFlags[0] & 0x800))
             if (GetTarget()->HasAura(SPELL_MAGE_MISSILE_BARRAGE_PROC))
                 return false;
 

@@ -18,7 +18,16 @@ other_modes = speed[speed.index('        case MOVE_SWIM:'):speed.index('    // n
 assert 'SPELL_AURA_MOD_INCREASE_SPEED' not in other_modes
 auras = (root / 'src/server/game/Spells/Auras/SpellAuras.cpp').read_text()
 assert 'if (IsPassive() || (spellInfo->HasAttribute(SPELL_ATTR0_DO_NOT_DISPLAY)' in auras
+normal_start = speed.index('            if (int32 normalization =')
+normal_open = speed.index('{', normal_start)
+depth = 1
+normal_end = normal_open + 1
+while depth:
+    depth += (speed[normal_end] == '{') - (speed[normal_end] == '}')
+    normal_end += 1
+normalization = speed[normal_start:normal_end]
 code = Path(__file__).with_name('test.cpp').read_text()
+code = code.replace('NORMALIZATION_CALCULATION', normalization)
 code = code.replace('PRODUCTION_SOURCE', re.sub(r'^#include.*$', '', source, flags=re.M))
 code = code.replace('RUN_BRANCH', run)
 code = code.replace('SPEED_CALCULATION', textwrap.indent(calculation, '    '))

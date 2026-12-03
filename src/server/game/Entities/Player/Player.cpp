@@ -20,6 +20,8 @@
  */
 
 #include "Player.h"
+#include "../../../coa/Area52Steward.h"
+#include "../../../coa/Area52SupplementalSpellMods.h"
 #include "../../../coa/AscensionClassMechanics.h"
 #include "AscensionQuestMarkers.h"
 #include "AccountMgr.h"
@@ -10595,6 +10597,15 @@ bool Player::IsAffectedBySpellmod(SpellInfo const* spellInfo, SpellModifier* mod
         AscensionFreePick::Applies(this) && HasAura(997115))
         return mod->op == SPELLMOD_DAMAGE || mod->op == SPELLMOD_CRITICAL_CHANCE;
 
+    if (AscensionFreePick::Applies(this) && spellInfo->IsAffectedBySpellMods())
+        for (auto const& supplemental : Area52SupplementalSpellMods::Entries)
+            if (mod->spellId == supplemental.Modifier && uint32(mod->op) == supplemental.Operation &&
+                MatchesSpellInteraction(spellInfo->Id, supplemental.Original))
+                return true;
+
+    if (mod->spellId == 944403 && AscensionFreePick::Applies(this))
+        return mod->op == SPELLMOD_CHANCE_OF_SUCCESS && Area52Steward::TimingApplies(this, spellInfo->Id);
+
     if (mod->spellId == 760198 && mod->op == SPELLMOD_CASTING_TIME && AscensionFreePick::Applies(this))
         return MatchesSpellInteraction(spellInfo->Id, 2912) || MatchesSpellInteraction(spellInfo->Id, 30451);
 
@@ -10730,6 +10741,11 @@ void Player::ApplyTargetedSpellModTrackingDamage(uint32 spellId, SpellModOp op, 
             if (mod->op == SPELLMOD_DAMAGE || mod->op == SPELLMOD_DOT)
             {
                 int32 percent = mod->value;
+                if ((mod->spellId == 20502 || mod->spellId == 20503 || mod->spellId == 820503) &&
+                    mod->op == SPELLMOD_DAMAGE && victim && victim->HealthBelowPct(20) &&
+                    AscensionFreePick::Applies(this) &&
+                    (MatchesSpellInteraction(spellId, 5308) || MatchesSpellInteraction(spellId, 20647)))
+                    percent *= 2;
                 if (mod->spellId == 997050 && mod->op == SPELLMOD_DAMAGE && victim && victim->IsPlayer() &&
                     AscensionFreePick::Applies(this) && mod->ownerAura && MatchesSpellInteraction(spellId, 1495))
                     percent = 5 * mod->ownerAura->GetStackAmount();
@@ -10867,6 +10883,11 @@ void Player::AddSpellMod(SpellModifier* mod, bool apply)
         SpellInfo const* candidateInfo = sSpellMgr->GetSpellInfo(candidate->spellId);
         if (!useAscensionSpellModifierLayout || (candidateInfo && candidateInfo->SpellFamilyName == family))
             return candidate->mask;
+        if (AscensionFreePick::Applies(this))
+            for (auto const& supplemental : Area52SupplementalSpellMods::Entries)
+                if (candidate->spellId == supplemental.Modifier && uint32(candidate->op) == supplemental.Operation &&
+                    family == supplemental.Family)
+                    return flag96(supplemental.Mask[0], supplemental.Mask[1], supplemental.Mask[2]);
         if (AscensionFreePick::Applies(this) && candidate->spellId == 760198 &&
             candidate->op == SPELLMOD_CASTING_TIME && family == SPELLFAMILY_DRUID)
             return flag96(4, 0, 0);
@@ -10874,6 +10895,11 @@ void Player::AddSpellMod(SpellModifier* mod, bool apply)
     };
 
     std::vector<uint32> families{spellFamily};
+    if (useAscensionSpellModifierLayout && AscensionFreePick::Applies(this))
+        for (auto const& supplemental : Area52SupplementalSpellMods::Entries)
+            if (mod->spellId == supplemental.Modifier && uint32(mod->op) == supplemental.Operation &&
+                std::find(families.begin(), families.end(), supplemental.Family) == families.end())
+                families.push_back(supplemental.Family);
     if (useAscensionSpellModifierLayout && AscensionFreePick::Applies(this) &&
         mod->spellId == 760198 && mod->op == SPELLMOD_CASTING_TIME && spellFamily != SPELLFAMILY_DRUID)
         families.push_back(SPELLFAMILY_DRUID);
@@ -10991,7 +11017,7 @@ void Player::RemoveSpellMods(Spell* spell)
 
             // don't handle spells with spell_proc entry defined
             // this is a temporary workaround, because all spellmods should be handled like that
-            if (sSpellMgr->GetSpellProcEntry(mod->spellId))
+            if (sSpellMgr->GetSpellProcEntryForActor(mod->spellId, this))
             {
                 continue;
             }
@@ -11955,7 +11981,8 @@ void Player::AddSpellAndCategoryCooldowns(SpellInfo const* spellInfo, uint32 ite
     bool clearSpiritCooldown = false;
     if (spell && !itemId && !infinityCooldown && AscensionFreePick::Applies(this) && HasSpell(84867))
     {
-        switch (spellInfo->GetFirstRankSpell()->Id)
+        uint32 const spiritSpell = MatchesSpellInteraction(spellInfo->Id, 51886) ? 51886 : spellInfo->GetFirstRankSpell()->Id;
+        switch (spiritSpell)
         {
             case 552:
             case 2782:
@@ -12923,7 +12950,7 @@ void Player::ApplyEquipCooldown(Item* pItem)
         // apply proc cooldown to equip auras if we have any
         if (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_EQUIP)
         {
-            SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(spellData.SpellId);
+            SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntryForActor(spellData.SpellId, this);
             if (!procEntry)
                 continue;
 

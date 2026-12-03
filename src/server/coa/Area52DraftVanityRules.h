@@ -14,8 +14,12 @@ struct DraftVanityLease
     std::map<std::uint32_t, std::uint32_t> Applied;
     std::map<std::uint32_t, std::uint32_t> Previous;
 
+    std::set<std::uint32_t> Entitlements;
+
     bool Contains(std::uint32_t appearance) const
     {
+        if (Entitlements.contains(appearance))
+            return true;
         for (auto const& [category, id] : Applied)
             if (id == appearance)
                 return true;
@@ -23,11 +27,24 @@ struct DraftVanityLease
     }
 
     template<class Appearances, class Ownership>
-    bool Synchronize(std::uint64_t build, std::uint32_t revision,
-        std::map<std::uint32_t, std::uint32_t> const& desired,
+    bool RestoreSelection(std::uint32_t category, std::uint32_t appearance,
         Appearances& active, Ownership const& permanent)
     {
-        if (Build == build && Revision == revision && Applied == desired)
+        if (!Entitlements.contains(appearance) || !appearance || active[category] == appearance)
+            return false;
+        if (permanent.contains(active[category]) || !Previous.contains(category))
+            Previous[category] = active[category];
+        active[category] = appearance;
+        return true;
+    }
+
+    template<class Appearances, class Ownership>
+    bool Synchronize(std::uint64_t build, std::uint32_t revision,
+        std::map<std::uint32_t, std::uint32_t> const& desired,
+        Appearances& active, Ownership const& permanent,
+        std::set<std::uint32_t> const& entitlements = {})
+    {
+        if (Build == build && Revision == revision && Applied == desired && Entitlements == entitlements)
             return false;
         for (auto const& [category, appearance] : Applied)
             if (active[category] == appearance && !permanent.contains(appearance))
@@ -35,6 +52,10 @@ struct DraftVanityLease
                 auto const previous = Previous.at(category);
                 active[category] = permanent.contains(previous) ? previous : 0;
             }
+        for (auto const& [category, previous] : Previous)
+            if (Entitlements.contains(active[category]) && !permanent.contains(active[category]))
+                active[category] = permanent.contains(previous) ? previous : 0;
+        Entitlements = entitlements;
         Applied = desired;
         Previous.clear();
         Build = build;
@@ -53,11 +74,8 @@ struct DraftVanityLease
     {
         if (!active || permanent.contains(active))
             return active;
-        auto const applied = Applied.find(category);
-        if (applied == Applied.end() || applied->second != active)
-            return 0;
-        auto const previous = Previous.at(category);
-        return permanent.contains(previous) ? previous : 0;
+        auto const previous = Previous.find(category);
+        return Contains(active) && previous != Previous.end() && permanent.contains(previous->second) ? previous->second : 0;
     }
 };
 }

@@ -20,6 +20,7 @@
 #include "../../coa/AscensionMageTalentTargets.h"
 #include "../../coa/AscensionFreePick.h"
 #include "SpellInfo.h"
+#include "../../coa/Area52CrusaderAbilityRules.h"
 #include "../../coa/AscensionMysticEnchant.h"
 #include "Chat.h"
 #include "ConditionMgr.h"
@@ -33,6 +34,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include <algorithm>
+#include <set>
 #include <string_view>
 
 uint32 GetTargetFlagMask(SpellTargetObjectTypes objType)
@@ -1698,6 +1700,9 @@ bool SpellInfo::IsAffectedBySpellMod(SpellModifier const* mod) const
          mod->op == SPELLMOD_ALL_EFFECTS || mod->op == SPELLMOD_BONUS_MULTIPLIER))
         return true;
 
+    if (AscensionFreePick::Enabled() && mod->spellId == 954879 && !mod->mask)
+        return Area52CrusaderAbility::IsHaloDistanceTarget(Id);
+
     if (AscensionFreePick::Enabled() && !mod->mask)
     {
         auto const& targets = SpellAffectTargets();
@@ -3225,6 +3230,48 @@ int32 AscensionFreePick::ApplyAgileStrikes(Unit const* caster, SpellInfo const* 
     return amount;
 }
 
+static bool Area52SpiritHealing(SpellInfo const* info, Player const* player, Spell const* spell = nullptr)
+{
+    if (!info)
+        return false;
+    // Penance selects its healing child in the native dummy handler, not in DBC.
+    if (player->MatchesSpellInteraction(info->Id, 47540))
+    {
+        Unit const* target = spell ? spell->m_targets.GetUnitTarget() : nullptr;
+        if (!target || !player->IsFriendlyTo(target))
+            return false;
+        uint32 child = sSpellMgr->GetSpellWithRank(47757, info->GetRank());
+        return child && Area52SpiritHealing(sSpellMgr->GetSpellInfo(child), player);
+    }
+    if (!info->IsPositive())
+        return false;
+    auto priest = [](SpellInfo const* candidate)
+    {
+        return candidate && candidate->SpellFamilyName == SPELLFAMILY_PRIEST &&
+            (candidate->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY);
+    };
+    bool eligible = priest(info);
+    for (uint32 origin : player->GetSpellInteractionOrigins(info->Id))
+        eligible = eligible || priest(sSpellMgr->GetSpellInfo(origin));
+    if (!eligible)
+        return false;
+    std::set<uint32> visited;
+    auto healing = [&](auto&& self, SpellInfo const* candidate) -> bool
+    {
+        if (!candidate || !visited.insert(candidate->Id).second || visited.size() > 32)
+            return false;
+        for (auto const& effect : candidate->GetEffects())
+            if (effect.IsEffect(SPELL_EFFECT_HEAL) || effect.IsEffect(SPELL_EFFECT_HEAL_PCT) ||
+                effect.IsEffect(SPELL_EFFECT_HEAL_MAX_HEALTH) || effect.IsAura(SPELL_AURA_PERIODIC_HEAL))
+                return true;
+        for (auto const& effect : candidate->GetEffects())
+            if (effect.Effect && effect.TriggerSpell && self(self, sSpellMgr->GetSpellInfo(effect.TriggerSpell)))
+                return true;
+        return false;
+    };
+    return healing(healing, info);
+}
+
 int32 SpellInfo::CalcPowerCost(Unit const* caster, SpellSchoolMask schoolMask, Spell* spell) const
 {
     if (PowerType == POWER_MANA && caster->IsPlayer() && caster->getClass() == CLASS_TINKER &&
@@ -3357,6 +3404,9 @@ int32 SpellInfo::CalcPowerCost(Unit const* caster, SpellSchoolMask schoolMask, S
     }
     if (powerCost < 0)
         powerCost = 0;
+    if (PowerType == POWER_MANA && caster->HasAura(27727) &&
+        AscensionFreePick::Applies(caster->ToPlayer()) && Area52SpiritHealing(this, caster->ToPlayer(), spell))
+        return 0;
     return AscensionFreePick::ApplyAgileStrikes(caster, this, powerCost);
 }
 

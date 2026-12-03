@@ -17,6 +17,7 @@
 
 #include "Battleground.h"
 #include "ArenaSpectator.h"
+#include "../../coa/AscensionFreePick.h"
 #include "ArenaTeam.h"
 #include "BattlegroundMgr.h"
 #include "BattlegroundUtils.h"
@@ -1880,7 +1881,8 @@ uint32 Battleground::GetAlivePlayersCountByTeam(TeamId teamId) const
 {
     uint32 count = 0;
     for (BattlegroundPlayerMap::const_iterator itr = m_Players.begin(); itr != m_Players.end(); ++itr)
-        if (itr->second->IsAlive() && itr->second->GetShapeshiftForm() != FORM_SPIRITOFREDEMPTION && itr->second->GetBgTeamId() == teamId)
+        if (itr->second->IsAlive() && (itr->second->GetShapeshiftForm() != FORM_SPIRITOFREDEMPTION ||
+            (AscensionFreePick::Applies(itr->second) && itr->second->HasAura(27727))) && itr->second->GetBgTeamId() == teamId)
             ++count;
 
     return count;

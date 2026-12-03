@@ -6,11 +6,16 @@ struct Lease : DataMap::Base
 {
     bool Loaded = false;
     bool Busy = false;
+    bool ClaimPending = false;
     bool Permanent = false;
     bool Restored = false;
     bool Missing = false;
     bool Revoked = false;
     bool Warned = false;
+    std::uint32_t Entry = 0;
+    std::optional<std::uint32_t> RequestedEntry;
+    std::uint64_t RequestedBuild = 0;
+    std::uint32_t RequestedRevision = 0;
     std::uint32_t Number = 0;
     std::uint32_t Previous = 0;
     std::uint64_t Build = 0;
@@ -68,6 +73,7 @@ void Load(Player* player, Lease& lease)
             current.Permanent = fields[4].Get<bool>();
             current.Missing = current.Number && !fields[5].Get<bool>();
             current.Revoked = fields[6].Get<bool>();
+            current.Entry = fields[7].Get<std::uint32_t>();
             if (oldNumber && !current.Number && !current.Permanent)
             {
                 if (auto* pet = owner->GetPet(); pet && pet->GetCharmInfo()->GetPetNumber() == oldNumber)
@@ -177,6 +183,7 @@ void Grant(Player* player, Lease& lease, Area52Build::DraftVanityContext const& 
         Restore(player, lease.Previous);
         return;
     }
+    lease.Entry = entry;
     lease.Number = pet->GetCharmInfo()->GetPetNumber();
     lease.Build = context.Build;
     lease.Revision = context.Revision;
@@ -211,7 +218,13 @@ void Grant(Player* player, Lease& lease, Area52Build::DraftVanityContext const& 
                     owner->RemovePet(pet, PET_SAVE_AS_DELETED);
                 EraseStable(owner->GetOrInitPetStable(), number);
                 auto const previous = current->Previous;
+                auto requested = current->RequestedEntry;
+                auto requestedBuild = current->RequestedBuild;
+                auto requestedRevision = current->RequestedRevision;
                 *current = Lease{};
+                current->RequestedEntry = requested;
+                current->RequestedBuild = requestedBuild;
+                current->RequestedRevision = requestedRevision;
                 current->Loaded = true;
                 Restore(owner, previous);
             }
@@ -239,7 +252,7 @@ bool Area52WardrobePetReserved(Player const* player, std::uint32_t number)
 bool Area52DraftPetBusy(Player const* player)
 {
     auto const* lease = player ? player->CustomData.Get<Area52DraftPets::Lease>(Area52DraftPets::Key) : nullptr;
-    return lease && lease->Busy;
+    return lease && (lease->Busy || lease->ClaimPending);
 }
 
 bool Area52DraftPetAuthorized(Player const* player, std::uint32_t number)
@@ -260,13 +273,66 @@ bool Area52DraftPetSavePending(Pet const* pet)
     return Area52DraftPetTracked(pet) && lease->Busy;
 }
 
+bool SelectArea52DraftBeast(Player* player, std::uint32_t entry)
+{
+    auto const context = Area52Build::GetDraftVanityContext(player);
+    auto* lease = player->CustomData.Get<Area52DraftPets::Lease>(Area52DraftPets::Key);
+    if (!lease || !lease->Loaded || lease->Busy || lease->ClaimPending || lease->Permanent || !context.Ready || !context.Build
+        || (entry && !Area52DraftOffersBeast(player, entry)) || player->IsInCombat()
+        || !player->IsAlive() || player->GetTemporaryUnsummonedPetNumber() || player->GetCharmGUID())
+        return false;
+    auto const* creature = entry ? sObjectMgr->GetCreatureTemplate(entry) : nullptr;
+    if (entry && (!creature || !creature->IsTameable(player->CanTameExoticPets())))
+        return false;
+    lease->RequestedEntry = entry;
+    lease->RequestedBuild = context.Build;
+    lease->RequestedRevision = context.Revision;
+    return true;
+}
+
+namespace
+{
+uint32 RequestedDraftBeast(Player* player, Area52Build::DraftVanityContext const& context, Area52DraftPets::Lease const& lease)
+{
+    auto entry = Area52Build::FeaturedHunterPet(context.Pet, context.Archetype);
+    if (!entry && context.Build)
+    {
+        bool const requested = lease.RequestedBuild == context.Build && lease.RequestedRevision == context.Revision;
+        auto candidate = requested && lease.RequestedEntry ? *lease.RequestedEntry :
+            lease.Build == context.Build && lease.Revision == context.Revision ? lease.Entry : 0;
+        if (candidate && Area52DraftOffersBeast(player, candidate))
+            entry = candidate;
+    }
+    return entry;
+}
+}
+
+std::uint32_t ActiveArea52DraftBeast(Player* player)
+{
+    auto const* lease = player->CustomData.Get<Area52DraftPets::Lease>(Area52DraftPets::Key);
+    auto const context = Area52Build::GetDraftVanityContext(player);
+    if (!lease || !lease->Loaded || lease->Permanent || !context.Ready || !context.Build)
+        return 0;
+    bool const requested = lease->RequestedEntry && lease->RequestedBuild == context.Build &&
+        lease->RequestedRevision == context.Revision;
+    if (!requested && (context.Build != lease->Build || context.Revision != lease->Revision))
+        return 0;
+    return RequestedDraftBeast(player, context, *lease);
+}
+
+void SetArea52DraftPetClaimPending(Player* player, bool pending)
+{
+    if (auto* lease = player->CustomData.Get<Area52DraftPets::Lease>(Area52DraftPets::Key))
+        lease->ClaimPending = pending;
+}
+
 void UpdateArea52DraftPet(Player* player)
 {
     if (!AscensionFreePick::Applies(player) || player->GetSession()->IsBot())
         return;
     auto& lease = *player->CustomData.GetDefault<Area52DraftPets::Lease>(Area52DraftPets::Key);
     auto const now = std::chrono::steady_clock::now();
-    if (lease.Busy || now < lease.Retry)
+    if (lease.Busy || lease.ClaimPending || now < lease.Retry)
         return;
     lease.Retry = now + std::chrono::seconds(2);
     if (!lease.Loaded)
@@ -284,9 +350,10 @@ void UpdateArea52DraftPet(Player* player)
             lease.Restored = Area52DraftPets::Restore(player, lease.Number);
         return;
     }
+    auto const entry = RequestedDraftBeast(player, context, lease);
     if (lease.Number)
     {
-        if (lease.Missing || context.Build != lease.Build || context.Revision != lease.Revision)
+        if (lease.Entry != entry || lease.Missing || context.Build != lease.Build || context.Revision != lease.Revision)
             Area52DraftPets::Revoke(player, lease);
         else if (!lease.Restored)
         {
@@ -310,20 +377,23 @@ void UpdateArea52DraftPet(Player* player)
         lease.Loaded = false;
         return;
     }
-    if (auto const entry = Area52Build::FeaturedHunterPet(context.Pet, context.Archetype))
+    if (entry)
         Area52DraftPets::Grant(player, lease, context, entry);
 }
 
-bool Area52DraftPetRewardReady(Player* player, std::uint64_t build, std::uint32_t revision)
+bool Area52DraftPetRewardReady(Player* player, std::uint64_t build, std::uint32_t revision,
+    std::uint32_t& number, std::uint32_t& entry)
 {
     auto const context = Area52Build::GetDraftVanityContext(player);
-    if (!context.Ready || context.Build != build || context.Revision != revision)
-        return false;
-    if (!Area52Build::FeaturedHunterPet(context.Pet, context.Archetype))
-        return true;
     auto const* lease = player->CustomData.Get<Area52DraftPets::Lease>(Area52DraftPets::Key);
-    return lease && lease->Loaded && !lease->Busy && !lease->Missing && lease->Number && lease->Build == build
-        && lease->Revision == revision;
+    if (!context.Ready || context.Build != build || context.Revision != revision || !lease ||
+        !lease->Loaded || lease->Busy || lease->ClaimPending || lease->Missing || lease->Revoked)
+        return false;
+    entry = RequestedDraftBeast(player, context, *lease);
+    number = lease->Number;
+    if (!entry)
+        return !number;
+    return number && lease->Build == build && lease->Revision == revision && lease->Entry == entry;
 }
 
 void ConfirmArea52DraftPetReward(Player* player, std::uint64_t build, std::uint32_t revision)

@@ -1,5 +1,6 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
+#include "AscensionRunSpeed.h"
 #include "Config.h"
 #include "Log.h"
 #include "Player.h"
@@ -64,6 +65,11 @@ public:
         SynchronizeRunSpeed(player);
     }
 };
+}
+
+bool IsAscensionRunSpeedEnabled()
+{
+    return RunSpeedEnabled;
 }
 
 void AddSC_AscensionRunSpeed()

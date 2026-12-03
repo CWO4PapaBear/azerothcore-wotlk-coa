@@ -328,7 +328,8 @@ CoA.RealmType = "live"
 CoA.ClassModel = "coa"
 
 # Enable spell 86000's passive 15% unmounted running-speed aura on this realm.
-# Stronger ordinary running-speed auras replace its bonus; they do not add to it.
+# Adds 15 percentage points above other on-foot speed bonuses (70% Sprint becomes 85%).
+# Existing slows, normalization and explicit movement caps still apply.
 # Mount, swim and flight speeds are unchanged. Requires a worldserver restart.
 # Opt in for Area 52; leave disabled on other realms to preserve their behavior.
 Ascension.RunSpeedAura.Enable = 0
