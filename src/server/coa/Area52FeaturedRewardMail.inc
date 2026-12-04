@@ -16,7 +16,10 @@ void DeliverFeaturedRewards(Player* player, State& state)
         return;
     state.NextReward = now + std::chrono::seconds(10);
     FeaturedRewardItems items{};
-    if (!ValidateFeaturedRewards(state.Plan.Description, items))
+    bool hiddenHelmet = false;
+    if (!ValidateFeaturedRewards(state.Plan.Description, items)
+        || !ResolveFeaturedSet(state.Plan.Description, DraftArchetype(state.Plan),
+            player->getRace(), player->getGender(), items, hiddenHelmet))
         return;
     auto* session = player->GetSession();
     auto const guid = player->GetGUID();

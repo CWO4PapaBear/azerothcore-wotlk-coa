@@ -66,7 +66,8 @@ void SendArea52CreationPreview(WorldSession* session, bool sceneOnly)
     {
         auto row = baseline;
         auto const selected = descriptions.find(row[1]);
-        if (selected != descriptions.end() && !Area52Build::ProjectCreationPreview(row, selected->second))
+        if (!Area52Build::ProjectCreationPreview(row,
+            selected != descriptions.end() ? selected->second : std::string{}))
         {
             LOG_ERROR("coa", "Character Creation preview rejected malformed selection metadata");
             return;

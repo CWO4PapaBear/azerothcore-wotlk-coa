@@ -17,6 +17,7 @@ using uint8=std::uint8_t;
 struct WorldPacket {
  unsigned opcode;std::vector<uint8> bytes;
  WorldPacket(unsigned op,unsigned):opcode(op){}
+ WorldPacket& operator<<(std::string const& v){bytes.insert(bytes.end(),v.begin(),v.end());bytes.push_back(0);return *this;}
  WorldPacket& operator<<(uint32 v){for(unsigned i=0;i<4;++i)bytes.push_back(v>>(i*8));return *this;}
 };
 struct WorldSession{bool bot=false;std::vector<WorldPacket> sent;bool IsBot(){return bot;}
@@ -54,17 +55,17 @@ int main(){WorldSession session;
  session.bot=false;config.mode=1;SendArea52CreationPreview(&session);assert(CharacterDatabase.queries==0);config.mode=0;
  for(auto stance:{26u,48u,0u,4294967295u}){
  set(86,"###AREA52_FEATURED_STANCE\n1:"+std::to_string(stance)+"\n###AREA52_FEATURED_WEAPONS\n1:0");
- session.sent.clear();SendArea52CreationPreview(&session);assert(session.sent.size()==1120);
+ session.sent.clear();SendArea52CreationPreview(&session);assert(session.sent.size()==1177);
  unsigned matched=0;
- for(unsigned i=0;i<session.sent.size();++i){auto const& p=session.sent[i];assert(p.opcode==0x6e3&&p.bytes.size()==112);
- auto expected=Area52Build::CreationPreviewDefaults[i];if(expected[1]==86){++matched;if(stance!=4294967295u)expected[12]=stance;}
+ for(unsigned i=0;i<1120;++i){auto const& p=session.sent[i];assert(p.opcode==0x6e3&&p.bytes.size()==112);
+ auto expected=Area52Build::CreationPreviewDefaults[i];assert(Area52Build::ProjectCreationPreview(expected,""));Area52Build::ResolveSceneIncarnation(expected,true,true);if(expected[1]==86){++matched;if(stance!=4294967295u)expected[12]=stance;}
  for(unsigned f=0;f<28;++f)assert(field(p,f)==expected[f]);}assert(matched==20);
  }
  assert(CharacterDatabase.query.find("r.revision=a.revision")!=std::string::npos);
  assert(CharacterDatabase.query.find("area52_build_featured")!=std::string::npos);
  set(86,"###AREA52_FEATURED_STANCE\n1:99");session.sent.clear();SendArea52CreationPreview(&session);assert(session.sent.empty()&&errors);
- CharacterDatabase.rows.clear();SendArea52CreationPreview(&session);assert(session.sent.size()==1120);
- for(unsigned i=0;i<session.sent.size();++i)for(unsigned f=0;f<28;++f)assert(field(session.sent[i],f)==Area52Build::CreationPreviewDefaults[i][f]);
+ CharacterDatabase.rows.clear();SendArea52CreationPreview(&session);assert(session.sent.size()==1177);
+ for(unsigned i=0;i<1120;++i){auto expected=Area52Build::CreationPreviewDefaults[i];assert(Area52Build::ProjectCreationPreview(expected,""));Area52Build::ResolveSceneIncarnation(expected,true,true);for(unsigned f=0;f<28;++f)assert(field(session.sent[i],f)==expected[f]);}
  std::cout<<"PASS native sender wire, cold disabled/enabled lifecycle, realm/bot gates, repeated saved selections, default restoration and malformed no-partial-send\n";}
 '''
 with tempfile.TemporaryDirectory() as directory:

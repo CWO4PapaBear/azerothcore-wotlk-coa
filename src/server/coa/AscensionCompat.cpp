@@ -12,6 +12,7 @@ namespace AscensionTaming { char const* SelectWardrobeBeast(Player*, unsigned, u
 #include "Area52CacheOwnership.h"
 #include "Area52FeaturedCatalogEvents.h"
 #include "Area52FeaturedSet.h"
+#include "Area52FeaturedOutfits.h"
 #include "Area52FeaturedIncarnations.h"
 #include "Area52FeaturedPets.h"
 #include "AscensionRemovedSpellActionBars.h"
@@ -699,6 +700,8 @@ struct PlayerCollectionState {
   std::unordered_set<uint32> OwnedVanityItems;
   std::array<uint32, APPEARANCE_CATEGORY_COUNT> ActiveAppearances{};
   std::map<std::string, std::vector<uint32>> Outfits;
+  Area52Build::OutfitCollection ArchetypeOutfits;
+  bool OutfitRefreshPending = false;
   std::vector<uint32> PendingAppearanceAdds;
   std::size_t NextPendingAppearanceAdd = 0;
   uint32 AppearanceAddTimer = 0;
@@ -6402,6 +6405,7 @@ static bool LoadsCollectionsForBot(Player *player) {
     {
         LoadFeaturedAuraAppearances();
         LoadWoodworkingAppearances(lastItemAppearanceRecordId);
+      LoadArchetypeEquipmentAppearances(lastItemAppearanceRecordId);
     }
 
     ClientDBC itemSets;
@@ -6556,7 +6560,7 @@ static bool LoadsCollectionsForBot(Player *player) {
     state->LoginResyncTimer = APPEARANCE_LOGIN_RESYNC_DELAY_MS;
     SendActiveAppearances(player, *state);
     SendOutfitCollection(player, *state);
-    if (!state->Outfits.empty())
+    if (AscensionFreePick::Applies(player) ? Area52Build::PersonalOutfitCount(state->Outfits) : state->Outfits.size())
       sScriptMgr->OnPlayerCoAProgress(player, CoAProgressEvent::OutfitSaved, 0);
     SendAppearanceVisibility(player, *state);
     SendRealmInfo(player);
@@ -6636,7 +6640,7 @@ static bool LoadsCollectionsForBot(Player *player) {
     SynchronizeDraftVanity(player);
     if (AscensionFreePick::Applies(player) || ReceivesClientRequests(player))
     {
-      for (WorldPacket &packet : TakeClientPackets(player->GetSession()->GetAccountId(), HasPendingOutfitCommit(player->GetGUID())))
+      for (WorldPacket &packet : TakeClientPackets(player->GetSession()->GetAccountId(), HasPendingOutfitCommit(player->GetSession()->GetAccountId())))
         HandleClientPacket(player, packet);
     }
 
@@ -6666,10 +6670,10 @@ static bool LoadsCollectionsForBot(Player *player) {
     }
   }
 
-  bool HasPendingOutfitCommit(ObjectGuid guid)
+  bool HasPendingOutfitCommit(uint32 account)
   {
     std::lock_guard lock(_outfitMutex);
-    return _pendingOutfitCommits.contains(guid.GetCounter());
+    return _pendingOutfitCommits.contains(account);
   }
 
   void ProcessOutfitCallbacks()
@@ -7170,7 +7174,7 @@ static bool LoadsCollectionsForBot(Player *player) {
         auto const* assignment = player->FindPlayerSettings("core.area52.bot.assignment");
         uint32 const set = assignment && assignment->size() > 1 && (*assignment)[1].value
             ? (*assignment)[1].value : sets[roles->front().value - 1];
-        if (!ExpandItemSetAppearance(desired, set, AscensionFreePick::Applies(player)))
+        if (!ExpandItemSetAppearance(desired, set, AscensionFreePick::Applies(player), player->getRace(), player->getGender()))
             return false;
         auto const setInfo = _appearances.find(set);
         if (setInfo != _appearances.end() && setInfo->second.SourceItem > 90000 &&
@@ -8293,6 +8297,42 @@ private:
         }
     }
 
+    void LoadArchetypeEquipmentAppearances(uint32& lastMappingId)
+    {
+        if (!Area52MysticRealm::UsesFreePickEngine())
+            return;
+        for (auto const& patch : _woodworkingItemAppearancePatches)
+            lastMappingId = std::max(lastMappingId, patch[0]);
+        for (auto const& row : Area52Build::FeaturedSetDefaults)
+            for (std::size_t slot = 0; slot < row.Items.size(); ++slot)
+            {
+                uint32 const itemId = row.Items[slot];
+                if (!itemId)
+                    continue;
+                uint32 const category = Area52Build::OutfitEquipmentCategories[slot];
+                auto mapping = _itemAppearances.find(itemId);
+                if (mapping != _itemAppearances.end())
+                {
+                    auto const existing = _appearances.find(mapping->second);
+                    if (existing != _appearances.end() && (existing->second.PrimaryCategory == category
+                        || existing->second.SecondaryCategory == category || existing->second.TertiaryCategory == category))
+                        continue;
+                }
+                auto const* item = sObjectMgr->GetItemTemplate(itemId);
+                if (!item || !Area52Build::FeaturedSlotAccepts(slot, item->InventoryType)
+                    || _appearances.contains(itemId) || lastMappingId == std::numeric_limits<uint32>::max())
+                    continue;
+                uint32 secondary = item->InventoryType == INVTYPE_WEAPON ? 14 : 0;
+                uint32 primary = item->InventoryType == INVTYPE_WEAPON ? 13 : category;
+                _appearances.emplace(itemId, AppearanceInfo{itemId, primary, secondary, 0, itemId});
+                _allAppearanceIds.push_back(itemId);
+                _itemAppearances[itemId] = itemId;
+                _woodworkingAppearancePatches.push_back({itemId, itemId, 0, itemId, 0,
+                    primary, secondary, 0, itemId, 0, 0, 100, 1, 1, 1, 1, 1});
+                _woodworkingItemAppearancePatches.push_back({++lastMappingId, itemId, itemId});
+            }
+    }
+
     void SendWoodworkingAppearanceCatalog(Player* player)
     {
         for (auto const& row : _woodworkingAppearancePatches)
@@ -8358,6 +8398,7 @@ private:
 
   void BeginAppearanceCollectionSync(Player *player,
                                      PlayerCollectionState &state) {
+    state.OutfitRefreshPending = !state.ArchetypeOutfits.empty();
     std::vector<uint32> appearances(state.CollectedAppearances.begin(),
                                     state.CollectedAppearances.end());
     for (auto const& [category, appearance] : state.DraftVanity.Applied)
@@ -8442,6 +8483,12 @@ private:
     if (!state)
       return;
 
+    if (state->OutfitRefreshPending)
+    {
+      state->OutfitRefreshPending = false;
+      SendOutfitCollection(player, *state);
+    }
+
     if (state->LoginResyncTimer)
     {
       if (state->LoginResyncTimer > diff)
@@ -8507,6 +8554,7 @@ private:
     auto state = std::make_shared<PlayerCollectionState>();
     state->AccountId = player->GetSession()->GetAccountId();
     LoadPlayerState(player, *state);
+    LoadArchetypeOutfits(player, *state);
     if (AscensionFreePick::Applies(player))
     {
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
@@ -8571,9 +8619,9 @@ private:
     }
 
     if (QueryResult result = CharacterDatabase.Query(
-            "SELECT `name`, `appearances` FROM `character_appearance_outfit` "
-            "WHERE `guid` = {}",
-            characterGuid)) {
+            "SELECT `name`, `appearances` FROM `account_appearance_outfit` "
+            "WHERE `account_id` = {}",
+            accountId)) {
       do {
         Field *fields = result->Fetch();
         std::vector<uint32> &outfit = state.Outfits[fields[0].Get<std::string>()];
@@ -8959,12 +9007,12 @@ private:
       if (activeItemSet)
       {
         std::array<uint32, APPEARANCE_CATEGORY_COUNT> activeItemSetPieces{};
-        ExpandItemSetAppearance(activeItemSetPieces, activeItemSet, AscensionFreePick::Applies(player));
+        ExpandItemSetAppearance(activeItemSetPieces, activeItemSet, AscensionFreePick::Applies(player), player->getRace(), player->getGender());
         for (uint32 categoryId = 1; categoryId < requested.size(); ++categoryId)
           if (activeItemSetPieces[categoryId] && requested[categoryId] == activeItemSetPieces[categoryId])
             requested[categoryId] = 0;
       }
-      if (requestedItemSet && !ExpandItemSetAppearance(requested, requestedItemSet, AscensionFreePick::Applies(player)))
+      if (requestedItemSet && !ExpandItemSetAppearance(requested, requestedItemSet, AscensionFreePick::Applies(player), player->getRace(), player->getGender()))
       {
         SendApplyResult(player, "APPLY_APPEARANCES_INVALID_SELECTION");
         return;
@@ -9310,6 +9358,8 @@ private:
     WorldPacket packet(SMSG_APPEARANCE_ADDED, sizeof(uint32) * 2);
     packet << appearanceId << sourceItem;
     player->GetSession()->SendPacket(&packet);
+    if (auto state = GetState(player); state && !state->ArchetypeOutfits.empty())
+      state->OutfitRefreshPending = true;
   }
 
 public:
@@ -9413,11 +9463,69 @@ public:
     }
 
 private:
+  void LoadArchetypeOutfits(Player* player, PlayerCollectionState& state)
+  {
+    if (!AscensionFreePick::Applies(player) || player->GetSession()->IsBot() || !_clientDataLoaded)
+      return;
+    auto rows = CharacterDatabase.Query(
+        "SELECT a.archetype_id, JSON_UNQUOTE(JSON_EXTRACT(r.document,'$.wire')) "
+        "FROM area52_build_archetype a JOIN area52_build b ON b.id=a.build_id AND b.archived=0 "
+        "JOIN area52_build_revision r ON r.build_id=a.build_id AND r.revision=a.revision AND r.category=8 "
+        "JOIN area52_build_featured f ON f.build_id=a.build_id AND f.revision=a.revision "
+        "ORDER BY a.archetype_id LIMIT 256");
+    std::map<uint32, std::string> saved;
+    if (rows)
+        do
+        {
+            auto fields = rows->Fetch();
+            saved.emplace(fields[0].Get<uint32>(), fields[1].Get<std::string>());
+        } while (rows->NextRow());
+    state.ArchetypeOutfits.clear();
+    for (auto const& archetype : Area52Build::CreationArchetypes)
+    {
+      std::string name = Area52Build::ArchetypeOutfitName(archetype.Id);
+      Area52Build::FeaturedRewardItems items{};
+      bool hidden = false;
+      if (!Area52Build::ResolveDefaultFeaturedSet(archetype.Id, player->getRace(), player->getGender(), items, hidden))
+          continue;
+      auto const selected = saved.find(archetype.Id);
+      if (selected != saved.end() && Area52Build::ReadFeaturedSet(selected->second, items,
+          archetype.Id, player->getRace(), player->getGender()) < 0)
+          continue;
+      std::vector<uint32> outfit(15, 0);
+      bool valid = true;
+      for (std::size_t slot = 0; slot < Area52Build::OutfitEquipmentCategories.size(); ++slot)
+      {
+        if (!items[slot])
+          continue;
+        auto mapping = _itemAppearances.find(items[slot]);
+        if (mapping == _itemAppearances.end())
+        {
+          valid = false;
+          break;
+        }
+        auto row = _appearances.find(mapping->second);
+        uint32 category = Area52Build::OutfitEquipmentCategories[slot];
+        if (row == _appearances.end() || (row->second.PrimaryCategory != category &&
+            row->second.SecondaryCategory != category && row->second.TertiaryCategory != category))
+        {
+          valid = false;
+          break;
+        }
+        outfit[category] = mapping->second;
+      }
+      if (valid)
+        state.ArchetypeOutfits.emplace(std::move(name), std::move(outfit));
+    }
+  }
+
   void SendOutfitCollection(Player *player, PlayerCollectionState const &state)
   {
-    WorldPacket packet(SMSG_APPEARANCE_OUTFIT_INFO, sizeof(uint32) + state.Outfits.size() * 32);
-    packet << static_cast<uint32>(state.Outfits.size());
-    for (auto const &[name, appearances] : state.Outfits)
+    auto outfits = AscensionFreePick::Applies(player) ?
+        Area52Build::AvailableOutfits(state.Outfits, state.ArchetypeOutfits) : state.Outfits;
+    WorldPacket packet(SMSG_APPEARANCE_OUTFIT_INFO, sizeof(uint32) + outfits.size() * 32);
+    packet << static_cast<uint32>(outfits.size());
+    for (auto const &[name, appearances] : outfits)
     {
       packet << name;
       packet << static_cast<uint32>(appearances.size());
@@ -9440,6 +9548,34 @@ private:
            std::none_of(name.begin(), name.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20; });
   }
 
+  void ReconcileAccountOutfit(uint32 account, std::string const& name,
+      std::vector<uint32> const* appearances, Player* acknowledged)
+  {
+    std::vector<std::pair<uint32, std::shared_ptr<PlayerCollectionState>>> connected;
+    {
+      std::lock_guard lock(_stateMutex);
+      auto update = [&](auto& states, bool notify)
+      {
+        for (auto const& [guid, state] : states)
+          if (state->AccountId == account)
+          {
+            if (appearances)
+              state->Outfits[name] = *appearances;
+            else
+              state->Outfits.erase(name);
+            if (notify)
+              connected.emplace_back(guid, state);
+          }
+      };
+      update(_playerStates, true);
+      update(_loginStates, false);
+    }
+    for (auto const& [guid, state] : connected)
+      if (Player* player = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(guid)))
+        if (player != acknowledged && player->GetSession()->GetAccountId() == account && GetState(player) == state)
+          SendOutfitCollection(player, *state);
+  }
+
   void HandleSaveOutfit(Player *player, WorldPacket &packet)
   {
     std::shared_ptr<PlayerCollectionState> state = GetState(player);
@@ -9449,8 +9585,11 @@ private:
     std::string name;
     uint32 count = 0;
     packet >> name >> count;
+    bool const existing = AscensionFreePick::Applies(player)
+        ? Area52Build::HasPersonalOutfit(state->Outfits, name) : state->Outfits.contains(name);
     bool valid = ValidOutfitName(name) && count <= APPEARANCE_CATEGORY_COUNT &&
-                 (state->Outfits.contains(name) || state->Outfits.size() < MAX_APPEARANCE_OUTFITS);
+                 (existing || (AscensionFreePick::Applies(player) ? Area52Build::PersonalOutfitCount(state->Outfits) :
+                     state->Outfits.size()) < MAX_APPEARANCE_OUTFITS);
     std::vector<uint32> appearances;
     for (uint32 index = 0; valid && index < count; ++index)
     {
@@ -9470,33 +9609,30 @@ private:
       serialized += (serialized.empty() ? "" : " ") + std::to_string(appearanceId);
     CharacterDatabasePreparedStatement* statement =
         CharacterDatabase.GetPreparedStatement(CHAR_REP_APPEARANCE_OUTFIT);
-    statement->SetData(0, player->GetGUID().GetCounter());
+    statement->SetData(0, state->AccountId);
     statement->SetData(1, name);
     statement->SetData(2, serialized);
     CharacterDatabaseTransaction transaction = CharacterDatabase.BeginTransaction();
     transaction->Append(statement);
     ObjectGuid const guid = player->GetGUID();
+    uint32 const account = state->AccountId;
     std::lock_guard lock(_outfitMutex);
-    _pendingOutfitCommits.insert(guid.GetCounter());
+    _pendingOutfitCommits.insert(account);
     _outfitCallbacks.AddCallback(CharacterDatabase.AsyncCommitTransaction(transaction)).AfterComplete(
-        [this, guid, state, name = std::move(name), appearances = std::move(appearances)](bool success) mutable
+        [this, guid, account, state, name = std::move(name), appearances = std::move(appearances)](bool success) mutable
         {
-            _pendingOutfitCommits.erase(guid.GetCounter());
+            _pendingOutfitCommits.erase(account);
             Player* current = ObjectAccessor::FindConnectedPlayer(guid);
             std::shared_ptr<PlayerCollectionState> currentState = current ? GetState(current) : nullptr;
-            if (!currentState)
-                return;
-
             if (success)
-            {
-                currentState->Outfits[name] = std::move(appearances);
-                sScriptMgr->OnPlayerCoAProgress(current, CoAProgressEvent::OutfitSaved, 0);
-            }
+                ReconcileAccountOutfit(account, name, &appearances, currentState == state ? current : nullptr);
             if (currentState == state)
+            {
+                if (success)
+                    sScriptMgr->OnPlayerCoAProgress(current, CoAProgressEvent::OutfitSaved, 0);
                 SendOutfitResult(current, SMSG_SAVE_APPEARANCE_OUTFIT_RESULT,
                     success ? "SAVE_APPEARANCE_OUTFIT_OK" : "SAVE_APPEARANCE_OUTFIT_UNKNOWN");
-            else if (success)
-                SendOutfitCollection(current, *currentState);
+            }
         });
   }
 
@@ -9508,37 +9644,40 @@ private:
 
     std::string name;
     packet >> name;
-    if (!state->Outfits.contains(name))
+    bool const archetype = AscensionFreePick::Applies(player) && Area52Build::IsArchetypeOutfitName(name);
+    if (!state->Outfits.contains(name) && !archetype)
     {
       SendOutfitResult(player, SMSG_DELETE_APPEARANCE_OUTFIT_RESULT, "DELETE_APPEARANCE_OUTFIT_UNKNOWN");
       return;
     }
 
     CharacterDatabasePreparedStatement* statement =
-        CharacterDatabase.GetPreparedStatement(CHAR_DEL_APPEARANCE_OUTFIT);
-    statement->SetData(0, player->GetGUID().GetCounter());
+        CharacterDatabase.GetPreparedStatement(archetype ? CHAR_REP_APPEARANCE_OUTFIT : CHAR_DEL_APPEARANCE_OUTFIT);
+    statement->SetData(0, state->AccountId);
     statement->SetData(1, name);
+    if (archetype)
+      statement->SetData(2, std::string());
     CharacterDatabaseTransaction transaction = CharacterDatabase.BeginTransaction();
     transaction->Append(statement);
     ObjectGuid const guid = player->GetGUID();
+    uint32 const account = state->AccountId;
     std::lock_guard lock(_outfitMutex);
-    _pendingOutfitCommits.insert(guid.GetCounter());
+    _pendingOutfitCommits.insert(account);
     _outfitCallbacks.AddCallback(CharacterDatabase.AsyncCommitTransaction(transaction)).AfterComplete(
-        [this, guid, state, name = std::move(name)](bool success)
+        [this, guid, account, state, archetype, name = std::move(name)](bool success)
         {
-            _pendingOutfitCommits.erase(guid.GetCounter());
+            _pendingOutfitCommits.erase(account);
             Player* current = ObjectAccessor::FindConnectedPlayer(guid);
             std::shared_ptr<PlayerCollectionState> currentState = current ? GetState(current) : nullptr;
-            if (!currentState)
-                return;
-
             if (success)
-                currentState->Outfits.erase(name);
+            {
+                std::vector<uint32> const hidden;
+                ReconcileAccountOutfit(account, name, archetype ? &hidden : nullptr,
+                    currentState == state ? current : nullptr);
+            }
             if (currentState == state)
                 SendOutfitResult(current, SMSG_DELETE_APPEARANCE_OUTFIT_RESULT,
                     success ? "DELETE_APPEARANCE_OUTFIT_OK" : "DELETE_APPEARANCE_OUTFIT_UNKNOWN");
-            else if (success)
-                SendOutfitCollection(current, *currentState);
         });
   }
 
@@ -9647,7 +9786,7 @@ private:
 
   bool ExpandItemSetAppearance(
       std::array<uint32, APPEARANCE_CATEGORY_COUNT> &activeAppearances,
-      uint32 setAppearanceId, bool featured) const {
+      uint32 setAppearanceId, bool featured, uint32 race, uint32 gender) const {
     auto setAppearanceItr = _appearances.find(setAppearanceId);
     if (setAppearanceItr == _appearances.end())
       return false;
@@ -9667,10 +9806,11 @@ private:
         if (!result)
             return false;
         Area52Build::FeaturedRewardItems items{};
-        int const resolved = Area52Build::ReadFeaturedSet(result->Fetch()[0].Get<std::string>(), items);
+        int const resolved = Area52Build::ReadFeaturedSet(result->Fetch()[0].Get<std::string>(), items, itemSetId - 90000, race, gender);
         if (resolved < 0)
             return false;
-        if (resolved > 0)
+        bool hideHelmet = false;
+        if (resolved > 0 || Area52Build::ResolveDefaultFeaturedSet(itemSetId - 90000, race, gender, items, hideHelmet))
         {
             selected.assign(items.begin(), items.begin() + 12);
             overridden = true;

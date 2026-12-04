@@ -12,6 +12,13 @@ int main()
     for (auto const& baseline : CreationPreviewDefaults)
     {
         archetypes.insert(baseline[1]);
+        auto normalized = baseline;
+        FeaturedRewardItems defaultItems{};
+        bool hidden = false;
+        assert(ResolveDefaultFeaturedSet(baseline[1], baseline[2], baseline[3], defaultItems, hidden));
+        std::copy_n(defaultItems.begin(), 12, normalized.begin() + 16);
+        if (hidden)
+            normalized[16] = 0;
         for (unsigned stance : {0u,25u,26u,27u,28u,29u,48u,51u,52u,UINT32_MAX})
         {
             for (unsigned mode = 0; mode != 4; ++mode)
@@ -22,7 +29,7 @@ int main()
                 assert(ProjectCreationPreview(row, description));
                 for (unsigned i = 0; i < row.size(); ++i)
                 {
-                    unsigned expected = baseline[i];
+                    unsigned expected = normalized[i];
                     if (i == 12 && stance != UINT32_MAX) expected = stance;
                     if ((i == 25 || i == 26) && (mode == 2 || mode == 3)) expected = 0;
                     if (i == 27 && (mode == 1 || mode == 3)) expected = 0;
@@ -30,7 +37,7 @@ int main()
                 }
                 auto restored = baseline;
                 assert(ProjectCreationPreview(restored, "overview"));
-                assert(restored == baseline);
+                assert(restored == normalized);
             }
         }
     }
@@ -59,7 +66,7 @@ int main()
         std::string cleared = "###AREA52_FEATURED_INCARNATIONS\n1:";
         for (unsigned i=0;i<4;++i){if(i)cleared+=",";cleared+=i==index?"0":"4294967295";}
         row=original;assert(ProjectCreationPreview(row,cleared));assert(row[14]==0);
-        row=original;assert(ProjectCreationPreview(row,""));assert(row==original);
+        row=original;assert(ProjectCreationPreview(row,""));assert(row[14]==original[14]);
     }
     static_assert(sizeof(CreationPreviewRow) == 112);
     std::cout << "PASS " << CreationPreviewDefaults.size() << " rows, " << archetypes.size()

@@ -1,0 +1,43 @@
+{
+  "base_commit": "a6dbb91f16b4b22891a4927679f1b7b4087b7661",
+  "cloud_baseline_binary_sha256": "b6a6b4bbb4060c1c18aaedb606c94e968d72097c7fc7a2140569c13a9094c9f8",
+  "candidate_binary_sha256": "5b45e3304e7862cc3d836dc3429ee4d3d110b8afc251b1d4cf963e229d4aa0a1",
+  "production_sha256": {
+    "src/server/coa/Area52BuildService.cpp": "70df894c339ded987b8cb5d76a5af098e12ad9a524ba877fe1aed3e9bf3d27e0",
+    "src/server/coa/Area52CreationPreview.cpp": "f36336bb71dc94a806c1e4e9d157e8e2fc701746d9949bed0e2b3374cb948a4e",
+    "src/server/coa/Area52CreationPreview.h": "ebd4833980509fc4c7804f3a415d3c2712ec7305720d9abd04c7d67178d43018",
+    "src/server/coa/Area52FeaturedAssignments.h": "7b0368d4ed15ae3fbd7cdf95a9b492f39ccee22444b6f920253f11c305ee61c8",
+    "src/server/coa/Area52FeaturedCatalogEvents.h": "a60a48419c872b94b5b816e42163e4129acde135355bcf20347b4f9e89d21d52",
+    "src/server/coa/Area52FeaturedOutfits.h": "8de05b96337fffc0388207d64b2c3c4439e11480a79dc1672425527c4e9dc874",
+    "src/server/coa/Area52FeaturedReady.h": "0428452eb5a6fa0467e78b0569b7c1616cfb3f4bc40fde1be8535d54a28622f1",
+    "src/server/coa/Area52FeaturedRewardMail.inc": "1f86e7e2e570c6d9258420cdc0b6cc937ccf1f04cae6918418a1fd00aba4618f",
+    "src/server/coa/Area52FeaturedRewardValidation.h": "57cf49872f82019d68281f797c93920ff7fd79336f6a008645430981c2cd0460",
+    "src/server/coa/Area52FeaturedSet.h": "02948265eb846fc55eaa81166ff3965bbee415afe21cf0b2d7d4b2dd4a3e7c62",
+    "src/server/coa/Area52FeaturedSetDefaults.h": "2ac436b1511f622ccdf9f26818112a1041926479edef51c51218713c6274503c",
+    "src/server/coa/Area52FeaturedSetVariants.h": "7d50f7ae0890ff3215a64332c855b6a9c133776c39d3657f9abcf5089380cbf7",
+    "src/server/coa/AscensionCompat.cpp": "15ba4ab8d6112731db5264316945ead1857d580602c9e112907b162a079fae69",
+    "src/server/database/Database/Implementation/CharacterDatabase.cpp": "90b155d59fcf07ac9084ff0fcf2a690d029228a97068fe09faffd1352037bc39"
+  },
+  "playerbots_source_sha256": "062603a817312a0d8a34cead69ec0a3aa230eea503a41bfded61b9fb42e6df43",
+  "source_archive_sha256": "36aab986902ffea5afd00ee2041913eedb4be4994951a8f36f5c13c33ca6a5c4",
+  "verification": {
+    "incremental_build": "passed",
+    "unit": "passed",
+    "build_source_checks": 12,
+    "pr_source_checks": 5,
+    "feature_and_preservation_harnesses": 8,
+    "pr_feature_and_migration_harnesses": 6,
+    "cpp_style": "passed",
+    "sql_style": "passed",
+    "binary_rollback": "passed",
+    "six_slot_rollback_compatibility": "passed",
+    "independent_review": "no actionable findings"
+  },
+  "excluded": [
+    "Locust Ranger gameplay and verification labels",
+    "Featured Call Pet",
+    "private account outfit rows",
+    "player/account databases"
+  ],
+  "activation": "separate release workflow"
+}

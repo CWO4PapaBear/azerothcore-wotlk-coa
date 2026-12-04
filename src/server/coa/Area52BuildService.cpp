@@ -10,6 +10,7 @@
 #include "WorldSessionMgr.h"
 #include "Area52DraftAssignment.h"
 #include "Area52FeaturedRewardValidation.h"
+#include "Area52FeaturedReady.h"
 #include "AscensionCompatOpcodes.h"
 #include "AscensionFreePick.h"
 #include "Config.h"
@@ -113,6 +114,10 @@ void SendFeaturedOwnershipCapability(WorldSession* session)
     cosmetics << uint32(1999801) << uint32(6) << uint32(0) << uint32(0);
     cosmetics << "AREA52_FEATURED_COSMETIC_REWARDS" << "6";
     session->SendPacket(&cosmetics);
+    WorldPacket variants(0x676, 64);
+    variants << uint32(1999798) << uint32(3) << uint32(0) << uint32(0);
+    variants << "AREA52_FEATURED_SET_VARIANTS" << "1";
+    session->SendPacket(&variants);
 }
 
 void PublishResult(WorldSession* session, uint16 opcode, char const* result, Entry const& entry)
@@ -347,6 +352,13 @@ bool ValidatePreviewEffects(FeaturedPreviewEffects const& effects);
 
 char const* Validate(Entry const& entry)
 {
+    std::vector<FeaturedSetVariant> variants;
+    if (!ReadFeaturedSetVariants(entry.Description, variants)
+        || (entry.Category != FeaturedDraftCategory
+            && entry.Description.find("###AREA52_FEATURED_SETS") != std::string::npos))
+        return "PUBLISH_BUILD_INVALID_FEATURED_VANITY";
+    if (!ValidFeaturedReady(entry.Description, entry.Category == FeaturedDraftCategory))
+        return "PUBLISH_BUILD_INVALID_FEATURED_READY";
     if (!ValidCreationSummary(entry.Description, entry.Category == FeaturedDraftCategory ? DraftArchetype(entry) : 0,
         [](unsigned spell) { return sSpellMgr->GetSpellInfo(spell) != nullptr; }))
         return "PUBLISH_BUILD_INVALID_CREATION_SUMMARY";

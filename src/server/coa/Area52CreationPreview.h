@@ -2,6 +2,7 @@
 #define AREA52_CREATION_PREVIEW_H
 
 #include "Area52FeaturedPreview.h"
+#include "Area52FeaturedSetVariants.h"
 #include "Area52FeaturedIncarnations.h"
 #include "Area52CreationPreviewIncarnations.h"
 #include <algorithm>
@@ -53,9 +54,10 @@ inline bool ProjectCreationPreview(CreationPreviewRow& row, std::string_view des
 {
     CreationSelection selection;
     FeaturedRewardItems items;
+    bool hideHelmet = false;
     FeaturedPreviewEffects preview;
     FeaturedPreviewEffects incarnations;
-    if (!ReadCreationSelection(description, selection) || !ReadFeaturedRewards(description, items)
+    if (!ReadCreationSelection(description, selection) || !ResolveFeaturedSet(description, row[1], row[2], row[3], items, hideHelmet)
         || !ReadFeaturedPreview(description, preview) || !ReadFeaturedIncarnations(description, incarnations))
         return false;
     auto const current = std::find_if(CreationIncarnations.begin(), CreationIncarnations.end(),
@@ -79,8 +81,9 @@ inline bool ProjectCreationPreview(CreationPreviewRow& row, std::string_view des
             }
         }
     }
-    if (description.find("###AREA52_FEATURED_VANITY\n") != std::string_view::npos)
-        std::copy_n(items.begin(), 12, row.begin() + 16);
+    std::copy_n(items.begin(), 12, row.begin() + 16);
+    if (hideHelmet)
+        row[16] = 0;
     if (selection.Stance != FeaturedPreviewDefault)
         row[12] = selection.Stance;
     if (selection.Weapons == 2 || selection.Weapons == 3)
