@@ -1182,9 +1182,9 @@ void CharacterDatabaseConnection::DoPrepareStatements()
         "DELETE FROM character_manastorm_coa_token_clear WHERE guid = ?", CONNECTION_ASYNC);
 #endif
     PrepareStatement(CHAR_REP_APPEARANCE_OUTFIT,
-        "REPLACE INTO character_appearance_outfit (guid, name, appearances) VALUES (?, ?, ?)", CONNECTION_ASYNC);
+        "REPLACE INTO account_appearance_outfit (account_id, name, appearances) VALUES (?, ?, ?)", CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_APPEARANCE_OUTFIT,
-        "DELETE FROM character_appearance_outfit WHERE guid = ? AND name = ?", CONNECTION_ASYNC);
+        "DELETE FROM account_appearance_outfit WHERE account_id = ? AND name = ?", CONNECTION_ASYNC);
 
     PrepareStatement(CHAR_SEL_ACCOUNT_FRIENDS,
         "SELECT friend_account, original_guid, original_name, note FROM account_friend WHERE account = ? "

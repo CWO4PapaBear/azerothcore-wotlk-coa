@@ -3,7 +3,7 @@
 
 #include "Area52CreationSummary.h"
 #include "Area52FeaturedIncarnations.h"
-#include "Area52FeaturedRewards.h"
+#include "Area52FeaturedSetVariants.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +15,7 @@ struct CatalogSelection
 {
     FeaturedRewardItems Items{};
     FeaturedPreviewEffects Preview{}, Incarnations{};
+    std::vector<FeaturedSetVariant> Variants;
     bool AssignedItems = false;
     bool Valid = false;
     bool operator==(CatalogSelection const&) const = default;
@@ -25,6 +26,7 @@ inline CatalogSelection ReadCatalogSelection(std::string_view description)
     CatalogSelection value;
     value.AssignedItems = description.find("###AREA52_FEATURED_VANITY\n") != std::string_view::npos;
     value.Valid = ReadFeaturedRewards(description, value.Items)
+        && ReadFeaturedSetVariants(description, value.Variants)
         && ReadFeaturedPreview(description, value.Preview)
         && ReadFeaturedIncarnations(description, value.Incarnations);
     return value;

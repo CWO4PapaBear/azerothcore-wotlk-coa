@@ -1,7 +1,7 @@
 #ifndef AREA52_FEATURED_REWARD_VALIDATION_H
 #define AREA52_FEATURED_REWARD_VALIDATION_H
 
-#include "Area52FeaturedRewards.h"
+#include "Area52FeaturedSetVariants.h"
 #include "Area52FeaturedMilestoneCollection.h"
 #include "Area52FeaturedFlyingMounts.h"
 #include "AscensionCollectibleSpellData.h"
@@ -77,7 +77,28 @@ inline bool ValidateFeaturedRewards(std::string_view description, FeaturedReward
         }
     }
     auto const* main = items[9] ? sObjectMgr->GetItemTemplate(items[9]) : nullptr;
-    return !main || main->InventoryType != INVTYPE_2HWEAPON || !items[10];
+    auto const* off = items[10] ? sObjectMgr->GetItemTemplate(items[10]) : nullptr;
+    if (main && main->InventoryType == INVTYPE_2HWEAPON && off && off->InventoryType != INVTYPE_SHIELD)
+        return false;
+    std::vector<FeaturedSetVariant> variants;
+    if (!ReadFeaturedSetVariants(description, variants))
+        return false;
+    for (auto const& variant : variants)
+    {
+        for (std::size_t slot = 0; slot < variant.Items.size(); ++slot)
+            if (variant.Items[slot])
+            {
+                auto const* item = sObjectMgr->GetItemTemplate(variant.Items[slot]);
+                if (!item || !FeaturedSlotAccepts(slot, item->InventoryType))
+                    return false;
+            }
+        auto const* mainItem = sObjectMgr->GetItemTemplate(variant.Items[9]);
+        auto const* offItem = sObjectMgr->GetItemTemplate(variant.Items[10]);
+        if (mainItem && mainItem->InventoryType == INVTYPE_2HWEAPON
+            && offItem && offItem->InventoryType != INVTYPE_SHIELD)
+            return false;
+    }
+    return true;
 }
 }
 #endif

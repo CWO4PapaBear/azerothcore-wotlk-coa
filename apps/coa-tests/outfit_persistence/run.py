@@ -37,6 +37,8 @@ def main():
         ('SEND_COLLECTION', 'void SendOutfitCollection('),
         ('VALID_NAME', 'static bool ValidOutfitName('),
         ('SAVE', 'void HandleSaveOutfit('),
+        ('RECONCILE', 'void ReconcileAccountOutfit('),
+        ('GET_STATE', 'std::shared_ptr<PlayerCollectionState> GetState(Player const *player)'),
         ('DELETE', 'void HandleDeleteOutfit('),
         ('TAKE_CLIENT_PACKETS', 'std::vector<WorldPacket> TakeClientPackets(uint32 accountId'),
     ):
@@ -44,7 +46,7 @@ def main():
     collection = source[source.index('class AscensionCollectionService'):]
     harness = harness.replace('// ACTUAL_UPDATE', method(collection, 'void OnPlayerUpdate(Player *player, uint32 diff) {'))
     for marker, signature, fallback in (
-        ('PENDING_OUTFIT', 'bool HasPendingOutfitCommit(ObjectGuid guid)',
+        ('PENDING_OUTFIT', 'bool HasPendingOutfitCommit(uint32 account)',
          'bool HasPendingOutfitCommit(ObjectGuid) { return state && state->OutfitCommitPending; }'),
         ('PROCESS_OUTFITS', 'void ProcessOutfitCallbacks()', 'void ProcessOutfitCallbacks() { }'),
     ):
@@ -60,7 +62,7 @@ def main():
         if Path(compiler).stem.lower() == 'cl':
             flags = ['/nologo', '/std:c++20', '/EHsc', '/utf-8', str(cpp), '/Fe' + str(executable)]
         else:
-            flags = ['-std=c++20', '-Wall', '-Wextra', '-Werror', '-pthread', str(cpp), '-o', str(executable)]
+            flags = ['-std=c++20', '-Wall', '-Wextra', '-Werror', '-pthread', '-I'+str(ROOT/'src/server/coa'), str(cpp), '-o', str(executable)]
         subprocess.run([compiler, *flags], cwd=out, check=True, timeout=60)
         subprocess.run([str(executable)], cwd=out, check=True, timeout=15)
 
