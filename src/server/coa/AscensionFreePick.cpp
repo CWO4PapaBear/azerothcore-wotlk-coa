@@ -332,7 +332,8 @@ static bool SynchronizeStewardTalentHelpers(Player* player)
     bool changed = false;
     for (auto const& [parent, helper] : {std::pair<uint32, uint32>{857866, 857867},
         {31579, 731579}, {31582, 731582}, {31583, 731583},
-        {30288, 830288}, {30289, 830289}, {30290, 830290}})
+        {30288, 830288}, {30289, 830289}, {30290, 830290},
+        {16513, 816513}, {16514, 816514}, {16515, 816515}})
     {
         bool const wanted = player->HasAura(parent, player->GetGUID());
         bool const present = player->HasAura(helper, player->GetGUID());
@@ -594,7 +595,23 @@ bool SynchronizeLinkedSpells(Player* player)
         }
     std::erase_if(wanted, [player](uint32 spell)
         { return player->GetLevel() < LinkedSpellRequiredLevel(spell); });
+    for (auto rune : Area52CompanionTraining::Runes)
+        if (sSpellMgr->GetSpellInfo(rune))
+        {
+            managed.insert(rune);
+            if (player->HasSpell(Area52CompanionTraining::Runeforging))
+                wanted.insert(rune);
+        }
     bool changed = SynchronizeTalentRanks(player);
+    bool const hadRuneforging = player->HasSkill(SKILL_RUNEFORGING);
+    if (player->HasSpell(Area52CompanionTraining::Runeforging))
+    {
+        if (!hadRuneforging)
+            player->LearnDefaultSkill(SKILL_RUNEFORGING, 0);
+    }
+    else if (hadRuneforging)
+        player->SetSkill(SKILL_RUNEFORGING, 0, 0, 0);
+    changed |= hadRuneforging != player->HasSkill(SKILL_RUNEFORGING);
     SpellLearningScope learning(player, wanted);
     for (auto child : managed)
     {

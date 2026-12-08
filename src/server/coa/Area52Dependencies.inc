@@ -82,6 +82,35 @@ public:
             return;
         switch (info->Id)
         {
+            case 53241:
+            case 53243:
+            case 53244:
+            case 53245:
+            case 53246:
+                info->Effects[EFFECT_0].SpellClassMask[2] |= 0x00400000;
+                break;
+            case 35098:
+            case 35099:
+            case 835099:
+                info->ProcCharges = 2;
+                break;
+            case 34948:
+            case 34949:
+            case 834949:
+            {
+                uint32 const rank = info->Id == 34948 ? 1 : info->Id == 34949 ? 2 : 3;
+                auto& cooldown = info->Effects[EFFECT_2];
+                cooldown.Effect = SPELL_EFFECT_APPLY_AURA;
+                cooldown.ApplyAuraName = SPELL_AURA_ADD_FLAT_MODIFIER;
+                cooldown.MiscValue = SPELLMOD_COOLDOWN;
+                cooldown.BasePoints = -int32(rank * 20000) - 1;
+                cooldown.DieSides = 1;
+                cooldown.SpellClassMask = flag96(32, 0, 0);
+                cooldown.TargetA = SpellImplicitTargetInfo(TARGET_UNIT_CASTER);
+                cooldown.TargetB = SpellImplicitTargetInfo(0);
+                break;
+            }
+
             case 30289:
                 info->Effects[EFFECT_0].SpellClassMask[2] |= 256;
                 break;

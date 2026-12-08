@@ -563,7 +563,7 @@ void Pet::SavePetToDB(PetSaveMode mode, CharacterDatabaseTransaction transaction
     if (mode == PET_SAVE_AS_DELETED)
     {
         RemoveAllAuras();
-        DeleteFromDB(m_charmInfo->GetPetNumber());
+        DeleteFromDB(m_charmInfo->GetPetNumber(), transaction);
         return;
     }
 

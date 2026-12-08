@@ -230,6 +230,9 @@ void RefreshArea52MarksmanTalentHelpers(Player* player)
             if (uint32 helper = info->Effects[EFFECT_0].TriggerSpell; helper && !player->HasSpell(helper))
                 player->RemoveAurasDueToSpell(helper, player->GetGUID());
     }
+    for (auto const& [rank, helper] : {std::pair<uint32, uint32>{34948, 35098}, {34949, 35099}, {834949, 835099}})
+        if (!player->HasAura(rank) && !player->HasSpell(helper))
+            player->RemoveAurasDueToSpell(helper, player->GetGUID());
     Aura* steady = player->GetAura(53220, player->GetGUID());
     if (!steady || player->HasSpell(53220))
         return;

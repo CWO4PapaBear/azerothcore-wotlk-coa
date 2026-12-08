@@ -279,6 +279,16 @@ public:
         constexpr std::array<uint32, 7> dispatchRanks = { 954553, 954555, 954556, 954557, 954558, 954559, 954560 };
         if (std::find(dispatchRanks.begin(), dispatchRanks.end(), info->Id) != dispatchRanks.end())
             info->Effects[EFFECT_0].BonusMultiplier = 0.0f;
+        if (info->Id == 5277 || info->Id == 26669)
+        {
+            SpellEffectInfo& ranged = info->Effects[EFFECT_1];
+            ranged.Effect = SPELL_EFFECT_APPLY_AURA;
+            ranged.TargetA = SpellImplicitTargetInfo(TARGET_UNIT_CASTER);
+            ranged.TargetB = SpellImplicitTargetInfo(0);
+            ranged.ApplyAuraName = SPELL_AURA_MOD_ATTACKER_RANGED_HIT_CHANCE;
+            ranged.BasePoints = -info->Effects[EFFECT_0].CalcValue() - 1;
+            ranged.DieSides = 1;
+        }
         if (info->Id == 954554)
             info->ProcCharges = 1;
         if (info->Id == 954501)
@@ -290,6 +300,45 @@ public:
             info->ProcFlags = PROC_FLAG_TAKEN_SPELL_MELEE_DMG_CLASS;
             info->ProcChance = 100;
         }
+    }
+};
+
+class area52_evasion_cast final : public AllSpellScript
+{
+public:
+    area52_evasion_cast() : AllSpellScript("area52_evasion_cast",
+        { ALLSPELLHOOK_ON_SPELL_CHECK_CAST, ALLSPELLHOOK_ON_HIT_RESULT }) { }
+
+    void OnSpellCheckCast(Spell* spell, bool, SpellCastResult& result) override
+    {
+        Player* player = spell && spell->GetCaster() ? spell->GetCaster()->ToPlayer() : nullptr;
+        if (result == SPELL_CAST_OK && AscensionFreePick::Applies(player) &&
+            player->MatchesSpellInteraction(spell->GetSpellInfo()->Id, 5277) && player->HasAura(954672))
+            result = SPELL_FAILED_NOT_READY;
+    }
+
+    void OnSpellHitResult(Spell* spell, Unit* target, uint8 miss, uint32, uint32, bool) override
+    {
+        Player* player = spell && spell->GetCaster() ? spell->GetCaster()->ToPlayer() : nullptr;
+        if (miss == SPELL_MISS_NONE && AscensionFreePick::Applies(player) && target == player &&
+            player->MatchesSpellInteraction(spell->GetSpellInfo()->Id, 5277) && !player->HasSpell(973827) &&
+            !player->HasAura(954672))
+            player->CastSpell(player, 954672, true);
+    }
+};
+
+class area52_evasion_stun final : public UnitScript
+{
+public:
+    area52_evasion_stun() : UnitScript("area52_evasion_stun", true, { UNITHOOK_ON_AURA_APPLY }) { }
+
+    void OnAuraApply(Unit* unit, Aura* aura) override
+    {
+        Player* player = unit ? unit->ToPlayer() : nullptr;
+        if (!AscensionFreePick::Applies(player) || !aura || !aura->GetSpellInfo()->HasAura(SPELL_AURA_MOD_STUN))
+            return;
+        for (uint32 spell : {5277u, 26669u})
+            player->RemoveAurasDueToSpell(spell);
     }
 };
 
@@ -316,6 +365,8 @@ void AddSC_AscensionHeroRogue()
     RegisterSpellScript(spell_area52_gloomblade);
     RegisterSpellScript(aura_area52_gloomblade);
     new area52_rogue_ability_metadata();
+    new area52_evasion_cast();
+    new area52_evasion_stun();
     RegisterSpellScript(aura_hero_rogue_crimson_tempest_bleed);
     RegisterSpellScript(aura_hero_rogue_blade_twisting);
     RegisterSpellScript(spell_hero_rogue_killing_spree_massacre);

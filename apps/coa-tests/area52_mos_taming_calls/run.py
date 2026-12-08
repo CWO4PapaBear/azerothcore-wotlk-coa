@@ -39,7 +39,7 @@ def main():
         block = save[save.index('CHAR_DEL_CHAR_PET_BY_SLOT'):save.index('trans->Append(stmt);', save.index('CHAR_DEL_CHAR_PET_BY_SLOT'))]
         assert 'stmt->SetData(3, uint8(HUNTER_PET));' in block, 'the hunter pet delete must bind the hunter pet type'
 
-    tested = taming[taming.index('namespace AscensionTaming'):]
+    tested = 'namespace AscensionTaming\n{\n' + taming[taming.index('namespace\n{', taming.index('namespace AscensionTaming')):]
     tested = tested[:tested.index('uint32 FamilyPetStatsEntry(')] + tested[tested.index('bool IsHunterPetOfKind('):]
     tested = tested[:tested.index('class AscensionTamingPet final')] + '}\n'
 

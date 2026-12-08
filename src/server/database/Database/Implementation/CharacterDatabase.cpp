@@ -95,11 +95,19 @@ void CharacterDatabaseConnection::DoPrepareStatements()
         "SELECT ?,? FROM area52_draft_reward WHERE guid=? AND account=? AND build_id=? AND revision=?",
         CONNECTION_ASYNC);
     PrepareStatement(CHAR_SEL_A52_DRAFT_PET,
-        "SELECT COALESCE(p.pet_number,0),COALESCE(p.previous_pet,0),COALESCE(p.build_id,0),"
-        "COALESCE(p.revision,0),COALESCE(p.permanent,0),EXISTS(SELECT 1 FROM character_pet cp WHERE cp.id=p.pet_number AND cp.owner=p.guid),p.guid IS NOT NULL AND p.pet_number IS NULL,COALESCE((SELECT cp.entry FROM character_pet cp WHERE cp.id=p.pet_number AND cp.owner=p.guid),0) FROM (SELECT ? AS guid) c "
-        "LEFT JOIN area52_draft_pet p ON p.guid=c.guid", CONNECTION_ASYNC);
+        "SELECT COALESCE(p.pet_number,0),COALESCE(p.previous_pet,0),CAST(COALESCE(p.build_id,0) AS UNSIGNED),"
+        "COALESCE(p.revision,0),COALESCE(p.permanent,0),"
+        "EXISTS(SELECT 1 FROM character_pet cp WHERE cp.id=p.pet_number AND cp.owner=p.guid),"
+        "p.guid IS NOT NULL AND p.pet_number IS NULL,"
+        "COALESCE((SELECT cp.entry FROM character_pet cp WHERE cp.id=p.pet_number AND cp.owner=p.guid),0),"
+        "CAST(COALESCE(r.build_id,0) AS UNSIGNED),COALESCE(r.revision,0),CAST(COALESCE(s.data,'0') AS UNSIGNED) "
+        "FROM (SELECT ? AS guid) c LEFT JOIN area52_draft_pet p ON p.guid=c.guid "
+        "LEFT JOIN area52_draft_reward r ON r.guid=c.guid "
+        "LEFT JOIN character_settings s ON s.guid=r.guid AND s.source='core.area52.draft_pet_reward'",
+        CONNECTION_ASYNC);
     PrepareStatement(CHAR_INS_A52_DRAFT_PET,
-        "INSERT INTO area52_draft_pet(guid,pet_number,previous_pet,build_id,revision) VALUES (?,?,?,?,?)",
+        "INSERT INTO area52_draft_pet(guid,pet_number,previous_pet,build_id,revision,permanent) "
+        "VALUES (?,?,?,?,?,EXISTS(SELECT 1 FROM area52_draft_reward WHERE guid=? AND build_id=? AND revision=?))",
         CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_A52_DRAFT_PET,
         "DELETE FROM area52_draft_pet WHERE guid=? AND COALESCE(pet_number,0)=? AND permanent=0", CONNECTION_ASYNC);

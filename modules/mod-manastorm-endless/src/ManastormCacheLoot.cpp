@@ -1,5 +1,11 @@
 #include "ManastormModuleConfig.h"
 #include "ManastormRewards.h"
+#include "Area52ActiveBuild.h"
+#include "Area52MysticRealm.h"
+#include "LootItemStorage.h"
+#include "Chat.h"
+#include "DBCStores.h"
+#include "ItemEnchantmentMgr.h"
 
 #include "GlobalScript.h"
 #include "Item.h"
@@ -212,10 +218,103 @@ namespace
             player->GetSkillValue(skill);
     }
 
+    using RewardFit = std::array<uint32, 2>;
+
+    uint32 PrimaryType(ManastormPreferredPrimaryStat preference)
+    {
+        switch (preference)
+        {
+            case ManastormPreferredPrimaryStat::Strength: return ITEM_MOD_STRENGTH;
+            case ManastormPreferredPrimaryStat::Agility: return ITEM_MOD_AGILITY;
+            case ManastormPreferredPrimaryStat::Intellect: return ITEM_MOD_INTELLECT;
+            case ManastormPreferredPrimaryStat::Spirit: return ITEM_MOD_SPIRIT;
+            default: return UINT32_MAX;
+        }
+    }
+
+    std::vector<int32> RewardAffixes(ItemTemplate const* item)
+    {
+        if (!item->RandomProperty && !item->RandomSuffix)
+            return {0};
+        if (item->RandomProperty && item->RandomSuffix)
+            return {};
+        std::vector<int32> choices;
+        if (item->RandomProperty && !HasItemEnchantTemplate(item->RandomProperty))
+        {
+            if (sItemRandomPropertiesStore.LookupEntry(item->RandomProperty))
+                choices.push_back(int32(item->RandomProperty));
+            return choices;
+        }
+        for (uint32 choice : GetItemEnchantModChoices(item->RandomProperty ? item->RandomProperty : item->RandomSuffix))
+        {
+            if (item->RandomProperty && sItemRandomPropertiesStore.LookupEntry(choice))
+                choices.push_back(int32(choice));
+            else if (item->RandomSuffix && sItemRandomSuffixStore.LookupEntry(choice))
+                choices.push_back(-int32(choice));
+        }
+        std::sort(choices.begin(), choices.end());
+        choices.erase(std::unique(choices.begin(), choices.end()), choices.end());
+        return choices;
+    }
+
+    RewardFit EvaluateReward(ItemTemplate const* item, int32 affix, uint32 primary, uint32 roles)
+    {
+        bool anyPrimary = false, desired = false, defense = false, healing = false, damage = false;
+        bool spellPower = false;
+        auto add = [&](uint32 type, int64 amount)
+        {
+            if (amount <= 0)
+                return;
+            anyPrimary = anyPrimary || type == ITEM_MOD_STRENGTH || type == ITEM_MOD_AGILITY
+                || type == ITEM_MOD_INTELLECT || type == ITEM_MOD_SPIRIT;
+            desired = desired || type == primary;
+            defense = defense || type == ITEM_MOD_DEFENSE_SKILL_RATING || type == ITEM_MOD_DODGE_RATING
+                || type == ITEM_MOD_PARRY_RATING || type == ITEM_MOD_BLOCK_RATING || type == ITEM_MOD_BLOCK_VALUE;
+            healing = healing || type == ITEM_MOD_MANA_REGENERATION || type == ITEM_MOD_SPELL_HEALING_DONE;
+            damage = damage || type == ITEM_MOD_ATTACK_POWER || type == ITEM_MOD_RANGED_ATTACK_POWER
+                || type == ITEM_MOD_HIT_RATING || type == ITEM_MOD_HIT_SPELL_RATING
+                || type == ITEM_MOD_HIT_MELEE_RATING || type == ITEM_MOD_HIT_RANGED_RATING
+                || type == ITEM_MOD_EXPERTISE_RATING || type == ITEM_MOD_ARMOR_PENETRATION_RATING
+                || type == ITEM_MOD_SPELL_DAMAGE_DONE;
+            spellPower = spellPower || type == ITEM_MOD_SPELL_POWER;
+        };
+        for (uint32 index = 0; index < std::min<uint32>(item->StatsCount, MAX_ITEM_PROTO_STATS); ++index)
+            add(item->ItemStat[index].ItemStatType, item->ItemStat[index].ItemStatValue);
+        std::array<uint32, MAX_ITEM_ENCHANTMENT_EFFECTS> enchantments{}, allocations{};
+        if (affix > 0)
+        {
+            auto const* property = sItemRandomPropertiesStore.LookupEntry(affix);
+            if (!property) return {};
+            enchantments = property->Enchantment;
+        }
+        else if (affix < 0)
+        {
+            auto const* suffix = sItemRandomSuffixStore.LookupEntry(-affix);
+            if (!suffix) return {};
+            enchantments = suffix->Enchantment;
+            allocations = suffix->AllocationPct;
+        }
+        uint32 const factor = affix < 0 ? GenerateEnchSuffixFactor(item->ItemId, true) : 0;
+        for (uint32 index = 0; index < enchantments.size(); ++index)
+            if (auto const* enchant = sSpellItemEnchantmentStore.LookupEntry(enchantments[index]))
+                for (uint32 effect = 0; effect < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++effect)
+                    if (enchant->type[effect] == ITEM_ENCHANTMENT_TYPE_STAT)
+                        add(enchant->spellid[effect], affix < 0
+                            ? int64(uint64(allocations[index]) * factor / 10000) : enchant->amount[effect]);
+        uint32 const primaryFit = primary == UINT32_MAX ? 1 : desired ? 2 : anyPrimary ? 0 : 1;
+        bool const matchesRole = ((roles & 2) && defense) || ((roles & 4) && healing)
+            || ((roles & 8) && damage) || ((roles & 12) && spellPower);
+        bool const conflictsRole = roles && !matchesRole
+            && ((defense && !(roles & 2)) || (healing && !(roles & 4)) || (damage && !(roles & 10)));
+        return {primaryFit, matchesRole ? 2u : conflictsRole ? 0u : 1u};
+    }
+
     struct WeightedLootCandidate
     {
         LootStoreItem* Entry = nullptr;
         uint32 Weight = 0;
+        RewardFit Fit{};
+        std::vector<int32> Affixes;
     };
 
     class item_manastorm_cache final :
@@ -228,6 +327,47 @@ namespace
         {
         }
 
+        static bool CanOpen(Player* player, Item* item)
+        {
+                if (Area52MysticRealm::UsesFreePickEngine() && !item->m_lootGenerated
+                    && !sLootItemStorage->LoadStoredLoot(item, player))
+                {
+                    auto const build = Area52Build::GetCacheBuildContext(player);
+                    if (!build.Ready)
+                    {
+                        ChatHandler(player->GetSession()).SendSysMessage("Your build is still loading. Try this cache again shortly.");
+                        return false;
+                    }
+                    auto const* table = LootTemplates_Item.GetLootFor(item->GetEntry());
+                    std::vector<LootStoreItem const*> entries;
+                    if (table) table->CollectItems(entries);
+                    bool allGear = !entries.empty(), suitable = false;
+                    uint32 const primary = PrimaryType(ResolvePreferredPrimaryStat(player));
+                    for (auto const* entry : entries)
+                    {
+                        auto const* gear = sObjectMgr->GetItemTemplate(entry->itemid);
+                        if (!IsPersonalizedGearCandidate(gear) || entry->needs_quest || !entry->conditions.empty())
+                        {
+                            allGear = false;
+                            break;
+                        }
+                        if (!PlayerCanUseGear(player, gear)) continue;
+                        for (int32 affix : RewardAffixes(gear))
+                        {
+                            auto const fit = EvaluateReward(gear, affix, primary, build.Roles);
+                            suitable = suitable || (fit[0] && fit[1]);
+                        }
+                    }
+                    if (allGear && !suitable)
+                    {
+                        ChatHandler(player->GetSession()).SendSysMessage(
+                            "No usable reward matches your primary stat and build role. The cache has not been consumed.");
+                        return false;
+                    }
+                }
+            return true;
+        }
+
         bool OnUse(
             Player* player,
             Item* item,
@@ -238,12 +378,26 @@ namespace
                 player->IsAlive() &&
                 !player->IsInCombat())
             {
-                player->SendLoot(
-                    item->GetGUID(),
-                    LOOT_CORPSE);
+                if (!CanOpen(player, item)) return true;
+                player->SendLoot(item->GetGUID(), LOOT_CORPSE);
             }
 
             return true;
+        }
+    };
+
+    class manastorm_gear_cache_open final : public PlayerScript
+    {
+    public:
+        manastorm_gear_cache_open() : PlayerScript("manastorm_gear_cache_open",
+            {PLAYERHOOK_ON_BEFORE_OPEN_ITEM}) { }
+
+        bool OnPlayerBeforeOpenItem(Player* player, Item* item) override
+        {
+            if (!player || !item || !ManastormModuleConfig::Enabled()
+                || !ManastormRewards::Instance().IsCacheItemEntry(item->GetEntry()))
+                return true;
+            return item_manastorm_cache::CanOpen(player, item);
         }
     };
 
@@ -341,6 +495,9 @@ namespace
                 ResolvePreferredPrimaryStat(
                     player);
 
+            auto const build = Area52Build::GetCacheBuildContext(const_cast<Player*>(player));
+            uint32 const roles = build.Ready ? build.Roles : 0;
+            uint32 const primary = PrimaryType(preference);
             std::vector<WeightedLootCandidate>
                 candidates;
 
@@ -375,29 +532,38 @@ namespace
                     return true;
                 }
 
-                uint32 const weight =
-                    GetCandidateWeight(
-                        item,
-                        preference);
-
-                candidates.push_back(
+                auto affixes = RewardAffixes(item);
+                if (Area52MysticRealm::UsesFreePickEngine())
+                    affixes.erase(std::remove_if(affixes.begin(), affixes.end(), [&](int32 affix)
                     {
-                        entry,
-                        weight
-                    });
-
-                totalWeight += weight;
-
-                if (PlayerCanUseGear(
-                    player,
-                    item))
+                        auto const fit = EvaluateReward(item, affix, primary, roles);
+                        return !fit[0] || !fit[1];
+                    }), affixes.end());
+                if (affixes.empty())
                 {
-                    usable.push_back(
-                        {
-                            entry,
-                            weight
-                        });
-
+                    if (Area52MysticRealm::UsesFreePickEngine()) continue;
+                    affixes.push_back(0);
+                }
+                RewardFit best{};
+                if (Area52MysticRealm::UsesFreePickEngine())
+                {
+                    for (int32 affix : affixes)
+                        best = std::max(best, EvaluateReward(item, affix, primary, roles));
+                    affixes.erase(std::remove_if(affixes.begin(), affixes.end(), [&](int32 affix)
+                    {
+                        return EvaluateReward(item, affix, primary, roles) != best;
+                    }), affixes.end());
+                }
+                if (Area52MysticRealm::UsesFreePickEngine() && (!best[0] || !best[1]
+                    || !PlayerCanUseGear(player, item)))
+                    continue;
+                uint32 const weight = GetCandidateWeight(item, preference);
+                WeightedLootCandidate candidate{entry, weight, best, std::move(affixes)};
+                candidates.push_back(candidate);
+                totalWeight += weight;
+                if (PlayerCanUseGear(player, item))
+                {
+                    usable.push_back(candidate);
                     usableWeight += weight;
                 }
             }
@@ -415,6 +581,19 @@ namespace
                     usableWeight;
             }
 
+            RewardFit best{};
+            for (auto const& candidate : candidates)
+                best = std::max(best, candidate.Fit);
+            candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [&](auto const& candidate)
+            {
+                return candidate.Fit != best;
+            }), candidates.end());
+            totalWeight = 0;
+            for (auto const& candidate : candidates)
+                totalWeight += candidate.Weight;
+
+            if (candidates.empty() && Area52MysticRealm::UsesFreePickEngine())
+                return false;
             if (candidates.empty() ||
                 !totalWeight ||
                 totalWeight >
@@ -448,8 +627,20 @@ namespace
             if (!selected)
                 selected = candidates.back().Entry;
 
-            loot.AddItem(
-                *selected);
+            auto const chosen = std::find_if(candidates.begin(), candidates.end(), [&](auto const& candidate)
+            {
+                return candidate.Entry == selected;
+            });
+            std::size_t const first = loot.items.size();
+            loot.AddItem(*selected);
+            for (std::size_t index = first; Area52MysticRealm::UsesFreePickEngine() && index < loot.items.size(); ++index)
+            {
+                auto& reward = loot.items[index];
+                if (std::find(chosen->Affixes.begin(), chosen->Affixes.end(), reward.randomPropertyId)
+                    == chosen->Affixes.end())
+                    reward.randomPropertyId = chosen->Affixes[urand(0, uint32(chosen->Affixes.size() - 1))];
+                reward.randomSuffix = GenerateEnchSuffixFactor(reward.itemid, reward.randomPropertyId < 0);
+            }
 
             //
             // We have supplied the personalized winner. Returning false stops
@@ -682,6 +873,7 @@ namespace
 void AddSC_manastorm_cache_loot()
 {
     new item_manastorm_cache();
+    new manastorm_gear_cache_open();
     new manastorm_material_cache_loader();
     new manastorm_material_cache_selector();
     new item_manastorm_bonus_cache();

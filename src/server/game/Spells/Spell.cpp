@@ -18,6 +18,7 @@
  */
 
 #include "../../coa/AscensionFreePick.h"
+#include "../../coa/AscensionTaming.h"
 #include "../../coa/AscensionMysticEnchantCatalog.h"
 #include "../../coa/AscensionPowerSurge.h"
 #include "Spell.h"
@@ -3523,7 +3524,8 @@ bool Spell::UpdateChanneledTargetList()
             if (!unit)
                 continue;
 
-            if (IsValidDeadOrAliveTarget(unit))
+            if (IsValidDeadOrAliveTarget(unit) && (unit == m_caster ||
+                AscensionTaming::HasDominationAttention(m_caster, unit, m_spellInfo->Id)))
             {
                 if (channelAuraMask & ihit->effectMask)
                 {
@@ -7934,6 +7936,18 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
                         uint32 requiredLevel = targetItem->GetTemplate()->RequiredLevel;
                         if (!requiredLevel)
                             requiredLevel = targetItem->GetTemplate()->ItemLevel;
+
+                        ItemTemplate const* proto = targetItem->GetTemplate();
+                        if (AscensionFreePick::Applies(player) && targetItem->GetOwner() == player &&
+                            proto->Quality == ITEM_QUALITY_HEIRLOOM && proto->Class == ITEM_CLASS_WEAPON &&
+                            IsPartOfSkillLine(SKILL_RUNEFORGING, m_spellInfo->Id))
+                        {
+                            uint32 scalingLevel = player->GetLevel();
+                            if (auto const* distribution = sScalingStatDistributionStore.LookupEntry(
+                                proto->ScalingStatDistribution))
+                                scalingLevel = std::min(scalingLevel, distribution->MaxLevel);
+                            requiredLevel = uint32(proto->GetItemLevelIncludingQuality(uint8(scalingLevel)));
+                        }
 
                         if (requiredLevel < m_spellInfo->BaseLevel)
                             return SPELL_FAILED_LOWLEVEL;

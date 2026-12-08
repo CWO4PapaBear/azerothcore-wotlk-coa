@@ -1,0 +1,847 @@
+[
+  {
+    "root": 56641,
+    "entry": 3026,
+    "name": "Steady Shot",
+    "chain": [
+      {
+        "spell": 56641,
+        "rank": 1
+      },
+      {
+        "spell": 34120,
+        "rank": 2
+      },
+      {
+        "spell": 49051,
+        "rank": 3
+      },
+      {
+        "spell": 49052,
+        "rank": 4
+      },
+      {
+        "spell": 57306,
+        "rank": 5
+      },
+      {
+        "spell": 57307,
+        "rank": 6
+      },
+      {
+        "spell": 57308,
+        "rank": 7
+      },
+      {
+        "spell": 57309,
+        "rank": 8
+      }
+    ]
+  },
+  {
+    "root": 965200,
+    "entry": 3044,
+    "name": "Tame Beast Abilities",
+    "chain": [
+      {
+        "spell": 965200,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 965202,
+    "entry": 3045,
+    "name": "Auto shot",
+    "chain": [
+      {
+        "spell": 965202,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 1978,
+    "entry": 2793,
+    "name": "Serpent Sting",
+    "chain": [
+      {
+        "spell": 1978,
+        "rank": 1
+      },
+      {
+        "spell": 13549,
+        "rank": 2
+      },
+      {
+        "spell": 13550,
+        "rank": 3
+      },
+      {
+        "spell": 13551,
+        "rank": 4
+      },
+      {
+        "spell": 13552,
+        "rank": 5
+      },
+      {
+        "spell": 13553,
+        "rank": 6
+      },
+      {
+        "spell": 13554,
+        "rank": 7
+      },
+      {
+        "spell": 13555,
+        "rank": 8
+      },
+      {
+        "spell": 25295,
+        "rank": 9
+      },
+      {
+        "spell": 27016,
+        "rank": 10
+      },
+      {
+        "spell": 49000,
+        "rank": 11
+      },
+      {
+        "spell": 49001,
+        "rank": 12
+      }
+    ]
+  },
+  {
+    "root": 1784,
+    "entry": 2781,
+    "name": "Stealth",
+    "chain": [
+      {
+        "spell": 1784,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 2983,
+    "entry": 2827,
+    "name": "Sprint",
+    "chain": [
+      {
+        "spell": 2983,
+        "rank": 1
+      },
+      {
+        "spell": 8696,
+        "rank": 2
+      },
+      {
+        "spell": 11305,
+        "rank": 3
+      }
+    ]
+  },
+  {
+    "root": 2974,
+    "entry": 2826,
+    "name": "Wing Clip",
+    "chain": [
+      {
+        "spell": 2974,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 2842,
+    "entry": 2818,
+    "name": "Poisons",
+    "chain": [
+      {
+        "spell": 2842,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 5176,
+    "entry": 2841,
+    "name": "Wrath",
+    "chain": [
+      {
+        "spell": 5176,
+        "rank": 1
+      },
+      {
+        "spell": 5177,
+        "rank": 2
+      },
+      {
+        "spell": 5178,
+        "rank": 3
+      },
+      {
+        "spell": 5179,
+        "rank": 4
+      },
+      {
+        "spell": 5180,
+        "rank": 5
+      },
+      {
+        "spell": 6780,
+        "rank": 6
+      },
+      {
+        "spell": 8905,
+        "rank": 7
+      },
+      {
+        "spell": 9912,
+        "rank": 8
+      },
+      {
+        "spell": 26984,
+        "rank": 9
+      },
+      {
+        "spell": 26985,
+        "rank": 10
+      },
+      {
+        "spell": 48459,
+        "rank": 11
+      },
+      {
+        "spell": 48461,
+        "rank": 12
+      }
+    ]
+  },
+  {
+    "root": 1856,
+    "entry": 2787,
+    "name": "Vanish",
+    "chain": [
+      {
+        "spell": 1856,
+        "rank": 1
+      },
+      {
+        "spell": 1857,
+        "rank": 2
+      },
+      {
+        "spell": 26889,
+        "rank": 3
+      }
+    ]
+  },
+  {
+    "root": 19885,
+    "entry": 2945,
+    "name": "Track Hidden",
+    "chain": [
+      {
+        "spell": 19885,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 3045,
+    "entry": 2831,
+    "name": "Rapid Fire",
+    "chain": [
+      {
+        "spell": 3045,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 8004,
+    "entry": 2888,
+    "name": "Lesser Healing Wave",
+    "chain": [
+      {
+        "spell": 8004,
+        "rank": 1
+      },
+      {
+        "spell": 8008,
+        "rank": 2
+      },
+      {
+        "spell": 8010,
+        "rank": 3
+      },
+      {
+        "spell": 10466,
+        "rank": 4
+      },
+      {
+        "spell": 10467,
+        "rank": 5
+      },
+      {
+        "spell": 10468,
+        "rank": 6
+      },
+      {
+        "spell": 25420,
+        "rank": 7
+      },
+      {
+        "spell": 49275,
+        "rank": 8
+      },
+      {
+        "spell": 49276,
+        "rank": 9
+      }
+    ]
+  },
+  {
+    "root": 1706,
+    "entry": 2773,
+    "name": "Levitate",
+    "chain": [
+      {
+        "spell": 1706,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 818045,
+    "entry": 3043,
+    "name": "Portal Mastery",
+    "chain": [
+      {
+        "spell": 818045,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 781,
+    "entry": 2733,
+    "name": "Disengage",
+    "chain": [
+      {
+        "spell": 781,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 921,
+    "entry": 2739,
+    "name": "Pick Pocket",
+    "chain": [
+      {
+        "spell": 921,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 92156,
+    "entry": 1313,
+    "name": "Hunter Aspect Mastery",
+    "chain": [
+      {
+        "spell": 92156,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 13165,
+    "entry": 2923,
+    "name": "Aspect of the Hawk",
+    "chain": [
+      {
+        "spell": 13165,
+        "rank": 1
+      },
+      {
+        "spell": 14318,
+        "rank": 2
+      },
+      {
+        "spell": 14319,
+        "rank": 3
+      },
+      {
+        "spell": 14320,
+        "rank": 4
+      },
+      {
+        "spell": 14321,
+        "rank": 5
+      },
+      {
+        "spell": 14322,
+        "rank": 6
+      },
+      {
+        "spell": 25296,
+        "rank": 7
+      },
+      {
+        "spell": 27044,
+        "rank": 8
+      }
+    ]
+  },
+  {
+    "root": 1725,
+    "entry": 2777,
+    "name": "Distract",
+    "chain": [
+      {
+        "spell": 1725,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 586,
+    "entry": 2700,
+    "name": "Fade",
+    "chain": [
+      {
+        "spell": 586,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 526,
+    "entry": 2692,
+    "name": "Cure Toxins",
+    "chain": [
+      {
+        "spell": 526,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 5277,
+    "entry": 2850,
+    "name": "Evasion",
+    "chain": [
+      {
+        "spell": 5277,
+        "rank": 1
+      },
+      {
+        "spell": 26669,
+        "rank": 2
+      }
+    ]
+  },
+  {
+    "root": 954711,
+    "entry": 1369,
+    "name": "Blessing Mastery",
+    "chain": [
+      {
+        "spell": 954711,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 20217,
+    "entry": 2952,
+    "name": "Blessing of Kings",
+    "chain": [
+      {
+        "spell": 20217,
+        "rank": 1
+      },
+      {
+        "spell": 25898,
+        "rank": 2
+      }
+    ]
+  },
+  {
+    "root": 92155,
+    "entry": 1312,
+    "name": "Mage Armor Mastery",
+    "chain": [
+      {
+        "spell": 92155,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 6117,
+    "entry": 2864,
+    "name": "Mage Armor",
+    "chain": [
+      {
+        "spell": 6117,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 14752,
+    "entry": 2927,
+    "name": "Divine Spirit",
+    "chain": [
+      {
+        "spell": 14752,
+        "rank": 1
+      },
+      {
+        "spell": 14818,
+        "rank": 2
+      },
+      {
+        "spell": 14819,
+        "rank": 3
+      },
+      {
+        "spell": 27841,
+        "rank": 4
+      },
+      {
+        "spell": 27681,
+        "rank": 5
+      },
+      {
+        "spell": 25312,
+        "rank": 6
+      },
+      {
+        "spell": 32999,
+        "rank": 7
+      },
+      {
+        "spell": 48073,
+        "rank": 8
+      },
+      {
+        "spell": 48074,
+        "rank": 9
+      }
+    ]
+  },
+  {
+    "root": 1130,
+    "entry": 2755,
+    "name": "Hunter's Mark",
+    "chain": [
+      {
+        "spell": 1130,
+        "rank": 1
+      },
+      {
+        "spell": 14323,
+        "rank": 2
+      },
+      {
+        "spell": 14324,
+        "rank": 3
+      },
+      {
+        "spell": 14325,
+        "rank": 4
+      },
+      {
+        "spell": 53338,
+        "rank": 5
+      }
+    ]
+  },
+  {
+    "root": 6196,
+    "entry": 2866,
+    "name": "Far Sight",
+    "chain": [
+      {
+        "spell": 6196,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 31224,
+    "entry": 2980,
+    "name": "Cloak of Shadows",
+    "chain": [
+      {
+        "spell": 31224,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 66,
+    "entry": 2658,
+    "name": "Invisibility",
+    "chain": [
+      {
+        "spell": 66,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "root": 954587,
+    "entry": 1305,
+    "name": "Frenzy Shot",
+    "chain": [
+      {
+        "spell": 954587,
+        "rank": 1
+      },
+      {
+        "spell": 954728,
+        "rank": 2
+      },
+      {
+        "spell": 954729,
+        "rank": 3
+      },
+      {
+        "spell": 954730,
+        "rank": 4
+      },
+      {
+        "spell": 954731,
+        "rank": 5
+      },
+      {
+        "spell": 954732,
+        "rank": 6
+      },
+      {
+        "spell": 954733,
+        "rank": 7
+      }
+    ]
+  },
+  {
+    "root": 47541,
+    "entry": 1165,
+    "name": "Death Coil",
+    "chain": [
+      {
+        "spell": 47541,
+        "rank": 1
+      },
+      {
+        "spell": 49892,
+        "rank": 2
+      },
+      {
+        "spell": 49893,
+        "rank": 3
+      },
+      {
+        "spell": 49894,
+        "rank": 4
+      },
+      {
+        "spell": 49895,
+        "rank": 5
+      }
+    ]
+  },
+  {
+    "root": 5504,
+    "entry": 2856,
+    "name": "Conjure Water",
+    "chain": [
+      {
+        "spell": 5504,
+        "rank": 1
+      },
+      {
+        "spell": 5505,
+        "rank": 2
+      },
+      {
+        "spell": 5506,
+        "rank": 3
+      },
+      {
+        "spell": 6127,
+        "rank": 4
+      },
+      {
+        "spell": 10138,
+        "rank": 5
+      },
+      {
+        "spell": 10139,
+        "rank": 6
+      },
+      {
+        "spell": 10140,
+        "rank": 7
+      },
+      {
+        "spell": 37420,
+        "rank": 8
+      },
+      {
+        "spell": 27090,
+        "rank": 9
+      }
+    ]
+  },
+  {
+    "root": 61846,
+    "entry": 3031,
+    "name": "Aspect of the Dragonhawk",
+    "chain": [
+      {
+        "spell": 61846,
+        "rank": 1
+      },
+      {
+        "spell": 61847,
+        "rank": 2
+      }
+    ]
+  },
+  {
+    "root": 53351,
+    "entry": 3018,
+    "name": "Kill Shot",
+    "chain": [
+      {
+        "spell": 53351,
+        "rank": 1
+      },
+      {
+        "spell": 61005,
+        "rank": 2
+      },
+      {
+        "spell": 61006,
+        "rank": 3
+      },
+      {
+        "spell": 954968,
+        "rank": 4
+      },
+      {
+        "spell": 954969,
+        "rank": 5
+      },
+      {
+        "spell": 954970,
+        "rank": 6
+      },
+      {
+        "spell": 954971,
+        "rank": 7
+      }
+    ]
+  },
+  {
+    "root": 1510,
+    "entry": 2768,
+    "name": "Volley",
+    "chain": [
+      {
+        "spell": 1510,
+        "rank": 1
+      },
+      {
+        "spell": 14294,
+        "rank": 2
+      },
+      {
+        "spell": 14295,
+        "rank": 3
+      },
+      {
+        "spell": 27022,
+        "rank": 4
+      },
+      {
+        "spell": 58431,
+        "rank": 5
+      },
+      {
+        "spell": 58434,
+        "rank": 6
+      }
+    ]
+  },
+  {
+    "root": 1126,
+    "entry": 2754,
+    "name": "Mark of the Wild",
+    "chain": [
+      {
+        "spell": 1126,
+        "rank": 1
+      },
+      {
+        "spell": 5232,
+        "rank": 2
+      },
+      {
+        "spell": 6756,
+        "rank": 3
+      },
+      {
+        "spell": 5234,
+        "rank": 4
+      },
+      {
+        "spell": 8907,
+        "rank": 5
+      },
+      {
+        "spell": 9884,
+        "rank": 6
+      },
+      {
+        "spell": 21849,
+        "rank": 7
+      },
+      {
+        "spell": 9885,
+        "rank": 8
+      },
+      {
+        "spell": 21850,
+        "rank": 9
+      },
+      {
+        "spell": 26991,
+        "rank": 10
+      },
+      {
+        "spell": 26990,
+        "rank": 11
+      },
+      {
+        "spell": 48469,
+        "rank": 12
+      },
+      {
+        "spell": 48470,
+        "rank": 13
+      }
+    ]
+  }
+]

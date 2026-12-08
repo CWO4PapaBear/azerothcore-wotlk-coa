@@ -10655,6 +10655,8 @@ void Player::ApplySpellModTrackingDamage(uint32 spellId, SpellModOp op, T& basev
     ApplyTargetedSpellModTrackingDamage(spellId, op, basevalue, spell, temporaryPet, extraDamage, nullptr);
 }
 
+bool Area52ToxicAmmoApplies(Player* player, Spell* spell, Unit const* victim);
+
 template<class T>
 void Player::ApplyTargetedSpellModTrackingDamage(uint32 spellId, SpellModOp op, T& basevalue, Spell* spell, bool temporaryPet, float* extraDamage, Unit const* victim)
 {
@@ -10669,6 +10671,10 @@ void Player::ApplyTargetedSpellModTrackingDamage(uint32 spellId, SpellModOp op, 
     int32 similarRange = 0;
     auto calculateSpellMod = [&](SpellModifier* mod)
     {
+        if (mod->spellId == 984673 && AscensionFreePick::Applies(this) &&
+            !Area52ToxicAmmoApplies(this, spell, victim))
+            return;
+
         // xinef: temporary pets cannot use charged mods of owner, needed for mirror image QQ they should use their own auras
         if (temporaryPet && mod->ownerAura && mod->ownerAura->IsUsingCharges())
             return;

@@ -87,6 +87,7 @@ extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 namespace AscensionMysticEnchant { bool HasIndependentGrant(Player const*, std::uint32_t, std::uint32_t); }
 #include "Area52Steward.inc"
 #include "Area52MasterShadows.inc"
+#include "Area52Locust.inc"
 
 namespace { void ClearInvalidDefiasBuffs(Player* player); }
 
@@ -370,7 +371,8 @@ void Synchronize(Player* player)
     for (auto const& grant : SpellGrants)
     {
         bool const enabled = GrantsActive(player, grant.Enchant) &&
-            ((grant.Enchant != 997115 && grant.Enchant != 997047) || state->Applied.contains(grant.Enchant)) &&
+            ((grant.Enchant != 997115 && grant.Enchant != 997047 && grant.Enchant != 954044 &&
+                grant.Enchant != 979113) || state->Applied.contains(grant.Enchant)) &&
             ((grant.Enchant != 977831 && grant.Enchant != 982330 && grant.Enchant != 997047 &&
                 grant.Enchant != 978232 && grant.Enchant != 997082) ||
                 ExactGrantPrerequisiteMet(grant, [player](uint32 required) { return player->HasSpell(required); })) &&
@@ -382,7 +384,7 @@ void Synchronize(Player* player)
                 grant.Enchant == 978232 || grant.Enchant == 997082) ? 0 : sSpellMgr->GetNextSpellInChain(rank))
         {
             SpellInfo const* info = sSpellMgr->GetSpellInfo(rank);
-            bool const rankDue = grant.Enchant == 965295 ? info && info->SpellLevel <= player->GetLevel() :
+            bool const rankDue = (grant.Enchant == 965295 || grant.Enchant == 954044) ? info && info->SpellLevel <= player->GetLevel() :
                 (grant.Enchant == 982743 || (grant.Enchant == 979740 && grant.Spell == 826679)) ?
                 info && GrantRankDue(rank == grant.Spell, player->HasSpell(rank), info->SpellLevel, player->GetLevel()) :
                 rank == grant.Spell || player->HasSpell(rank);
@@ -397,6 +399,7 @@ void Synchronize(Player* player)
     for (auto const& retired : RetiredSpellGrants)
         SetGrantedSpell(player, retired.Enchant, retired.Spell, false);
     RefreshEpicReplacements(player);
+    Area52Locust::Synchronize(player);
     AscensionFreePick::SynchronizeSharedTalentBuffs(player);
 }
 
@@ -899,6 +902,13 @@ void LoadConnections()
         if (entry.Quality < 2 || entry.Quality > 5 || !info || !info->IsPassive() ||
             info->HasAttribute(SPELL_ATTR0_CU_FORCE_AURA_SAVING))
             continue;
+        if (spell == Area52Locust::PoisonBomb || spell == Area52Locust::Expunge ||
+            spell == Area52Locust::WildWrath || spell == Area52Locust::Locust)
+        {
+            if (HasArea52LocustHandlers(spell))
+                Connected.emplace(spell, 1);
+            continue;
+        }
         if (spell == Area52MasterShadows::Pestilence || spell == Area52MasterShadows::ShadowStrikes ||
             spell == Area52MasterShadows::Master)
         {
@@ -1666,6 +1676,11 @@ bool GrantDraftReward(Player* player, std::uint64_t build, std::uint32_t revisio
         grant->SetData(5, revision);
         transaction->Append(grant);
     }
+    if (petEntry)
+        transaction->Append("INSERT IGNORE INTO character_settings(guid,source,data) "
+            "SELECT guid,'core.area52.draft_pet_reward',CONCAT({},' ') FROM area52_draft_reward "
+            "WHERE guid={} AND account={} AND build_id={} AND revision={}",
+            petEntry, guid.GetCounter(), account, build, revision);
     auto* petReward = CharacterDatabase.GetPreparedStatement(CHAR_UPD_A52_DRAFT_PET_REWARD);
     petReward->SetData(0, guid.GetCounter());
     petReward->SetData(1, build);
@@ -2475,6 +2490,13 @@ void AddSC_AscensionMysticEnchant()
     if (!Area52MysticRealm::UsesFreePickEngine())
         return;
     new area52_steward_metadata();
+    new area52_locust_metadata();
+    new area52_locust_casts();
+    RegisterSpellScript(spell_area52_poison_bomb);
+    RegisterSpellScript(spell_area52_locust_swarm);
+    RegisterSpellScript(spell_area52_toxic_surge);
+    RegisterSpellScript(aura_area52_poison_bomb);
+    RegisterSpellScript(aura_area52_cobra_venom);
     new area52_master_shadows_metadata();
     new area52_master_shadows_casts();
     RegisterSpellScript(aura_area52_master_shadows);

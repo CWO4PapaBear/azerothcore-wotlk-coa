@@ -1,4 +1,6 @@
 #include "ManastormRewards.h"
+#include "ManastormArea52CacheProfile.h"
+#include "Area52MysticRealm.h"
 #include "ScriptMgr.h"
 #include "ManastormExperience.h"
 
@@ -182,6 +184,8 @@ bool ManastormRewards::LoadCacheBrackets()
             fields[4].Get<uint32>();
         bracket.CacheItemEntry =
             fields[5].Get<uint32>();
+        bracket.CacheItemEntry = ManastormArea52CacheProfile::Translate(bracket.CacheItemEntry,
+            sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL), Area52MysticRealm::UsesFreePickEngine());
 
         if (selector ==
             uint8(
@@ -421,6 +425,8 @@ bool ManastormRewards::ResolveCacheItemEntry(
     uint8 mode,
     uint32 completingDepth) const
 {
+    endgame = ManastormArea52CacheProfile::RecipientEndgame(endgame, playerLevel,
+        sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL), Area52MysticRealm::UsesFreePickEngine());
     itemEntry = 0;
 
     if (!_loaded)
@@ -526,6 +532,9 @@ bool ManastormRewards::IsCacheItemEntry(
     {
         return false;
     }
+
+    if (ManastormArea52CacheProfile::IsNewCache(itemEntry))
+        return true;
 
     for (CacheBracket const& bracket :
         _cacheBrackets)
@@ -1777,30 +1786,24 @@ bool ManastormRewards::PrepareStageCompletion(
                     uint8(run.GetMode()),
                     run.GetDepth()))
             {
-                error =
-                    "No enabled Manastorm cache bracket matches "
-                    "track=" +
-                    std::to_string(
-                        uint32(track)) +
-                    " depth=" +
-                    std::to_string(
-                        run.GetDepth()) +
-                    " level=" +
-                    std::to_string(
-                        playerLevel) +
-                    ".";
+                if (run.IsEndgame())
+                {
+                    error = "No enabled Manastorm cache bracket matches track=" + std::to_string(uint32(track)) +
+                        " depth=" + std::to_string(run.GetDepth()) + ".";
+                    LOG_ERROR(LOG_FILTER, "Cannot resolve physical Manastorm cache for character {}: track={} depth={}.",
+                        characterGuid, uint32(track), run.GetDepth());
+                    publications.clear();
+                    return false;
+                }
 
-                LOG_ERROR(
-                    LOG_FILTER,
-                    "Cannot resolve physical Manastorm cache for "
-                    "character {}: track={} depth={} level={}.",
-                    characterGuid,
-                    uint32(track),
-                    run.GetDepth(),
-                    playerLevel);
-
-                publications.clear();
-                return false;
+                LOG_WARN(LOG_FILTER,
+                    "No Manastorm cache bracket matches character {}: track={} depth={} level={}. "
+                    "Stage completes without a cache; won cache chance is retained.",
+                    characterGuid, uint32(track), run.GetDepth(), playerLevel);
+                if (wonNormalCache)
+                    nextCacheChance = state.CacheChancePct;
+                wonNormalCache = false;
+                cacheCount = 0;
             }
         }
 

@@ -23,6 +23,7 @@
 #include "Battleground.h"
 #include "../../coa/AscensionWhiteWalkerSupportRules.h"
 #include "../../coa/AscensionFreePick.h"
+#include "../../coa/AscensionTaming.h"
 #include "Config.h"
 #include "BattlegroundIC.h"
 #include "BattlegroundMgr.h"
@@ -4418,6 +4419,10 @@ void Spell::EffectTameCreature(SpellEffIndex /*effIndex*/)
     bool const knowsChannel = m_caster->IsPlayer() && m_triggeredByAuraSpell.spellInfo &&
         m_caster->ToPlayer()->HasSpell(m_triggeredByAuraSpell.spellInfo->Id);
     if (!m_caster->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET) && !knowsChannel)
+        return;
+
+    if (m_triggeredByAuraSpell.spellInfo && !AscensionTaming::HasDominationAttention(
+        m_caster, creatureTarget, m_triggeredByAuraSpell.spellInfo->Id))
         return;
 
     // cast finish successfully

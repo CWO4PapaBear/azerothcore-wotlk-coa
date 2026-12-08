@@ -20,6 +20,7 @@
 #include "SpellAuraEffects.h"
 #include "../../../coa/Area52Worldforged.h"
 #include "../../../coa/AscensionFreePick.h"
+#include "../../../coa/AscensionTaming.h"
 #include "Item.h"
 #include <limits>
 #include <string_view>
@@ -699,7 +700,8 @@ void AuraEffect::CalculatePeriodicData()
 
 void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
 {
-    m_amplitude = m_spellInfo->Effects[m_effIndex].Amplitude;
+    m_amplitude = AscensionTaming::DominationPeriod(caster, GetId(), m_effIndex,
+        m_spellInfo->Effects[m_effIndex].Amplitude);
 
     // prepare periodics
     switch (GetAuraType())
@@ -1243,6 +1245,10 @@ float AuraEffect::CalcPeriodicCritChance(Unit const* caster, Unit const* target)
                     break;
                 }
             }
+
+            if (!periodicCrit && AscensionFreePick::Applies(modOwner) &&
+                modOwner->MatchesSpellInteraction(GetId(), 1978))
+                critChance = modOwner->SpellDoneCritChance(nullptr, GetSpellInfo(), GetSpellInfo()->GetSchoolMask(), RANGED_ATTACK, true);
 
             if (!periodicCrit && GetId() == 990236 && AscensionFreePick::Applies(modOwner) &&
                 modOwner == caster && modOwner->HasAura(997115))
@@ -5727,6 +5733,10 @@ void AuraEffect::HandleAuraDummy(AuraApplication const* aurApp, uint8 mode, bool
             uint32 const killCommand = sSpellMgr->GetSpellTwinSource(GetId());
             switch (killCommand == 34026 ? killCommand : GetId())
             {
+                case 891:
+                case 899:
+                    AscensionTaming::BeginDomination(caster, target, GetId());
+                    break;
                 case 1515:                                      // Tame beast
                     // FIX_ME: this is 2.0.12 threat effect replaced in 2.1.x by dummy aura, must be checked for correctness
                     if (caster && target->CanHaveThreatList())

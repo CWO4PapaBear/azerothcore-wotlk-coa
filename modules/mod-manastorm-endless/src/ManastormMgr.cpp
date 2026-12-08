@@ -9175,6 +9175,9 @@ void ManastormMgr::OnUnitDeath(
 
     std::string progressionError;
 
+    if (!run->TryBeginStageCompletion())
+        return;
+
     if (!ManastormProgression::RecordStageCompletion(
         *run,
         progressionToasts,

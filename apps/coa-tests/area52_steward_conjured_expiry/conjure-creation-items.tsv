@@ -1,0 +1,23 @@
+entry	name	maxcount	stackable	spellid_1	spellcharges_1	spellid_2	spellcharges_2	spellcooldown_2	spellcategory_2	spellcategorycooldown_2	flags	ItemLimitCategory
+2136	Conjured Purified Water	0	20	432	-1	0	0	-1	0	-1	2097154	0
+2288	Conjured Fresh Water	0	20	431	-1	0	0	-1	0	-1	2097154	0
+3772	Conjured Spring Water	0	20	1133	-1	0	0	-1	0	-1	2097154	0
+5232	Minor Soulstone	1	1	20707	-1	0	0	-1	0	-1	66	0
+5350	Conjured Water	0	20	430	-1	0	0	-1	0	-1	2097154	0
+5513	Mana Jade	0	1	0	0	10052	-3	0	100	60000	2097152	4
+5514	Mana Agate	0	1	0	0	5405	-3	0	100	60000	2097152	4
+8007	Mana Citrine	0	1	0	0	10057	-3	0	100	60000	2097152	4
+8008	Mana Ruby	0	1	0	0	10058	-3	0	100	60000	2097152	4
+8077	Conjured Mineral Water	0	20	1135	-1	0	0	-1	0	-1	2097154	0
+8078	Conjured Sparkling Water	0	20	1137	-1	0	0	-1	0	-1	2097154	0
+8079	Conjured Crystal Water	0	20	22734	-1	0	0	-1	0	-1	2097154	0
+16892	Lesser Soulstone	1	1	20762	-1	0	0	-1	0	-1	66	0
+16893	Soulstone	1	1	20763	-1	0	0	-1	0	-1	66	0
+16895	Greater Soulstone	1	1	20764	-1	0	0	-1	0	-1	66	0
+16896	Major Soulstone	1	1	20765	-1	0	0	-1	0	-1	66	0
+22018	Conjured Glacier Water	0	20	27089	-1	0	0	-1	0	-1	2097154	0
+22044	Mana Emerald	0	1	0	0	27103	-3	0	100	60000	2097152	4
+22116	Master Soulstone	1	1	27239	-1	0	0	-1	0	-1	66	0
+30703	Conjured Mountain Spring Water	0	20	34291	-1	0	0	-1	0	-1	2097154	0
+33312	Mana Sapphire	0	1	0	0	42987	-3	0	100	60000	2097152	4
+36895	Demonic Soulstone	1	1	47883	-1	0	0	-1	0	-1	66	0
