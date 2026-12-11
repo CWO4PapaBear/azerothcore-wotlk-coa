@@ -8,4 +8,4 @@ with tempfile.TemporaryDirectory() as directory:
  for name,text in STUBS.items():(p/name).write_text(text)
  subprocess.run(['g++','-std=c++20','-I'+str(p),'-I'+str(r/'src/server/coa'),'-I'+str(r/'src/server/shared/DataStores'),'-I'+str(r/'src/common'),str(Path(__file__).with_name('fixture.cpp')),str(r/'src/server/coa/AscensionFreePickRules.cpp'),str(r/'src/server/shared/DataStores/ClientDBC.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
-print('PASS exact Crusader revision4 plan native selection/budget/prerequisite validation at levels1-80')
+print('PASS original Crusader revision4 rejects exactly levels45/47/48 for missing TE and accepts the other77 levels; corrected progression is checked by area52_crusader_plan_proposal')

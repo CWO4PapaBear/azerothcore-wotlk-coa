@@ -1,10 +1,11 @@
+import os
 from pathlib import Path
 import subprocess,tempfile,struct
 r=Path(__file__).resolve().parents[3]
 s=(r/'src/server/coa/Area52SchoolExchange.inc').read_text().replace(' override','')
 holy=(r/'src/server/coa/Area52HolyContracts.h').read_text();a=holy.index('inline bool DamagingSpell');b=holy.index('inline constexpr',a)
 code=Path(__file__).with_name('harness.cpp').read_text().replace('@PRODUCTION@',s).replace('@DAMAGE@',holy[a:b])
-blob=Path('/data/dbc/Spell.dbc').read_bytes();magic,n,f,size,strings=struct.unpack_from('<4s4I',blob);assert magic==b'WDBC' and f==234 and size==936
+blob=(Path(os.environ['COA_DBC_DIR']) / 'Spell.dbc').read_bytes();magic,n,f,size,strings=struct.unpack_from('<4s4I',blob);assert magic==b'WDBC' and f==234 and size==936
 wanted={84579,84581,84583,84587,84589,286100,286101,286102,286103,286105,286106};records={}
 for i in range(n):
  row=struct.unpack_from('<234I',blob,20+i*size)

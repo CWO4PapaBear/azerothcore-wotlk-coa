@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import tempfile,subprocess,struct
 r=Path(__file__).resolve().parents[3]
@@ -43,7 +44,7 @@ int main(){auto entry=Find(781616);assert(entry&&entry->chance==50&&entry->famil
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'test.cpp').write_text(code);subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-I'+str(r/'src/server/coa'),str(p/'test.cpp'),'-o',str(p/'test')],check=True);subprocess.run([str(p/'test')],check=True)
 def rows(name):
- b=(Path('/data/dbc')/(name+'.dbc')).read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b)
+ b=(Path(os.environ['COA_DBC_DIR'])/(name+'.dbc')).read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b)
  return {struct.unpack_from('<I',b,20+i*z)[0]:struct.unpack_from('<'+str(z//4)+'I',b,20+i*z) for i in range(n)}
 spells=rows('Spell');durations=rows('SpellDuration')
 assert spells[781617][35]==50 and spells[781617][116:118]==(781600,781601)

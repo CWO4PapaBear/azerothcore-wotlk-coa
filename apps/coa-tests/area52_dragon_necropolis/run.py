@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import struct,subprocess,tempfile
 r=Path(__file__).resolve().parents[3]
@@ -6,7 +7,7 @@ def method(s,sig):
  while n:n+=(s[b]=='{')-(s[b]=='}');b+=1
  return s[a:b]
 warrior=(r/'src/server/coa/AscensionHeroWarrior.cpp').read_text();native=(r/'src/server/game/Entities/Player/Player.cpp').read_text()
-raw=Path('/data/dbc/Spell.dbc').read_bytes();_,count,fields,size,strings=struct.unpack_from('<4s4I',raw)
+raw=(Path(os.environ['COA_DBC_DIR']) / 'Spell.dbc').read_bytes();_,count,fields,size,strings=struct.unpack_from('<4s4I',raw)
 records={struct.unpack_from('<I',raw,20+i*size)[0]:struct.unpack_from('<'+str(fields)+'I',raw,20+i*size) for i in range(count)}
 for parent,helper in [(49189,52284),(50149,52285),(50150,52286)]:
  a=records[parent];assert not (a[4]&64) and a[71:74]==(3,36,0) and helper in a[116:119]

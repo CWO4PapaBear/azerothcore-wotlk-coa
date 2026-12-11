@@ -1,5 +1,5 @@
 from pathlib import Path
-import json, subprocess, tempfile, re
+import json, subprocess, tempfile, re, os
 ROOT=Path(__file__).resolve().parents[3]
 def extract(s,signature):
     a=s.index(signature);b=s.index('{',a)+1;n=1
@@ -19,5 +19,5 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         cpp=Path(tmp)/'test.cpp';cpp.write_text(code);exe=Path(tmp)/'test'
         subprocess.run(['c++','-std=c++20',str(cpp),'-o',str(exe)],check=True)
-        subprocess.run([str(exe)],check=True)
+        subprocess.run([str(exe)],check=True,env=dict(os.environ,AREA52_DBC_DIR=os.environ['COA_DBC_DIR']))
 if __name__=='__main__':main()

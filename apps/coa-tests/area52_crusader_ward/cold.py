@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import subprocess,tempfile,struct
 r=Path(__file__).resolve().parents[3]
@@ -23,7 +24,7 @@ victim.area=false;assert(close(victim.Taken(DOT,&incoming,&caster),1));victim.ar
 AuraEffect other;other.id=30299;other.amount=-6;other.misc=126;victim.auras[214].push_back(&other);assert(close(victim.Taken(DOT,&incoming,&caster),.9*.94));
 victim.auras[214].erase(victim.auras[214].begin());assert(close(victim.Taken(DOT,&incoming,&caster),.94));victim.auras[214].clear();assert(close(victim.Taken(DOT,&incoming,&caster),1));}
 """
-blob=Path('/data/dbc/Spell.dbc').read_bytes();magic,n,f,size,strings=struct.unpack_from('<4s4I',blob);assert magic==b'WDBC' and f==234 and size==936
+blob=(Path(os.environ['COA_DBC_DIR']) / 'Spell.dbc').read_bytes();magic,n,f,size,strings=struct.unpack_from('<4s4I',blob);assert magic==b'WDBC' and f==234 and size==936
 row=next(struct.unpack_from('<234I',blob,20+i*size) for i in range(n) if struct.unpack_from('<I',blob,20+i*size)[0]==977902)
 assert row[95]==214 and row[110]==126 and row[113]==0 and struct.unpack('<i',struct.pack('<I',row[80]))[0]+row[74]==-10
 config=block(s,'void OnAfterConfigLoad(bool)').replace(' override','')

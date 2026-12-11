@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import subprocess,tempfile,struct
 ROOT=Path(__file__).resolve().parents[3]
@@ -9,7 +10,7 @@ def main():
     s=(ROOT/'src/server/game/Entities/Player/Player.cpp').read_text();s=s[s.index('void Player::ApplyTargetedSpellModTrackingDamage('):]
     a=s.index('    if (op == SPELLMOD_CASTING_TIME || op == SPELLMOD_DURATION)');end=s[a:s.index('\n}',a)]
     code=Path(__file__).with_name('harness.cpp').read_text().replace('@LAMBDA@',extract(s,'auto calculateSpellMod =')+';').replace('@END@',end)
-    b=Path('/data/dbc/Spell.dbc').read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b);r={struct.unpack_from('<I',b,20+i*z)[0]:struct.unpack_from('<234I',b,20+i*z) for i in range(n)}
+    b=(Path(os.environ['COA_DBC_DIR']) / 'Spell.dbc').read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b);r={struct.unpack_from('<I',b,20+i*z)[0]:struct.unpack_from('<234I',b,20+i*z) for i in range(n)}
     tests=[]
     def signed(x):return x if x<2**31 else x-2**32
     for id,effect,op,target in ((95276,0,11,21169),(916184,0,11,21169),(916184,1,8,21169),(16184,0,11,21169),(16184,1,8,21169),(16209,0,11,21169),(16209,1,8,21169)):

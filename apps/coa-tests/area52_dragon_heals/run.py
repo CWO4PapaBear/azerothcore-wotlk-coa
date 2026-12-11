@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import tempfile,subprocess,struct
 r=Path(__file__).resolve().parents[3]
@@ -7,7 +8,7 @@ def method(s,sig):
  return s[a:b]
 native=(r/'src/server/scripts/Spells/spell_dk.cpp').read_text();aura=(r/'src/server/game/Spells/Auras/SpellAuraEffects.cpp').read_text();start=aura.index('        bool secondWindBaseHealth');end=aura.index('    }',start);tick=aura[start:end]
 heal=method(native[native.index('class spell_dk_improved_blood_presence_triggered'):],'void HandleProc(')
-raw=Path('/data/dbc/Spell.dbc').read_bytes();_,count,fields,size,strings=struct.unpack_from('<4s4I',raw)
+raw=(Path(os.environ['COA_DBC_DIR']) / 'Spell.dbc').read_bytes();_,count,fields,size,strings=struct.unpack_from('<4s4I',raw)
 rows={struct.unpack_from('<I',raw,20+i*size)[0]:struct.unpack_from('<'+str(fields)+'I',raw,20+i*size) for i in range(count)}
 for rank,id in enumerate([29841,29842,829839],1):
  x=rows[id];assert x[71:73]==(6,6) and x[95:97]==(24,20) and x[110:112]==(1,1)

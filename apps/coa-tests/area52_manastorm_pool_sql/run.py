@@ -95,7 +95,7 @@ try:
     COMMIT;''')
     assert snapshot() == before
     rollback_hash = hashlib.sha256(sql("USE fixture;"+data["package_query"]).encode()).hexdigest()
-    Path('/mnt/c/Users/danie/Documents/Codex/2026-10-13/i-want-to-review-every-ability/manastorm-ejections-20261207/sql-package-hashes.json').write_text(json.dumps(dict(before=before_hash,after=after_hash,rollback=rollback_hash)))
+    print(json.dumps(dict(before=before_hash,after=after_hash,rollback=rollback_hash)))
     print('PASS MySQL: new caches, level10, collision rejection, exact rollback and original-row preservation')
 finally:
     subprocess.run(['docker', 'rm', '-f', name], capture_output=True)

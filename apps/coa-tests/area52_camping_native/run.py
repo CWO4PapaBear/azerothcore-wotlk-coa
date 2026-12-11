@@ -1,6 +1,6 @@
 from pathlib import Path
 import json,os,re,subprocess,tempfile
-r=Path(__file__).resolve().parents[3];task=Path(os.environ['CAMPING_TASK'])
+r=Path(__file__).resolve().parents[3];task=Path(__file__).resolve().parent
 s=(r/'modules/mod-coa-camping/src/CoACamping.cpp').read_text()
 def block(text,marker):
     start=text.index(marker);a=text.index('{',start);n=1;i=a+1

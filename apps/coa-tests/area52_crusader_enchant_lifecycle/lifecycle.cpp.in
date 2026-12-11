@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <cassert>
 #include <array>
 #include <cstdint>
@@ -26,12 +27,14 @@ bool Applies(Player* p){return p->realm;}int Setting(Player*){return 1;}void Sen
 Slots ReadSlots(Player* p){return p->slots;}
 bool InvestmentMet(Player*,Entry const&,bool){return true;}
 namespace Area52Arcanist {void Synchronize(Player*){}}
+namespace Area52Steward {void Synchronize(Player*){}}
+namespace Area52MasterShadows {void Synchronize(Player*){}}
 @@VALIDATE@@
 @@SYNC@@
 void test(){
  unsigned cap=std::map<unsigned,unsigned>{{84537,1},{84579,1},{913715,1},{920224,3},{920264,3},{931866,1},{932043,3},{965295,1},{965395,3},{977900,1},{986280,1}}.at(currentEnchant);
  Data={};Connected={{currentEnchant,cap}};
- assert(LoadCatalog(Data,"/data/dbc/MysticEnchant.dbc"));
+ assert(LoadCatalog(Data,std::string(std::getenv("COA_DBC_DIR"))+"/MysticEnchant.dbc"));
  for(bool loadFirst:{false,true}){
   Player p;p.slots[0]=currentEnchant;auto&state=p.CustomData.state;
   if(loadFirst)state.Loaded=true;else p.world=true;

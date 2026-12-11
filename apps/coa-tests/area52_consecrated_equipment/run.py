@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import subprocess,tempfile,struct
 r=Path(__file__).resolve().parents[3]
@@ -9,7 +10,7 @@ sp=(r/'src/server/game/Spells/SpellEffects.cpp').read_text();au=(r/'src/server/g
 a=stat.index('    uint32 mask = 0;',stat.index('// Update ratings in exist SPELL_AURA_MOD_RATING_FROM_STAT'));b=stat.index('    AuraEffectList const& statFromStat',a)
 code=Path(__file__).with_name('harness.cpp').read_text().replace('@ENUM@',block(unit,'enum CombatRating : uint8')+';\n'+next(line for line in unit.splitlines() if line.startswith('#define MAX_COMBAT_RATING '))).replace('@ENCHANT@',block(sp,'void Spell::EffectEnchantHeldItem(')).replace('@RATING@',block(up,'void Player::UpdateRating(')).replace('@HANDLER@',block(au,'void AuraEffect::HandleModRatingFromStat(')).replace('@STAT@',stat[a:b])
 def records(name):
- b=(Path('/data/dbc')/name).read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b);return {v[0]:v for i in range(n) if (v:=struct.unpack_from('<'+str(f)+'I',b,20+i*z))}
+ b=(Path(os.environ['COA_DBC_DIR'])/name).read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b);return {v[0]:v for i in range(n) if (v:=struct.unpack_from('<'+str(f)+'I',b,20+i*z))}
 spells=records('Spell.dbc');durations=records('SpellDuration.dbc');enchants=records('SpellItemEnchantment.dbc')
 assert enchants[45][2]==3 and enchants[45][11]==977848
 assert spells[977849][71]==92 and spells[977849][110]==45 and durations[spells[977849][40]][1]==60000
