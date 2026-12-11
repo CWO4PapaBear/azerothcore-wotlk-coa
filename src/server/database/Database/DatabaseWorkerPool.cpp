@@ -311,6 +311,7 @@ void DatabaseWorkerPool<T>::DirectCommitTransaction(SQLTransaction<T>& transacti
 
     if (!errorCode)
     {
+        transaction->Complete(true);
         connection->Unlock();      // OK, operation succesful
         return;
     }
@@ -325,11 +326,16 @@ void DatabaseWorkerPool<T>::DirectCommitTransaction(SQLTransaction<T>& transacti
         for (uint8 i = 0; i < loopBreaker; ++i)
         {
             if (!connection->ExecuteTransaction(transaction))
-                break;
+            {
+                transaction->Complete(true);
+                connection->Unlock();
+                return;
+            }
         }
     }
 
     //! Clean up now.
+    transaction->Complete(false);
     transaction->Cleanup();
 
     connection->Unlock();

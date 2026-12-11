@@ -1,0 +1,135 @@
+{
+  "schema": 1,
+  "name": "Area 52 wallet real quest level-up and relog",
+  "contract": "The real RewardQuest path delivers synthetic fixed tagged-currency and physical rewards, uses the post-XP level for money, commits nonrepeatable quest state and rewards together, and rejects repeat eligibility before and after relog. The fixture must be seeded before startup. The real Bazaar module also awards its deterministic five-token bonus directly to the wallet, without a physical duplicate.",
+  "timeout_ms": 90000,
+  "players": [
+    {
+      "id": "buyer",
+      "name": "Walletquest",
+      "race": 1,
+      "class": 10,
+      "level": 9,
+      "wallet_fixture_tokens": 100,
+      "wallet_fixture_gold": 1000,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "prepare_quest",
+      "actor": "buyer",
+      "quest": 990052010,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_reward_quest_levelup",
+      "actor": "buyer",
+      "quest": 990052010,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_assert_quest_rewards",
+      "actor": "buyer",
+      "quest": 990052010,
+      "base_money": 1000,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 108,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 375250,
+      "equals": 4,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 975001,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 375250,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 4604,
+      "equals": 2,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "relog",
+      "actor": "buyer",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_assert_quest_rewards",
+      "actor": "buyer",
+      "quest": 990052010,
+      "base_money": 1000,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 108,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 375250,
+      "equals": 4,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 975001,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 375250,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 4604,
+      "equals": 2,
+      "wallet_diagnostics": true
+    }
+  ]
+}

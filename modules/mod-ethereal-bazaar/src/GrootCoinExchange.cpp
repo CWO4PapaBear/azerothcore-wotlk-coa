@@ -25,6 +25,7 @@
 #include "GrootCoin.h"
 #include "GrootCoinInternal.h"
 
+#include "Area52WalletPending.h"
 #include "Bag.h"
 #include "Creature.h"
 #include "CryptoRandom.h"
@@ -75,7 +76,8 @@ namespace GrootCoin
         ExchangeResult CheckPlayer(Player* player)
         {
             if (!player || !player->IsInWorld() || !player->IsAlive() || player->IsBeingTeleported()
-                || player->GetTradeData() || player->IsInCombat() || player->GetSession()->PlayerLogout())
+                || player->GetTradeData() || player->IsInCombat() || player->GetSession()->PlayerLogout()
+                || player->RequiresWalletRecovery())
                 return ExchangeResult::PlayerState;
             return ExchangeResult::Ok;
         }
@@ -121,13 +123,24 @@ namespace GrootCoin
             if (!PlanCoins(player, coins, debits))
                 return ExchangeResult::NotEnoughCoins;
 
-            ItemPosCountVec dest;
-            if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, BAZAAR_TOKEN_ITEM, tokens) != EQUIP_ERR_OK)
-                return ExchangeResult::NoSpace;
-
-            Item* stored = player->StoreNewItem(dest, BAZAAR_TOKEN_ITEM, true);
-            if (!stored)
-                return ExchangeResult::Failed;
+            bool const shared = Area52::Wallet::UsesSharedCurrency(*player, BAZAAR_TOKEN_ITEM);
+            Item* stored = nullptr;
+            if (shared)
+            {
+                if (!Area52::Wallet::FlushPending(*player) ||
+                    Area52::Wallet::QueueCurrency(*player, BAZAAR_TOKEN_ITEM, 0, tokens) !=
+                        Area52::Wallet::QueueResult::Queued)
+                    return ExchangeResult::Failed;
+            }
+            else
+            {
+                ItemPosCountVec dest;
+                if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, BAZAAR_TOKEN_ITEM, tokens) != EQUIP_ERR_OK)
+                    return ExchangeResult::NoSpace;
+                stored = player->StoreNewItem(dest, BAZAAR_TOKEN_ITEM, true);
+                if (!stored)
+                    return ExchangeResult::Failed;
+            }
 
             for (auto& [item, take] : debits)
                 player->DestroyItemCount(item, take, true);
@@ -146,9 +159,19 @@ namespace GrootCoin
             stmt->SetData(7, rate);
             stmt->SetData(8, std::string(vendor.source));
             trans->Append(stmt);
-            CharacterDatabase.CommitTransaction(trans);
+            if (shared)
+            {
+                if (!Area52::Wallet::AppendPending(*player, trans))
+                    return ExchangeResult::Failed;
+                CharacterDatabase.AsyncCommitTransaction(trans).m_future.get();
+                if (!Area52::Wallet::ResolvePending(*player, true))
+                    return ExchangeResult::Failed;
+            }
+            else
+                CharacterDatabase.CommitTransaction(trans);
 
-            player->SendNewItem(stored, tokens, true, false);
+            if (stored)
+                player->SendNewItem(stored, tokens, true, false);
             LOG_INFO("module.bazaar", "Groot Coin: exchange {} at {}: character {} (account {}) spent {} coin(s) for "
                 "{} Bazaar Token(s) at {} per coin.", id, vendor.source, player->GetGUID().GetCounter(),
                 player->GetSession()->GetAccountId(), coins, tokens, rate);

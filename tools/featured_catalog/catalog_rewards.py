@@ -50,6 +50,12 @@ def render(sets,vanity,appearances,assigned,mounts,defaults):
                 item_rewards.append(row[1])
         effects=record['effects'] or [DEFAULT]*4
         pet=effects[0] if not explicit_cosmetics else 0
+        combat=record.get('combat_pet')
+        if combat is not None:
+            pet=combat[0]
+        hunter=HUNTERS.get(pet,0)
+        if pet==DEFAULT and combat is not None:
+            hunter={17:1042,84:24747,85:35189,139:9906554}.get(archetype,0)
         if pet not in (0,DEFAULT) and pet not in HUNTERS and pet not in PET_APPEARANCES:
             raise ValueError('Unsupported combat pet reward')
         overrides=dict(zip(CATEGORIES,record['incarnations'] or [DEFAULT]*4)) if not explicit_cosmetics else {}
@@ -90,6 +96,6 @@ def render(sets,vanity,appearances,assigned,mounts,defaults):
             raise ValueError('Reward bundle exceeds native capacity')
         bundle_rows[bi][18:42]=item_rewards+[0]*(24-len(item_rewards))
         struct.pack_into('<24I',output_vanity,20+bi*308+18*4,*bundle_rows[bi][18:42])
-        rewards[archetype]={'items':selected,'pet':pet,'hunter_pet':HUNTERS.get(pet,0),'incarnations':record['incarnations'] if not explicit_cosmetics else None,
+        rewards[archetype]={'items':selected,'pet':pet,'hunter_pet':hunter,'incarnations':record['incarnations'] if not explicit_cosmetics else None,
             'cosmetics':cosmetics,'cosmetics_version':record.get('cosmetics_version',0)}
     return bytes(output_sets),bytes(output_vanity),rewards

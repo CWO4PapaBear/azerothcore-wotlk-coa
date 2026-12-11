@@ -76,11 +76,19 @@ def records(raw,decode):
             raise ValueError('Assignment metadata mismatch')
         result[archetype]={'revision':revision,'summary':selection(description),'items':section(description,'AREA52_FEATURED_VANITY',14),
             'effects':section(description,'AREA52_FEATURED_PREVIEW',4),
+            'combat_pet':section(description,'AREA52_FEATURED_COMBAT_PET',1),
             'incarnations':section(description,'AREA52_FEATURED_INCARNATIONS',4),
             'weapons':section(description,'AREA52_FEATURED_WEAPONS',1),
             'aura':section(description,'AREA52_FEATURED_AURA',1),
             'cosmetics':cosmetic_section(description)[0],
             'cosmetics_version':cosmetic_section(description)[1]}
+        combat=result[archetype]['combat_pet']
+        if combat is not None:
+            if combat[0] not in (0,DEFAULT,1042,24747,35189,6554):
+                raise ValueError('Unsupported Featured combat pet')
+            effects=list(result[archetype]['effects'] or [DEFAULT]*4)
+            effects[0]=combat[0]
+            result[archetype]['effects']=effects
         cosmetics=result[archetype]['cosmetics']
         if cosmetics is not None and len([item for item in cosmetics if item])!=len(set(cosmetics)-{0}):
             raise ValueError('Duplicate Featured cosmetic reward')

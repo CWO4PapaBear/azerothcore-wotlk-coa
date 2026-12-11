@@ -2,6 +2,10 @@
 #define AREA52_VANITY_PURCHASE_H
 
 #include "Area52MasterOffers.h"
+#include "Area52WalletCheckout.h"
+#include "Area52WalletSettlement.h"
+#include "Area52WalletSnapshot.h"
+#include "Realm.h"
 #include "Bag.h"
 #include "DatabaseEnv.h"
 #include "Item.h"
@@ -29,10 +33,20 @@ inline bool Commit(CharacterDatabaseTransaction transaction)
 
 inline bool Purchase(Player* player, uint32 itemId, uint32 cost, bool consumable, uint32 currency = Token, std::vector<uint32> const& pieces = {}, std::map<uint32, uint32> const& bundleAppearances = {})
 {
+    if (player->RequiresWalletRecovery())
+        return false;
     ItemPosCountVec destinations;
     std::unique_ptr<Item> reward;
     Item* stack = nullptr;
-    if ((!cost && !Area52Master::Bundles.contains(itemId)) || cost > MaximumPrice || (cost && !player->HasItemCount(currency, cost)))
+    if ((!cost && !Area52Master::Bundles.contains(itemId)) || cost > MaximumPrice)
+        return false;
+    Area52::Wallet::Checkout checkout;
+    auto wallet = cost ? Area52::Wallet::PrepareSettlement(realm.Id.Realm,
+        player->GetSession()->GetAccountId(), {{currency, cost, 0}}, checkout) : Area52::Wallet::CheckoutResult::Legacy;
+    if (wallet == Area52::Wallet::CheckoutResult::Unavailable || wallet == Area52::Wallet::CheckoutResult::Rejected)
+        return false;
+    bool const shared = wallet == Area52::Wallet::CheckoutResult::Ready;
+    if (!shared && cost && !player->HasItemCount(currency, cost))
         return false;
     bool const deliverToBags = consumable || Area52Master::IsHeirloomCache(itemId);
     if (deliverToBags)
@@ -48,7 +62,7 @@ inline bool Purchase(Player* player, uint32 itemId, uint32 cost, bool consumable
     }
 
     std::vector<Debit> debits;
-    uint32 remaining = cost;
+    uint32 remaining = shared ? 0 : cost;
     auto add = [&](Item* item)
     {
         if (!remaining || !item || item->GetEntry() != currency || item->IsInTrade())
@@ -74,6 +88,8 @@ inline bool Purchase(Player* player, uint32 itemId, uint32 cost, bool consumable
         return false;
     uint32 owner = player->GetGUID().GetCounter();
     auto transaction = CharacterDatabase.BeginTransaction();
+    if (shared && !Area52::Wallet::AppendCheckout(transaction, checkout))
+        return false;
     transaction->Append("DROP TEMPORARY TABLE IF EXISTS area52_vanity_guard");
     transaction->Append("CREATE TEMPORARY TABLE area52_vanity_guard (ok TINYINT NOT NULL CHECK (ok = 1)) ENGINE=InnoDB");
     for (auto const& [piece, appearance] : bundleAppearances)
@@ -116,8 +132,23 @@ inline bool Purchase(Player* player, uint32 itemId, uint32 cost, bool consumable
             owner, bagGuid, uint8(destinations[0].pos), reward->GetGUID().GetCounter());
     }
     transaction->Append("DROP TEMPORARY TABLE area52_vanity_guard");
-    if (!Commit(transaction))
+    if (shared)
+    {
+        auto result = Area52::Wallet::CommitSettlement(transaction, checkout);
+        if (result != Area52::Wallet::SettlementResult::Committed)
+        {
+            if (result == Area52::Wallet::SettlementResult::Unresolved)
+            {
+                player->RequireWalletRecovery();
+                player->GetSession()->KickPlayer("Wallet purchase requires database readback");
+            }
+            return false;
+        }
+    }
+    else if (!Commit(transaction))
         return false;
+    if (shared)
+        Area52::Wallet::NotifyWalletChanged(*player->GetSession());
     for (Debit const& debit : debits)
     {
         uint32 spent = debit.Spent;

@@ -706,7 +706,7 @@ public:
     bool ValidateRecruitAFriendSummon(ObjectGuid guid, bool agree);
     void ClearRecruitAFriendRequests();
     void UpdateRecruitAFriendRewards(bool force = false);
-    bool RecordRecoveryItem(Item* item, uint32 count = 0);
+    bool RecordRecoveryItem(Item* item, uint32 count = 0, CharacterDatabaseTransaction transaction = nullptr);
     bool HandleRecruitAFriendRewardsCommand(std::string const& command);
     void UpdateRecruitMilestoneRewards();
     void RecoverRecruitAFriendRewards(bool recruit = false);

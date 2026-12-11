@@ -94,7 +94,12 @@ void Synchronize(Player* player)
     bool ownsHeroic = std::any_of(HeroicStrike.begin(), HeroicStrike.end(),
         [player](uint32 id) { return player->HasActiveSpell(id); });
     uint32 selected = 0;
-    if (slash && ownsHeroic)
+    auto const talents = AscensionFreePick::KnownEntries(player);
+    bool const ownsArtOfWar = std::any_of(talents.begin(), talents.end(), [](auto const& talent)
+    {
+        return talent.EntryId == 1083 && talent.Rank >= 1;
+    });
+    if (slash && ownsHeroic && ownsArtOfWar && player->GetLevel() >= 30)
         for (uint32 id : ExorcistSlash)
             if (SpellInfo const* info = sSpellMgr->GetSpellInfo(id))
                 if (info->SpellLevel <= player->GetLevel())
@@ -252,7 +257,7 @@ public:
     EpicPlayer() : PlayerScript("Area52EpicPlayer") { }
     void Refresh(Player* player, uint32 spell)
     {
-        if (Applies(player) && (std::find(CryoPenance.begin(), CryoPenance.end(), spell) != CryoPenance.end() || spell == 14251 || std::find(HeroicStrike.begin(), HeroicStrike.end(), spell) != HeroicStrike.end() ||
+        if (Applies(player) && (std::find(CryoPenance.begin(), CryoPenance.end(), spell) != CryoPenance.end() || spell == 14251 || spell == 53486 || spell == 53488 || spell == 853486 || std::find(HeroicStrike.begin(), HeroicStrike.end(), spell) != HeroicStrike.end() ||
             std::find(Consecration.begin(), Consecration.end(), spell) != Consecration.end() ||
             std::find(Devastate.begin(), Devastate.end(), spell) != Devastate.end()))
         {

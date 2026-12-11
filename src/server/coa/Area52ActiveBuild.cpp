@@ -65,6 +65,13 @@ struct State : DataMap::Base
     bool InternalSelection = false;
     bool Pending = false;
     std::string LastFailure;
+    std::optional<AscensionMysticEnchant::BuildEnchantQuote> EnchantQuote;
+    std::uint64_t EnchantToken = 0;
+    std::uint64_t EnchantBuild = 0;
+    std::uint32_t EnchantRevision = 0;
+    bool EnchantAutomatic = false;
+    bool EnchantAccepted = false;
+    Clock::time_point EnchantExpires{};
     Clock::time_point NextRequest{};
 };
 
@@ -173,6 +180,43 @@ bool Learn(Player* player, State& state, std::uint32_t maximumLevel, bool learnS
 
 #include "Area52FeaturedRewardMail.inc"
 
+std::string EnchantIds(std::set<std::uint32_t> const& ids)
+{
+    std::string text;
+    for (auto id : ids)
+    {
+        if (!text.empty())
+            text += ",";
+        text += std::to_string(id);
+    }
+    return text;
+}
+
+bool ConfirmEnchants(Player* player, State& state, std::uint64_t id, std::uint32_t revision,
+    bool automatic, AscensionMysticEnchant::BuildEnchantQuote const& quote)
+{
+    bool const accepted = state.EnchantAccepted && state.EnchantQuote && state.EnchantBuild == id &&
+        state.EnchantRevision == revision && state.EnchantAutomatic == automatic &&
+        state.EnchantExpires > Clock::now() && *state.EnchantQuote == quote;
+    state.EnchantAccepted = false;
+    state.EnchantToken = 0;
+    state.EnchantQuote.reset();
+    if (accepted)
+        return true;
+    state.EnchantQuote = quote;
+    state.EnchantToken = NextGeneration.fetch_add(1);
+    state.EnchantBuild = id;
+    state.EnchantRevision = revision;
+    state.EnchantAutomatic = automatic;
+    state.EnchantExpires = Clock::now() + std::chrono::seconds(120);
+    bool const equipped = std::any_of(quote.Before.begin(), quote.Before.end(), [](auto spell) { return spell != 0; });
+    std::string const message = "ACTIVATE_BUILD_ENCHANT_CONFIRM|" + std::to_string(state.EnchantToken) + "|" +
+        (quote.Altar ? "1" : "0") + "|" + (equipped ? "1" : "0") + "|" + std::to_string(quote.Money) + "|" +
+        std::to_string(quote.Marks) + "|" + EnchantIds(quote.Missing) + "|" + EnchantIds(quote.Deferred);
+    Reply(player, true, message.c_str());
+    return false;
+}
+
 void Fetch(Player* player, std::uint64_t id, std::uint32_t revision, bool automatic, bool restore)
 {
     auto const archetype = CreationArchetypeFromReference(id);
@@ -244,6 +288,16 @@ void Fetch(Player* player, std::uint64_t id, std::uint32_t revision, bool automa
                     rows->Fetch()[1].Get<std::uint32_t>(), drafted);
             bool const learnAutomatically = drafted || automatic;
             bool const grantDraftEnchants = drafted && !progress.EntitlementForfeited;
+            if (!restore && current->EnchantAccepted &&
+                (grantDraftEnchants || current->EnchantBuild != nextId ||
+                    current->EnchantRevision != rows->Fetch()[1].Get<std::uint32_t>()))
+            {
+                current->EnchantAccepted = false;
+                current->EnchantToken = 0;
+                current->EnchantQuote.reset();
+                Reply(owner, true, "ACTIVATE_BUILD_CHANGED_RETRY");
+                return;
+            }
             if (!restore && grantDraftEnchants && !AscensionMysticEnchant::CanApplyDraftEnchants(owner, plan.Enchants))
             {
                 Reply(owner, true, "ACTIVATE_BUILD_NOT_AVAILABLE");
@@ -253,6 +307,19 @@ void Fetch(Player* player, std::uint64_t id, std::uint32_t revision, bool automa
             {
                 Reply(owner, true, "ACTIVATE_BUILD_NOT_AVAILABLE");
                 return;
+            }
+            std::optional<AscensionMysticEnchant::BuildEnchantQuote> enchantQuote;
+            if (!restore && !grantDraftEnchants)
+            {
+                enchantQuote = AscensionMysticEnchant::QuoteBuildEnchants(owner, plan.Enchants);
+                if (!enchantQuote)
+                {
+                    Reply(owner, true, "ACTIVATE_BUILD_NOT_AVAILABLE");
+                    return;
+                }
+                if (!ConfirmEnchants(owner, *current, nextId, rows->Fetch()[1].Get<std::uint32_t>(),
+                    automatic, *enchantQuote))
+                    return;
             }
             std::vector<AscensionFreePick::KnownEntry> wanted;
             auto result = AscensionFreePick::PlanSelection(owner, plan, wanted, false, 80, learnAutomatically);
@@ -278,7 +345,8 @@ void Fetch(Player* player, std::uint64_t id, std::uint32_t revision, bool automa
                 current->InternalSelection = false;
                 if (result && ((grantDraftEnchants
                     && !AscensionMysticEnchant::ApplyDraftEnchants(owner, current->Plan.Enchants))
-                    || (!grantDraftEnchants && previousDraft && !AscensionMysticEnchant::ReleaseDraftEnchants(owner, previousId, previousRevision))))
+                    || (enchantQuote && !AscensionMysticEnchant::ApplyBuildEnchants(owner,
+                        current->Plan.Enchants, *enchantQuote))))
                     result = { "ACTIVATE_BUILD_NOT_AVAILABLE" };
                 if (!result)
                 {
@@ -356,7 +424,29 @@ class ActivePlayer final : public PlayerScript
 public:
     ActivePlayer() : PlayerScript("Area52ActiveBuildPlayer",
         { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_LEVEL_CHANGED,
-          PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_OPEN_TRAINER }) { }
+          PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_OPEN_TRAINER, PLAYERHOOK_CAN_PLAYER_USE_PRIVATE_CHAT }) { }
+    bool OnPlayerCanUseChat(Player* player, uint32 type, uint32 language, std::string& message,
+        Player* receiver) override
+    {
+        if (type != CHAT_MSG_WHISPER || language != LANG_ADDON || !message.starts_with("A52BEC\t"))
+            return true;
+        if (receiver != player || !Applies(player) || message.size() > 48)
+            return false;
+        std::string const payload = message.substr(7);
+        auto const separator = payload.find('|');
+        std::uint64_t token = 0;
+        if (separator == std::string::npos || !ParseId(payload.substr(0, separator), token) ||
+            (payload.substr(separator + 1) != "YES" && payload.substr(separator + 1) != "NO"))
+            return false;
+        WorldPacket request(0xFFFF, 9);
+        request << token << std::uint8_t(payload.substr(separator + 1) == "YES");
+        std::lock_guard lock(InboxLock);
+        auto found = Inboxes.find(player->GetSession());
+        if (found != Inboxes.end() && found->second.size() < 2)
+            found->second.push_back(std::move(request));
+        return false;
+    }
+
     void OnPlayerOpenTrainer(Player* player, Creature* trainer) override
     {
         auto const* definition = Trainer::GetTrainerFor(trainer, player);
@@ -449,6 +539,33 @@ public:
             it->second.pop_front();
         }
         state->NextRequest = Clock::now() + std::chrono::seconds(2);
+        if (packet.GetOpcode() == 0xFFFF)
+        {
+            std::uint64_t token = 0;
+            std::uint8_t accepted = 0;
+            Reader confirmation(std::span(packet.contents(), packet.size()));
+            if (!confirmation.Number(token) || !confirmation.Number(accepted) || !confirmation.Finished() ||
+                !token || token != state->EnchantToken || !state->EnchantQuote)
+                return;
+            state->EnchantToken = 0;
+            if (!accepted)
+            {
+                state->EnchantQuote.reset();
+                return;
+            }
+            if (!Safe(player) || state->EnchantExpires <= Clock::now())
+            {
+                state->EnchantQuote.reset();
+                Reply(player, true, "ACTIVATE_BUILD_NOT_AVAILABLE");
+                return;
+            }
+            state->EnchantAccepted = true;
+            Fetch(player, state->EnchantBuild, 0, state->EnchantAutomatic, false);
+            return;
+        }
+        state->EnchantToken = 0;
+        state->EnchantAccepted = false;
+        state->EnchantQuote.reset();
         Reader input(std::span(packet.contents(), packet.size()));
         std::string id;
         std::uint8_t automatic = 0, secondary = 0;
@@ -577,7 +694,8 @@ DraftVanityContext GetDraftVanityContext(Player* player)
         return {};
     if (!ReadFeaturedCosmetics(state->Plan.Description, context.Cosmetics, &context.ExplicitCosmetics))
         return {};
-    context.Pet = context.ExplicitCosmetics ? 0 : preview[0];
+    if (!ReadFeaturedCombatPet(state->Plan.Description, preview[0], context.ExplicitCosmetics, context.Pet))
+        return {};
     return context;
 }
 

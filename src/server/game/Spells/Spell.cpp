@@ -1,3 +1,4 @@
+#include "../../coa/Area52WalletInventory.h"
 #include "../../coa/Area52ArcaneBlast.h"
 #include "../../coa/Area52HolyContracts.h"
 /*
@@ -18,6 +19,7 @@
  */
 
 #include "../../coa/AscensionFreePick.h"
+#include "../../coa/AscensionTaming.h"
 #include "../../coa/AscensionMysticEnchantCatalog.h"
 #include "../../coa/AscensionPowerSurge.h"
 #include "Spell.h"
@@ -709,6 +711,7 @@ Spell::Spell(Unit* caster, SpellInfo const* info, TriggerCastFlags triggerFlags,
 
 Spell::~Spell()
 {
+    CommitWalletItemRewards(false);
     // FindMap() check: pending spell events are destroyed after the caster has left the map,
     // where resolving a unit-summoned caster's owner through ObjectAccessor would assert
     if (Player* modOwner = (m_caster && m_caster->FindMap()) ? m_caster->GetSpellModOwner() : nullptr)
@@ -3523,7 +3526,8 @@ bool Spell::UpdateChanneledTargetList()
             if (!unit)
                 continue;
 
-            if (IsValidDeadOrAliveTarget(unit))
+            if (IsValidDeadOrAliveTarget(unit) && (unit == m_caster ||
+                AscensionTaming::HasDominationAttention(m_caster, unit, m_spellInfo->Id)))
             {
                 if (channelAuraMask & ihit->effectMask)
                 {
@@ -4056,6 +4060,45 @@ void Spell::_cast(bool skipCheck)
     if (modOwner)
         modOwner->SetSpellModTakingSpell(this, true);
 
+    bool walletReagentsTaken = false;
+    if (Player* player = m_caster->ToPlayer())
+    {
+        bool sharedReward = false;
+        for (uint32 index = 0; index < MAX_SPELL_EFFECTS; ++index)
+            sharedReward |= m_spellInfo->Effects[index].Effect == SPELL_EFFECT_CREATE_ITEM &&
+                Area52::Wallet::UsesSharedCurrency(*player, m_spellInfo->Effects[index].ItemType);
+        bool take = !HasTriggeredCastFlag(TRIGGERED_IGNORE_POWER_AND_REAGENT_COST);
+        if (Item* target = m_targets.GetItemTarget())
+            take |= target->GetOwnerGUID() != m_caster->GetGUID();
+        bool shared = false;
+        for (uint32 index = 0; index < MAX_SPELL_REAGENTS; ++index)
+            shared |= m_spellInfo->Reagent[index] > 0 &&
+                Area52::Wallet::UsesSharedCurrency(*player, uint32(m_spellInfo->Reagent[index]));
+        if (take && shared)
+        {
+            if (!TakeReagents())
+            {
+                SendCastResult(SPELL_FAILED_REAGENTS);
+                SendInterrupted(0);
+                finish(false);
+                SetExecutedCurrently(false);
+                return;
+            }
+            walletReagentsTaken = true;
+        }
+        if (m_CastItem && sharedReward)
+        {
+            if (!Area52::Wallet::HoldPending(*player))
+            {
+                SendCastResult(SPELL_FAILED_ERROR);
+                finish(false);
+                SetExecutedCurrently(false);
+                return;
+            }
+            m_walletItemRecipients.insert(player->GetGUID());
+        }
+    }
+
     PrepareTriggersExecutedOnHit();
 
     CallScriptOnCastHandlers();
@@ -4082,13 +4125,26 @@ void Spell::_cast(bool skipCheck)
     {
         // Powers have to be taken before SendSpellGo
         TakePower();
-        TakeReagents();                                         // we must remove reagents before HandleEffects to allow place crafted item in same slot
+        if (!walletReagentsTaken && !TakeReagents())
+        {
+            SendCastResult(SPELL_FAILED_REAGENTS);
+            SendInterrupted(0);
+            finish(false);
+            SetExecutedCurrently(false);
+            return;
+        }
     }
     else if (Item* targetItem = m_targets.GetItemTarget())
     {
         /// Not own traded item (in trader trade slot) req. reagents including triggered spell case
-        if (targetItem->GetOwnerGUID() != m_caster->GetGUID())
-            TakeReagents();
+        if (targetItem->GetOwnerGUID() != m_caster->GetGUID() && !walletReagentsTaken && !TakeReagents())
+        {
+            SendCastResult(SPELL_FAILED_REAGENTS);
+            SendInterrupted(0);
+            finish(false);
+            SetExecutedCurrently(false);
+            return;
+        }
     }
 
     SendSpellCooldown();
@@ -4343,6 +4399,12 @@ void Spell::handle_immediate()
 
     // Remove used for cast item if need (it can be already nullptr after TakeReagents call
     TakeCastItem();
+
+    if (!CommitWalletItemRewards(true))
+    {
+        finish(false);
+        return;
+    }
 
     // handle ammo consumption for Hunter's volley spell
     if (m_spellInfo->IsRangedWeaponSpell() && m_spellInfo->IsChanneled())
@@ -4695,6 +4757,71 @@ void Spell::update(uint32 difftime)
     }
 }
 
+bool Spell::CommitWalletItemRewards(bool commit)
+{
+    if (m_walletItemRecipients.empty())
+        return true;
+    if (commit && m_CastItem && !HasTriggeredCastFlag(TRIGGERED_IGNORE_CAST_ITEM))
+        return true;
+    std::vector<Player*> players;
+    for (ObjectGuid guid : m_walletItemRecipients)
+    {
+        Player* player = ObjectAccessor::FindConnectedPlayer(guid);
+        if (!player)
+            commit = false;
+        else
+            players.push_back(player);
+    }
+    bool holdsReleased = false;
+    auto recover = [&]()
+    {
+        for (Player* player : players)
+        {
+            player->RequireWalletRecovery();
+            player->GetSession()->KickPlayer("Wallet spell delivery requires reload");
+            if (!holdsReleased)
+                Area52::Wallet::ReleasePending(*player);
+        }
+        m_walletItemRecipients.clear();
+        m_walletItemRewards.clear();
+        return false;
+    };
+    if (!commit)
+        return recover();
+    std::set<uint32> accounts;
+    for (Player* player : players)
+        if (player->RequiresWalletRecovery() || player->IsBeingTeleportedFar() ||
+            (player->GetAccountWalletState() && !accounts.insert(player->GetSession()->GetAccountId()).second))
+            return recover();
+    auto transaction = CharacterDatabase.BeginTransaction();
+    for (Player* player : players)
+        Area52::Wallet::ReleasePending(*player);
+    holdsReleased = true;
+    for (Player* player : players)
+    {
+        player->SaveToDB(transaction, false, false);
+        if (!Area52::Wallet::AppendPending(*player, transaction))
+            return recover();
+    }
+    CharacterDatabase.AsyncCommitTransaction(transaction).m_future.get();
+    for (Player* player : players)
+        if (!Area52::Wallet::ResolvePending(*player, true))
+            return recover();
+    m_walletItemRecipients.clear();
+    auto rewards = std::move(m_walletItemRewards);
+    m_walletItemRewards.clear();
+    for (auto const& reward : rewards)
+        if (Player* player = ObjectAccessor::FindConnectedPlayer(reward.Recipient))
+        {
+            player->AddKnownCurrency(reward.Item);
+            player->ItemAddedQuestCheck(reward.Item, reward.Count);
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_OWN_ITEM, reward.Item, reward.Count);
+            if (reward.CraftSkill)
+                player->UpdateCraftSkill(m_spellInfo->Id);
+        }
+    return true;
+}
+
 void Spell::finish(bool ok)
 {
     if (!m_caster)
@@ -4702,6 +4829,8 @@ void Spell::finish(bool ok)
 
     if (m_spellState == SPELL_STATE_FINISHED)
         return;
+    if (!CommitWalletItemRewards(ok))
+        ok = false;
     AscensionPowerSurge::Finish(m_caster, m_spellInfo->Id, ok);
     m_spellState = SPELL_STATE_FINISHED;
 
@@ -5789,20 +5918,47 @@ void Spell::TakeRunePower(bool didHit)
             player->ModifyPower(POWER_RUNIC_POWER, int32(rp));
 }
 
-void Spell::TakeReagents()
+bool Spell::TakeReagents()
 {
     if (!m_caster->IsPlayer())
-        return;
+        return true;
 
     ItemTemplate const* castItemTemplate = m_CastItem ? m_CastItem->GetTemplate() : nullptr;
 
     // do not take reagents for these item casts
     if (castItemTemplate && castItemTemplate->HasFlag(ITEM_FLAG_NO_REAGENT_COST))
-        return;
+        return true;
 
     Player* p_caster = m_caster->ToPlayer();
     if (p_caster->CanNoReagentCast(m_spellInfo))
-        return;
+        return true;
+
+    std::vector<Area52::Wallet::Mutation> walletCosts;
+    for (uint32 index = 0; index < MAX_SPELL_REAGENTS; ++index)
+    {
+        if (m_spellInfo->Reagent[index] <= 0 || !m_spellInfo->ReagentCount[index] ||
+            !Area52::Wallet::UsesSharedCurrency(*p_caster, uint32(m_spellInfo->Reagent[index])))
+            continue;
+        uint32 count = m_spellInfo->ReagentCount[index];
+        if (castItemTemplate && castItemTemplate->ItemId == uint32(m_spellInfo->Reagent[index]))
+            for (int slot = 0; slot < MAX_ITEM_PROTO_SPELLS; ++slot)
+                if (castItemTemplate->Spells[slot].SpellCharges < 0 &&
+                    std::abs(m_CastItem->GetSpellCharges(slot)) < 2)
+                {
+                    ++count;
+                    break;
+                }
+        walletCosts.push_back({uint32(m_spellInfo->Reagent[index]), count, 0});
+    }
+    if (!walletCosts.empty() && Area52::Wallet::QueueCurrencies(*p_caster, walletCosts)
+        != Area52::Wallet::QueueResult::Queued)
+        return false;
+    if (!walletCosts.empty() && !Area52::Wallet::HoldPending(*p_caster))
+    {
+        p_caster->RequireWalletRecovery();
+        p_caster->GetSession()->KickPlayer("Wallet reagent reservation requires reload");
+        return false;
+    }
 
     for (uint32 x = 0; x < MAX_SPELL_REAGENTS; ++x)
     {
@@ -5834,8 +5990,21 @@ void Spell::TakeReagents()
         if (m_targets.GetItemTargetEntry() == itemid)
             m_targets.SetItemTarget(nullptr);
 
-        p_caster->DestroyItemCount(itemid, itemcount, true);
+        if (!Area52::Wallet::UsesSharedCurrency(*p_caster, itemid))
+            p_caster->DestroyItemCount(itemid, itemcount, true);
+
     }
+    if (!walletCosts.empty())
+        Area52::Wallet::ReleasePending(*p_caster);
+    if (!walletCosts.empty() && !Area52::Wallet::FlushPending(*p_caster))
+    {
+        p_caster->RequireWalletRecovery();
+        p_caster->GetSession()->KickPlayer("Wallet reagent payment requires reload");
+        return false;
+    }
+    for (auto const& cost : walletCosts)
+        p_caster->ItemRemovedQuestCheck(cost.Currency, uint32(cost.Debit));
+    return true;
 }
 
 void Spell::HandleThreatSpells()
@@ -7934,6 +8103,18 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
                         uint32 requiredLevel = targetItem->GetTemplate()->RequiredLevel;
                         if (!requiredLevel)
                             requiredLevel = targetItem->GetTemplate()->ItemLevel;
+
+                        ItemTemplate const* proto = targetItem->GetTemplate();
+                        if (AscensionFreePick::Applies(player) && targetItem->GetOwner() == player &&
+                            proto->Quality == ITEM_QUALITY_HEIRLOOM && proto->Class == ITEM_CLASS_WEAPON &&
+                            IsPartOfSkillLine(SKILL_RUNEFORGING, m_spellInfo->Id))
+                        {
+                            uint32 scalingLevel = player->GetLevel();
+                            if (auto const* distribution = sScalingStatDistributionStore.LookupEntry(
+                                proto->ScalingStatDistribution))
+                                scalingLevel = std::min(scalingLevel, distribution->MaxLevel);
+                            requiredLevel = uint32(proto->GetItemLevelIncludingQuality(uint8(scalingLevel)));
+                        }
 
                         if (requiredLevel < m_spellInfo->BaseLevel)
                             return SPELL_FAILED_LOWLEVEL;

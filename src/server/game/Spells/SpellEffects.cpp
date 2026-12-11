@@ -1,3 +1,4 @@
+#include "../../coa/Area52WalletInventory.h"
 #include "../../coa/Area52ArcaneBlast.h"
 #include "../../coa/AscensionMysticEnchant.h"
 #include "../../coa/Area52WindScaling.h"
@@ -23,6 +24,7 @@
 #include "Battleground.h"
 #include "../../coa/AscensionWhiteWalkerSupportRules.h"
 #include "../../coa/AscensionFreePick.h"
+#include "../../coa/AscensionTaming.h"
 #include "Config.h"
 #include "BattlegroundIC.h"
 #include "BattlegroundMgr.h"
@@ -2905,6 +2907,29 @@ void Spell::DoCreateItem(uint8 /*effIndex*/, uint32 itemId)
 
     /* == profession specialization handling over == */
 
+    if (Area52::Wallet::UsesSharedCurrency(*player, newitemid))
+    {
+        auto hold = [&](Player* recipient)
+        {
+            if (!recipient || m_walletItemRecipients.count(recipient->GetGUID()))
+                return true;
+            if (recipient->GetAccountWalletState() && !Area52::Wallet::HoldPending(*recipient))
+                return false;
+            m_walletItemRecipients.insert(recipient->GetGUID());
+            return true;
+        };
+        if (!hold(player) || (!m_castItemGUID.IsEmpty() && !hold(m_caster->ToPlayer())) ||
+            Area52::Wallet::QueueCurrency(*player, newitemid, 0, addNumber) != Area52::Wallet::QueueResult::Queued)
+        {
+            player->RequireWalletRecovery();
+            player->GetSession()->KickPlayer("Wallet spell reward requires reload");
+            finish(false);
+            return;
+        }
+        m_walletItemRewards.push_back({player->GetGUID(), newitemid, addNumber, SelfCast});
+        return;
+    }
+
     // can the player store the new item?
     ItemPosCountVec dest;
     uint32 no_space = 0;
@@ -4418,6 +4443,10 @@ void Spell::EffectTameCreature(SpellEffIndex /*effIndex*/)
     bool const knowsChannel = m_caster->IsPlayer() && m_triggeredByAuraSpell.spellInfo &&
         m_caster->ToPlayer()->HasSpell(m_triggeredByAuraSpell.spellInfo->Id);
     if (!m_caster->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET) && !knowsChannel)
+        return;
+
+    if (m_triggeredByAuraSpell.spellInfo && !AscensionTaming::HasDominationAttention(
+        m_caster, creatureTarget, m_triggeredByAuraSpell.spellInfo->Id))
         return;
 
     // cast finish successfully

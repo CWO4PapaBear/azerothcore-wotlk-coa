@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -117,7 +118,7 @@ int main() {
 '''
 import struct,json
 def rows(name):
-    b=(Path('/data/dbc')/(name+'.dbc')).read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b)
+    b=(Path(os.environ['COA_DBC_DIR'])/(name+'.dbc')).read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b)
     return [struct.unpack_from('<'+str(z//4)+'I',b,20+i*z) for i in range(n)]
 spells={r[0]:r for r in rows('Spell')};chains={}
 for r in rows('SpellRank'):chains.setdefault(r[1],{})[r[3]]=r[2]
@@ -143,7 +144,7 @@ for entry,first,minimum in [(1363, 954704, 1), (2764, 1464, 1), (2806, 2457, 1),
 code=code.replace('@CASES@',''.join(cases))
 with tempfile.TemporaryDirectory() as directory:
     out = Path(directory)
-    (out / 'test.cpp').write_text(code)
-    subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', str(out / 'test.cpp'), '-o', str(out / 'test')], check=True)
+    (out / 'test.cpp').write_text('#include "Area52StewardSpellLevels.h"\n'+code)
+    subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-I'+str(root/'src/server/coa'), str(out / 'test.cpp'), '-o', str(out / 'test')], check=True)
     subprocess.run([str(out / 'test')], check=True)
 print('PASS: all assigned Dragon Warrior ordinary and active-talent ability selections and eligible rank chains restore repeatedly through native authorization; this does not test linked helper ownership or live gameplay.')

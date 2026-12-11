@@ -1,3 +1,4 @@
+#include "../../coa/Area52WalletNativeCurrency.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -90,14 +91,21 @@ public:
 
         Player* playerTarget = target->GetConnectedPlayer();
 
-        playerTarget->SetHonorPoints(0);
+        if (!playerTarget)
+            return false;
+        auto walletHonor = Area52::Wallet::SetNativeCurrency(*playerTarget, ITEM_HONOR_POINTS_ID, 0);
+        if (walletHonor == Area52::Wallet::QueueResult::Rejected)
+            return false;
+        if (walletHonor == Area52::Wallet::QueueResult::Legacy)
+            playerTarget->SetHonorPoints(0);
         playerTarget->SetUInt32Value(PLAYER_FIELD_KILLS, 0);
         playerTarget->SetUInt32Value(PLAYER_FIELD_LIFETIME_HONORABLE_KILLS, 0);
         playerTarget->SetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION, 0);
         playerTarget->SetUInt32Value(PLAYER_FIELD_YESTERDAY_CONTRIBUTION, 0);
         playerTarget->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_EARN_HONORABLE_KILL);
 
-        return true;
+        return walletHonor == Area52::Wallet::QueueResult::Legacy ||
+            Area52::Wallet::FlushPending(*playerTarget);
     }
 
     static bool HandleResetStatsOrLevelHelper(Player* player)
@@ -289,7 +297,17 @@ public:
         }
         else if (caseName == "honor")
         {
-            CharacterDatabase.Execute(CharacterDatabase.GetPreparedStatement(CHAR_UPD_ALL_HONOR_POINTS));
+            auto walletReset = Area52::Wallet::ResetAllNativeCurrency(ITEM_HONOR_POINTS_ID);
+            if (walletReset == Area52::Wallet::QueueResult::Rejected)
+                return false;
+            if (walletReset == Area52::Wallet::QueueResult::Queued)
+            {
+                handler->SendWorldText(LANG_RESETALL_HONOR);
+                if (!handler->GetSession())
+                    handler->SendSysMessage(LANG_RESETALL_HONOR);
+                return true;
+            }
+            CharacterDatabase.DirectExecute("UPDATE characters SET totalHonorPoints=0");
 
             sWorldSessionMgr->DoForAllOnlinePlayers([](Player* player)
             {
@@ -303,7 +321,17 @@ public:
         }
         else if (caseName == "arena")
         {
-            CharacterDatabase.Execute(CharacterDatabase.GetPreparedStatement(CHAR_UPD_ALL_ARENA_POINTS));
+            auto walletReset = Area52::Wallet::ResetAllNativeCurrency(ITEM_ARENA_POINTS_ID);
+            if (walletReset == Area52::Wallet::QueueResult::Rejected)
+                return false;
+            if (walletReset == Area52::Wallet::QueueResult::Queued)
+            {
+                handler->SendWorldText(LANG_RESETALL_ARENA);
+                if (!handler->GetSession())
+                    handler->SendSysMessage(LANG_RESETALL_ARENA);
+                return true;
+            }
+            CharacterDatabase.DirectExecute("UPDATE characters SET arenaPoints=0");
 
             sWorldSessionMgr->DoForAllOnlinePlayers([](Player* player)
             {

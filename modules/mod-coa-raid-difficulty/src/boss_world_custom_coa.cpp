@@ -96,6 +96,7 @@
 #include "MapMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "Area52WalletPending.h"
 #include "QueryResult.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -288,6 +289,11 @@ namespace
 
     void GiveOrMail(Player* player, uint32 item, uint32 count)
     {
+        if (Area52::Wallet::UsesSharedCurrency(*player, item))
+        {
+            player->AddItem(item, count);
+            return;
+        }
         ItemPosCountVec dest;
         uint32 noSpace = 0;
         player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item, count, &noSpace);

@@ -1,3 +1,4 @@
+#include "../../../coa/Area52WalletInventory.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -54,6 +55,7 @@
 #include "OutdoorPvP.h"
 #include "Pet.h"
 #include "Player.h"
+#include "../../../coa/Area52WalletPending.h"
 #include "../../../coa/Area52WorldforgedCatalog.h"
 #include "QueryHolder.h"
 #include "QuestDef.h"
@@ -353,6 +355,13 @@ InventoryResult Player::CanUnequipItems(uint32 item, uint32 count) const
 }
 
 uint32 Player::GetItemCount(uint32 item, bool inBankAlso, Item* skipItem) const
+{
+    if (auto wallet = Area52::Wallet::SharedItemCount(*this, item))
+        return *wallet;
+    return GetPhysicalItemCount(item, inBankAlso, skipItem);
+}
+
+uint32 Player::GetPhysicalItemCount(uint32 item, bool inBankAlso, Item* skipItem) const
 {
     uint32 count = 0;
     for (uint8 i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; i++)
@@ -682,6 +691,8 @@ bool Player::IsValidPos(uint8 bag, uint8 slot, bool explicit_pos)
 
 bool Player::HasItemCount(uint32 item, uint32 count, bool inBankAlso) const
 {
+    if (auto wallet = Area52::Wallet::SharedItemCount(*this, item))
+        return *wallet >= count;
     uint32 tempcount = 0;
     for (uint8 i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; i++)
     {
@@ -3269,6 +3280,8 @@ void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
 
 void Player::DestroyItemCount(uint32 itemEntry, uint32 count, bool update, bool unequip_check)
 {
+    if (Area52::Wallet::ConsumeItemCurrency(*this, itemEntry, count) != Area52::Wallet::QueueResult::Legacy)
+        return;
     LOG_DEBUG("entities.player.items", "STORAGE: DestroyItemCount item = {}, count = {}", itemEntry, count);
     AscensionBazaarTokenReserve::SpendScope spendScope(this, itemEntry);
     uint32 remcount = 0;
@@ -4090,14 +4103,14 @@ void Player::SwapItem(uint16 src, uint16 dst)
     AutoUnequipOffhandIfNeed();
 }
 
-void Player::AddItemToBuyBackSlot(Item* pItem, uint32 money)
+void Player::AddItemToBuyBackSlot(Item* pItem, uint32 money, CharacterDatabaseTransaction transaction)
 {
     if (pItem)
     {
         bool const archived = AscensionItemRecovery::Capture && AscensionItemRecovery::Capture(this, pItem,
             pItem->GetCount(), AscensionItemRecovery::Source::Vendored, money);
         if (!archived && sWorld->getBoolConfig(CONFIG_ITEMDELETE_VENDOR))
-            GetSession()->RecordRecoveryItem(pItem, pItem->GetCount());
+            GetSession()->RecordRecoveryItem(pItem, pItem->GetCount(), transaction);
         uint32 slot = m_currentBuybackSlot;
         // if current back slot non-empty search oldest or free
         if (m_items[slot])
@@ -5818,7 +5831,7 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
         if (!HasAuraState((AuraStateType)m_spellInfo->CasterAuraState))
             aura->HandleAllEffects(itr->second, AURA_EFFECT_HANDLE_REAL, false);
     }
-    return true;
+    return Area52::Wallet::InitializePending(*this);
 }
 
 bool Player::isAllowedToLoot(Creature const* creature)
@@ -7330,12 +7343,27 @@ void Player::SaveToDB(bool create, bool logout)
 
 void Player::SaveToDB(CharacterDatabaseTransaction trans, bool create, bool logout)
 {
+    if (Area52::Wallet::IsPendingHeld(*this))
+    {
+        if (trans)
+            trans->Invalidate();
+        ScheduleDelayedOperation(DELAYED_SAVE_PLAYER);
+        return;
+    }
+    if (RequiresWalletRecovery())
+    {
+        if (trans)
+            trans->Invalidate();
+        return;
+    }
     // delay auto save at any saves (manual, in code, or autosave)
     m_nextSave = sWorld->getIntConfig(CONFIG_INTERVAL_SAVE);
 
     //lets allow only players in world to be saved
     if (IsBeingTeleportedFar())
     {
+        if (GetAccountWalletState() && trans)
+            trans->Invalidate();
         ScheduleDelayedOperation(DELAYED_SAVE_PLAYER);
         return;
     }
@@ -7391,6 +7419,9 @@ void Player::SaveToDB(CharacterDatabaseTransaction trans, bool create, bool logo
         _SaveStats(trans);
 
     // save pet (hunter pet level and experience and all type pets health/mana).
+    if (!Area52::Wallet::AppendPending(*this, trans))
+        return;
+
     if (Pet* pet = GetPet())
         pet->SavePetToDB(PET_SAVE_AS_CURRENT);
 }
@@ -7410,8 +7441,18 @@ void Player::AdditionalSavingAddMask(uint8 mask)
 // fast save function for item/money cheating preventing - save only inventory and money state
 bool Player::AppendInventoryAndGoldSnapshot(CharacterDatabaseTransaction trans)
 {
-    if (!trans)
+    if (Area52::Wallet::IsPendingHeld(*this))
+    {
+        if (trans)
+            trans->Invalidate();
         return false;
+    }
+    if (!trans || RequiresWalletRecovery())
+    {
+        if (trans)
+            trans->Invalidate();
+        return false;
+    }
     for (Item* item : m_itemUpdateQueue)
     {
         if (!item || item->GetState() == ITEM_REMOVED)
@@ -7450,24 +7491,51 @@ bool Player::AppendInventoryAndGoldSnapshot(CharacterDatabaseTransaction trans)
         }
         item->AppendSaveSnapshot(trans);
     }
-    SaveGoldToDB(trans);
-    return true;
+    SaveGoldToDB(trans, true);
+    return trans->IsValid() && !RequiresWalletRecovery();
 }
 
 void Player::SaveInventoryAndGoldToDB(CharacterDatabaseTransaction trans)
 {
+    if (Area52::Wallet::IsPendingHeld(*this))
+    {
+        if (trans)
+            trans->Invalidate();
+        ScheduleDelayedOperation(DELAYED_SAVE_PLAYER);
+        return;
+    }
+    if (RequiresWalletRecovery())
+    {
+        if (trans)
+            trans->Invalidate();
+        return;
+    }
     _SaveInventory(trans);
     if (AscensionItemRecovery::Flush)
         AscensionItemRecovery::Flush(this, trans);
-    SaveGoldToDB(trans);
+    SaveGoldToDB(trans, true);
 }
 
-void Player::SaveGoldToDB(CharacterDatabaseTransaction trans)
+void Player::SaveGoldToDB(CharacterDatabaseTransaction trans, bool inventoryPersisted)
 {
+    if (Area52::Wallet::IsPendingHeld(*this))
+    {
+        if (trans)
+            trans->Invalidate();
+        ScheduleDelayedOperation(DELAYED_SAVE_PLAYER);
+        return;
+    }
+    if (RequiresWalletRecovery())
+    {
+        if (trans)
+            trans->Invalidate();
+        return;
+    }
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UDP_CHAR_MONEY);
-    stmt->SetData(0, GetMoney());
+    stmt->SetData(0, GetPersistentMoney());
     stmt->SetData(1, GetGUID().GetRawValue());
     trans->Append(stmt);
+    Area52::Wallet::AppendPending(*this, trans, inventoryPersisted);
 }
 
 void Player::_SaveActions(CharacterDatabaseTransaction trans)
@@ -7590,6 +7658,8 @@ void Player::_SaveAuras(CharacterDatabaseTransaction trans, bool logout)
 
 void Player::_SaveInventory(CharacterDatabaseTransaction trans)
 {
+    if (RequiresWalletRecovery())
+        return;
     sScriptMgr->OnPlayerSaveInventory(this, trans);
     CharacterDatabasePreparedStatement* stmt = nullptr;
     // force items in buyback slots to new state
@@ -7604,7 +7674,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
         {
             // Xinef: item is removed, remove loot from storage if any
             if (item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
-                sLootItemStorage->RemoveStoredLoot(item->GetGUID());
+                sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
             continue;
         }
 
@@ -7619,7 +7689,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
 
         // Xinef: item is removed, remove loot from storage if any
         if (item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
-            sLootItemStorage->RemoveStoredLoot(item->GetGUID());
+            sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
     }
 
     // Updated played time for refundable items. We don't do this in Player::Update because there's simply no need for it,
@@ -7729,6 +7799,8 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
 
 void Player::_SaveMail(CharacterDatabaseTransaction trans)
 {
+    if (RequiresWalletRecovery())
+        return;
     if (!GetMailSize() || !m_mailsUpdated)
     {
         return;

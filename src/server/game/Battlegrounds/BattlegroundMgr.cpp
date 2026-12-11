@@ -186,9 +186,11 @@ void BattlegroundMgr::Update(uint32 diff)
         {
             if (GameTime::GetGameTime() > m_NextAutoDistributionTime)
             {
-                sArenaTeamMgr->DistributeArenaPoints();
-                m_NextAutoDistributionTime = GameTime::GetGameTime() + Seconds(DAY * sWorld->getIntConfig(CONFIG_ARENA_AUTO_DISTRIBUTE_INTERVAL_DAYS));
-                sWorldState->setWorldState(WORLD_STATE_CUSTOM_ARENA_DISTRIBUTION_TIME, m_NextAutoDistributionTime.count());
+                if (sArenaTeamMgr->DistributeArenaPoints())
+                {
+                    m_NextAutoDistributionTime = GameTime::GetGameTime() + Seconds(DAY * sWorld->getIntConfig(CONFIG_ARENA_AUTO_DISTRIBUTE_INTERVAL_DAYS));
+                    sWorldState->setWorldState(WORLD_STATE_CUSTOM_ARENA_DISTRIBUTION_TIME, m_NextAutoDistributionTime.count());
+                }
             }
             m_AutoDistributionTimeChecker = 600000; // 10 minutes check
         }

@@ -5,10 +5,12 @@
 #include "Area52DraftPet.h"
 #include "Area52FeaturedPets.h"
 #include "AscensionTaming.h"
+#include "Area52DeadPet.h"
 #include "AscensionTamingData.h"
 #include "AscensionWildcard.h"
 #include "AscensionHeroPets.h"
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "Map.h"
@@ -25,6 +27,32 @@
 
 namespace AscensionTaming
 {
+bool IsArea52Domination(Unit const* caster, std::uint32_t spell)
+{
+    return (spell == 891 || spell == 899) && caster && AscensionFreePick::Applies(caster->ToPlayer());
+}
+
+bool HasDominationAttention(Unit const* caster, Unit const* target, std::uint32_t spell)
+{
+    return !IsArea52Domination(caster, spell) ||
+        (target && target->IsAlive() && target->GetVictim() == caster);
+}
+
+std::uint32_t DominationPeriod(Unit const* caster, std::uint32_t spell, std::uint8_t effect, std::uint32_t period)
+{
+    return effect == 1 && IsArea52Domination(caster, spell) ? 20000u : period;
+}
+
+void BeginDomination(Unit* caster, Unit* target, std::uint32_t spell)
+{
+    if (!IsArea52Domination(caster, spell) || !target || !target->CanHaveThreatList())
+        return;
+    target->AddThreat(caster, 10.0f);
+    if (!target->GetVictim())
+        if (auto* creature = target->ToCreature(); creature && creature->IsAIEnabled)
+            creature->AI()->AttackStart(caster);
+}
+
 namespace
 {
 bool IsKind(uint32 creatureEntry, uint32 kind)
@@ -139,7 +167,8 @@ bool CanLoad(Player* player, PetStable::PetInfo const& pet)
         return false;
     }
     CreatureTemplate const* creature = sObjectMgr->GetCreatureTemplate(pet.CreatureId);
-    if (!creature || !creature->IsTameable(player->CanTameExoticPets()))
+    if (!creature || (!Area52DraftPetAuthorized(player, pet.PetNumber)
+        && !creature->IsTameable(player->CanTameExoticPets())))
     {
         player->SendTameFailure(creature && creature->IsTameable(true) ? PET_TAME_CANT_CONTROL_EXOTIC
                                                                          : PET_TAME_NOPET_AVAILABLE);
@@ -480,6 +509,12 @@ class spell_ascension_family_call : public SpellScript
         if (player->GetCharmGUID())
             return SPELL_CAST_OK;
 
+        if (!Area52DeadPet::Process(player))
+            return SPELL_FAILED_DONT_REPORT;
+
+        if (!PrepareArea52DraftPetCall(player))
+            return SPELL_FAILED_TRY_AGAIN;
+
         PetStable& stable = player->GetOrInitPetStable();
         Pet* out = player->GetPet();
         if (out ? out->getPetType() == HUNTER_PET && IsKind(out->GetEntry(), call->Kind)
@@ -526,6 +561,8 @@ class spell_ascension_family_call : public SpellScript
         }
 
         ParkCurrent(player, stable, out, plan.ParkSlot);
+        if (SummonArea52DraftPet(player, call->SpellId, call->Kind))
+            return SPELL_FAILED_DONT_REPORT;
         GrantStarter(player, starter);
         return SPELL_FAILED_DONT_REPORT;
     }
@@ -539,13 +576,24 @@ class spell_ascension_family_call : public SpellScript
 class AscensionTamingPlayer final : public PlayerScript
 {
 public:
-    AscensionTamingPlayer() : PlayerScript("AscensionTamingPlayer", { PLAYERHOOK_ON_FORGOT_SPELL }) { }
+    AscensionTamingPlayer() : PlayerScript("AscensionTamingPlayer",
+        { PLAYERHOOK_ON_FORGOT_SPELL, PLAYERHOOK_ON_UPDATE }) { }
+
+    void OnPlayerUpdate(Player* player, uint32) override
+    {
+        Area52DeadPet::Process(player);
+    }
 
     void OnPlayerForgotSpell(Player* player, uint32 spellId) override
     {
         FamilyCall const* call = FindFamilyCall(spellId);
         if (!call || !AscensionHeroPets::Applies(player))
             return;
+        if (AscensionFreePick::Applies(player))
+        {
+            Area52DeadPet::Queue(player);
+            return;
+        }
         if (Pet* out = player->GetPet(); out && out->getPetType() == HUNTER_PET && IsKind(out->GetEntry(), call->Kind))
             player->RemovePet(out, PET_SAVE_AS_CURRENT);
     }

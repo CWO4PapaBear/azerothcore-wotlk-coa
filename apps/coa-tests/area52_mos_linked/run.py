@@ -17,9 +17,14 @@ code=r'''
 #include <vector>
 #include "AscensionFreePickLinkedSpells.h"
 #include "Area52CompanionTraining.h"
-using uint32=std::uint32_t;constexpr uint32 SPEC_MASK_ALL=255;
+using uint32=std::uint32_t;constexpr uint32 SPEC_MASK_ALL=255, SKILL_RUNEFORGING=776;
 struct Setting{uint32 value=0;};struct Session{bool logout=false;bool PlayerLogout(){return logout;}};
 struct Player{
+ std::set<uint32> skills;unsigned skillWrites=0;
+ bool HasSkill(uint32 id){return skills.contains(id);}
+ void LearnDefaultSkill(uint32 id,uint32){skills.insert(id);++skillWrites;}
+ void SetSkill(uint32 id,uint32,uint32 value,uint32){assert(!value);skills.erase(id);++skillWrites;}
+
  bool applies=true,world=true;uint32 level=80;Session session;std::set<uint32> spells;std::map<std::string,Setting> settings;
  bool IsInWorld(){return world;}Session* GetSession(){return &session;}uint32 GetLevel(){return level;}
  bool HasSpell(uint32 id){return spells.contains(id);}void learnSpell(uint32 id){spells.insert(id);}void removeSpell(uint32 id,uint32,bool){spells.erase(id);}

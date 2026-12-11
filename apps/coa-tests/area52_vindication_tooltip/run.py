@@ -1,9 +1,10 @@
+import os
 from pathlib import Path
 import json,struct
 p=Path(__file__).parent
 changes=json.loads((p/'changes.json').read_text())
 assert {x['id'] for x in changes}=={9452,26016,209452}
-b=Path('/data/dbc/Spell.dbc').read_bytes()
+b=(Path(os.environ['COA_DBC_DIR']) / 'Spell.dbc').read_bytes()
 _,n,f,z,_=struct.unpack_from('<4s4I',b)
 assert f==234 and z==936
 pool=b[20+n*z:]

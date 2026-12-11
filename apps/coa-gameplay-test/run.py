@@ -61,7 +61,7 @@ MIN_MUTANT_PERCENT = -100
 MAX_MUTANT_PERCENT = 1000
 METRICS = TIMELINE_METRICS | EVENT_TIME_METRICS | {
     'spell_power_cost', 'position_o', 'avoidance_samples', 'spell_effect_kind', 'spell_effect_misc', 'movie_exists',
-    'item_random_property', 'item_suffix_factor', 'item_enchantment', 'item_guid', 'item_soulbound', 'item_duration',
+    'wallet_reserve', 'wallet_owned_physical', 'wallet_balance', 'item_random_property', 'item_suffix_factor', 'item_enchantment', 'item_guid', 'item_soulbound', 'item_duration',
     'mana_regen', 'mana_regen_interrupted', 'resting', 'track_creature_type', 'free_for_all_pvp',
     'sent_mana_regen', 'sent_mana_regen_interrupted',
     'moving', 'spline_remaining_ms', 'spline_speed', 'water_walk', 'in_water', 'terrain_in_water', 'ground_height',
@@ -158,7 +158,7 @@ METRICS = TIMELINE_METRICS | EVENT_TIME_METRICS | {
     'map_creatures_below_floor',
     'nearby_gameobject_at_client',
     'voidportal_group',
-    'carried_money', 'equipped_durability',
+    'carried_money', 'stored_money', 'physical_item_count', 'equipped_durability',
     'channel_object_entry',
     'quest_rewarded', 'has_achievement', 'has_title', 'spell_damage_taken', 'melee_damage_taken', 'spell_healing_taken',
     'spell_hit_bonus_taken', 'rooted', 'stunned', 'school_prohibited', 'spell_cast_count', 'spell_go_count',
@@ -279,7 +279,11 @@ ACTIONS = {
     'specialization': ({'actor', 'id'}, {'actor', 'id', 'entries', 'refused'}),
     'advancement_rank': ({'actor', 'entry', 'rank'}, {'actor', 'entry', 'rank', 'refused'}),
     'apply_appearances': ({'actor', 'selection'}, {'actor', 'selection'}),
+    'wallet_vendor_roundtrip': ({'actor', 'entry', 'item', 'count'}, {'actor', 'entry', 'item', 'count', 'high_balance'}),
+    'wallet_seed_physical_currency': ({'actor', 'item', 'count'}, {'actor', 'item', 'count'}),
+    'wallet_trade_physical_currency': ({'actor', 'item', 'target'}, {'actor', 'item', 'target'}),
     'sell_item': ({'actor', 'entry', 'item'}, {'actor', 'entry', 'item', 'count'}),
+    'buy_item': ({'actor', 'target', 'item'}, {'actor', 'target', 'item', 'count', 'extended_cost'}),
     'dungeon_difficulty_packet': ({'actor', 'value'}, {'actor', 'value'}),
     'ascension_dungeon_difficulty_packet': ({'actor', 'value'}, {'actor', 'value'}),
     'raid_difficulty_packet': ({'actor', 'value'}, {'actor', 'value'}),
@@ -344,6 +348,16 @@ ACTIONS = {
     'collect_loot': ({'actor'}, {'actor'}),
     'close_loot': ({'actor'}, {'actor'}),
     'set_money': ({'actor', 'value'}, {'actor', 'value'}),
+    'wallet_currency_award': ({'actor', 'item', 'value'}, {'actor', 'item', 'value'}),
+    'wallet_fixture_physical_tokens': ({'actor', 'count'}, {'actor', 'count', 'bound'}),
+    'wallet_fixture_mail_tokens': ({'actor', 'target', 'count'}, {'actor', 'target', 'count', 'bound', 'cod'}),
+    'wallet_flush': ({'actor'}, {'actor'}),
+    'wallet_hard_delete': ({'actor', 'expected', 'value'}, {'actor', 'expected', 'value', 'refused'}),
+    'wallet_token_award': ({'actor', 'count', 'expected'}, {'actor', 'count', 'expected'}),
+    'wallet_admin_refund': ({'actor', 'item', 'extended_cost'}, {'actor', 'item', 'extended_cost', 'refused'}),
+    'wallet_loot_money': ({'actor', 'value'}, {'actor', 'value'}),
+    'wallet_cache_delivery': ({'actor', 'item', 'reward'}, {'actor', 'item', 'reward', 'count', 'copper', 'tokens', 'refused'}),
+    'wallet_vanity_purchase': ({'actor', 'item', 'value'}, {'actor', 'item', 'value', 'refused'}),
     'add_at_login_flag': ({'actor', 'id'}, {'actor', 'id'}),
     'set_player_setting': ({'actor', 'source', 'index', 'value'}, {'actor', 'source', 'index', 'value'}),
     'set_phase': ({'actor'}, {'actor', 'value'}),
@@ -365,6 +379,10 @@ ACTIONS = {
     'master_loot_give': ({'actor', 'item', 'target'}, {'actor', 'item', 'target'}),
     'send_mail': ({'actor', 'target'}, {'actor', 'target'}),
     'prepare_quest': ({'actor', 'quest'}, {'actor', 'quest', 'complete'}),
+    'wallet_reward_quest_levelup': ({'actor', 'quest'}, {'actor', 'quest'}),
+    'wallet_assert_quest_rewards': ({'actor', 'quest', 'base_money'}, {'actor', 'quest', 'base_money'}),
+    'wallet_cast_mixed_reward': ({'actor', 'spell'}, {'actor', 'spell', 'target', 'expected_count'}),
+    'wallet_assert_mixed_honor': ({'actor'}, {'actor', 'base', 'victories'}),
     'reward_quest': ({'actor', 'quest'}, {'actor', 'quest', 'choice'}),
     'restore_quest_spells': ({'actor'}, {'actor'}),
     'login_hooks': ({'actor'}, {'actor'}),
@@ -628,7 +646,7 @@ def validate(scenario, clock=REAL_CLOCK):
               'melee_crit_rating', 'ranged_crit_rating', 'ranged_hit_rating', 'melee_hit_rating',
               'expertise_rating', 'attack_power', 'ranged_attack_power', 'spell_power',
               'allow_regeneration', 'name', 'expansion', 'ascension_client', 'address', 'account_of',
-              'role', 'rotation', 'heal_spell', 'taunt_spell', 'rotation_assist', 'security'}, 'player')
+              'role', 'rotation', 'heal_spell', 'taunt_spell', 'rotation_assist', 'security', 'wallet_fixture_tokens', 'wallet_fixture_gold', 'wallet_fixture_honor', 'wallet_fixture_bound_tokens', 'wallet_fixture_migrated_account', 'daily_login_claimed'}, 'player')
         identity = player['id']
         require(isinstance(identity, str) and ACTOR_ID.fullmatch(identity), 'Invalid player id')
         require(identity not in actor_ids, 'Duplicate actor id')
@@ -644,6 +662,13 @@ def validate(scenario, clock=REAL_CLOCK):
             number(player[key], key, 1, 255, True)
         number(player.get('gender', 0), 'gender', 0, 1, True)
         number(player.get('level', 80), 'level', 1, 255, True)
+        number(player.get('wallet_fixture_tokens', 0), 'wallet_fixture_tokens', 0, 10000, True)
+        number(player.get('wallet_fixture_gold', 0), 'wallet_fixture_gold', 0, 1000000, True)
+        number(player.get('wallet_fixture_honor', 0), 'wallet_fixture_honor', 0, 75000, True)
+        number(player.get('wallet_fixture_bound_tokens', 0), 'wallet_fixture_bound_tokens', 0, player.get('wallet_fixture_tokens', 0), True)
+        if 'wallet_fixture_migrated_account' in player:
+            require(isinstance(player['wallet_fixture_migrated_account'], bool), 'wallet_fixture_migrated_account must be boolean')
+        require(type(player.get('daily_login_claimed', False)) is bool, 'daily_login_claimed must be boolean')
         number(player.get('expansion', 2), 'expansion', 0, 2, True)
         require(type(player.get('bot', False)) is bool, 'bot must be boolean')
         require(type(player.get('ascension_client', False)) is bool, 'ascension_client must be boolean')
@@ -699,7 +724,10 @@ def validate(scenario, clock=REAL_CLOCK):
         require(isinstance(step, dict) and step.get('action') in ACTIONS, f'{where}: unknown action')
         action = step['action']
         required, allowed = ACTIONS[action]
-        keys(step, required | {'action'}, allowed | {'action', 'label'}, where)
+        keys(step, required | {'action'}, allowed | {'action', 'label', 'wallet_diagnostics'}, where)
+        if 'wallet_diagnostics' in step:
+            require(type(step['wallet_diagnostics']) is bool and 'actor' in step,
+                    f'{where}: wallet_diagnostics requires a boolean and actor')
         if action in {'console', 'command'}:
             for field in ('command', 'restore'):
                 if field in step:
@@ -780,11 +808,21 @@ def validate(scenario, clock=REAL_CLOCK):
         for key in ('spell', 'item', 'talent', 'count', 'entry', 'quest', 'id', 'challenge', 'level',
                     'target_item', 'target_gameobject', 'achievement', 'title'):
             if key in step:
-                number(step[key], f'{where}.{key}', 1, 2**31 - 1, True)
+                minimum = 0 if key == 'item' and action == 'assert' and step.get('metric') == 'wallet_balance' else 1
+                number(step[key], f'{where}.{key}', minimum, 2**31 - 1, True)
         for key, maximum in (('rank', 4), ('effect', 2), ('slot', 22),('power', 6), ('choice', 5),
                              ('reward', 5), ('option', 2**32 - 1)):
             if key in step and not (key == 'slot' and action == 'quest_abandon'):
-                number(step[key], f'{where}.{key}', 0, maximum, True)
+                if key == 'reward' and action == 'wallet_cache_delivery':
+                    number(step[key], f'{where}.{key}', 1, 2**31 - 1, True)
+                else:
+                    number(step[key], f'{where}.{key}', 0, maximum, True)
+        if action in {'wallet_fixture_physical_tokens', 'wallet_fixture_mail_tokens'}:
+            number(step.get('bound', 0), f'{where}.bound', 0, step['count'], True)
+            number(step.get('cod', 0), f'{where}.cod', 0, 1000000, True)
+        if action == 'wallet_hard_delete':
+            number(step['expected'], f'{where}.expected', 0, 1000000, True)
+            number(step['value'], f'{where}.value', 0, 1000000, True)
         if 'stacks' in step:
             number(step['stacks'], f'{where}.stacks', 0, 255, True)
         if action == 'set_action_button':
@@ -1013,7 +1051,7 @@ def validate(scenario, clock=REAL_CLOCK):
                 require(isinstance(field, dict) and len(field) == 1, f'{where}.fields[{index}]: expected one typed value')
                 (kind, value), = field.items()
                 require(kind in {'u8', 'u32', 'u64', 'string', 'buyback_guid', 'item_guid', 'item_bag', 'item_slot', 'gameobject_guid',
-                                 'vendor_slot', 'mail_id', 'mail_item_guid', 'equipment_set_guid',
+                                 'vendor_slot', 'mail_id', 'mail_item_guid', 'auction_id', 'auction_money_mail', 'equipment_set_guid',
                                  'packed_equipment_set_guid',
                                  'actor_guid', 'packed_actor_guid', 'nearest_creature_guid',
                                  'pet_guid', 'stabled_pet', 'duel_arbiter', 'invited_battleground_type',
@@ -1023,12 +1061,12 @@ def validate(scenario, clock=REAL_CLOCK):
                     require(isinstance(value, str), f'{where}.fields[{index}]: expected a string')
                 elif kind in {'actor_guid', 'packed_actor_guid'}:
                     require(value in actor_ids, f'{where}.fields[{index}]: expected a player or creature id')
-                elif kind in {'pet_guid', 'duel_arbiter', 'invited_battleground_type'}:
+                elif kind in {'pet_guid', 'duel_arbiter', 'invited_battleground_type', 'auction_id'}:
                     require(value in player_ids, f'{where}.fields[{index}]: expected a player id')
                 else:
                     maximum = {'u8': 255, 'u32': 2**32 - 1, 'u64': 2**64 - 1, 'buyback_guid': 2**31 - 1,
                                'item_guid': 2**32 - 1, 'item_bag': 2**32 - 1, 'item_slot': 2**32 - 1, 'gameobject_guid': 2**32 - 1,
-                               'vendor_slot': 2**32 - 1, 'mail_id': 2**32 - 1, 'mail_item_guid': 2**32 - 1, 'nearest_creature_guid': 2**32 - 1,
+                               'auction_money_mail': 2**32 - 1, 'vendor_slot': 2**32 - 1, 'mail_id': 2**32 - 1, 'mail_item_guid': 2**32 - 1, 'nearest_creature_guid': 2**32 - 1,
                                'equipment_set_guid': 9, 'packed_equipment_set_guid': 9,
                                'stabled_pet': 3, 'wildcard_entry': 255, 'wildcard_pending_cards': 1000,
                                'wildcard_lowest_card': 7}[kind]
@@ -2354,3 +2392,4 @@ def main(argv=None):
 
 if __name__ == '__main__':
     sys.exit(main())
+

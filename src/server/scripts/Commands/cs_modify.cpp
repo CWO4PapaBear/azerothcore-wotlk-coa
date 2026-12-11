@@ -21,6 +21,7 @@
 #include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
+#include "../../coa/Area52WalletPending.h"
 #include "RBAC.h"
 #include "ReputationMgr.h"
 #include "StringConvert.h"
@@ -603,6 +604,23 @@ public:
         }
 
         int32 moneyToAdd = *moneyToAddO;
+        if (target->GetAccountWalletState())
+        {
+            if (!Area52::Wallet::FlushPending(*target))
+                return false;
+            auto held = Area52::Wallet::ReadAvailableCurrency(*target, 0);
+            if (!held)
+                return false;
+            if (moneyToAdd < 0 && uint64(-int64(moneyToAdd)) > *held)
+                moneyToAdd = -int32(*held);
+            if (!target->ModifyMoney(moneyToAdd) || !Area52::Wallet::FlushPending(*target))
+                return false;
+            auto after = Area52::Wallet::ReadAvailableCurrency(*target, 0);
+            if (!after)
+                return false;
+            handler->PSendSysMessage("Shared account gold balance: {} copper.", *after);
+            return true;
+        }
         uint32 targetMoney = target->GetMoney();
 
         if (moneyToAdd < 0)

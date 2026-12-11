@@ -48,6 +48,7 @@
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"
+#include "Area52WalletPending.h"
 #include "PlayerScript.h"
 #include "PlayerSettings.h"
 #include "QueryCallback.h"
@@ -472,6 +473,19 @@ namespace
                 continue;
             }
 
+            if (Area52::Wallet::UsesSharedCurrency(*player, reward.item))
+            {
+                if (Area52::Wallet::QueueCurrency(*player, reward.item, 0, reward.count) !=
+                    Area52::Wallet::QueueResult::Queued)
+                {
+                    trans->Invalidate();
+                    player->RequireWalletRecovery();
+                    player->GetSession()->KickPlayer("Prestige wallet reward requires reload");
+                    return;
+                }
+                continue;
+            }
+
             uint32 missing = 0;
             ItemPosCountVec destination;
             if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destination, reward.item, reward.count, &missing) !=
@@ -621,10 +635,16 @@ namespace
         MailItems(player, mailed, trans);
         player->SaveToDB(trans, false, false);
         sScriptMgr->OnPlayerCoAPrestige(player, trans);
-        if (!CharacterDatabase.AsyncCommitTransaction(trans).m_future.get())
+        bool const committed = CharacterDatabase.AsyncCommitTransaction(trans).m_future.get();
+        if (!committed || !Area52::Wallet::ResolvePending(*player, true))
         {
             LOG_ERROR("module.coa_prestige", "The prestige save of {} ({}) was rolled back by the character database.",
                 player->GetName(), player->GetGUID().ToString());
+            if (player->GetAccountWalletState())
+            {
+                player->RequireWalletRecovery();
+                player->GetSession()->KickPlayer("Prestige wallet transaction requires reload");
+            }
             chat.SendSysMessage("Chromie's magic faltered and your prestige could not be saved. "
                 "Contact a game master.");
             return false;

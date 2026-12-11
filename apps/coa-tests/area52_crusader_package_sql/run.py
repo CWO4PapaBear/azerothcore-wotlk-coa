@@ -66,7 +66,7 @@ def main():
             if ping.returncode==0 and 'MySQL init process done. Ready for start up.' in logs.stdout+logs.stderr:break
             time.sleep(1)
         else:raise RuntimeError('Offline fixture startup timeout')
-        output=Path(__import__('os').environ.get('CRUSADER_SQL_OUTPUT',str(HERE/'qualified-output')));output.mkdir(parents=True,exist_ok=True)
+        output=Path(__import__('os').environ.get('CRUSADER_SQL_OUTPUT',str(ROOT/'.cache/area52-crusader-package-sql')));output.mkdir(parents=True,exist_ok=True)
         migration='\n'.join((ROOT/'data/sql/updates/pending_db_world'/f).read_text() for f in MIGRATIONS)
         for realm in ['development','cloud']:
             sql('DROP DATABASE IF EXISTS acore_characters; CREATE DATABASE acore_characters CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE acore_world; CREATE DATABASE acore_world CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;','mysql')

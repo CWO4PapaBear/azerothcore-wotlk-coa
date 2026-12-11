@@ -1,3 +1,5 @@
+#include "../../coa/Area52WalletPending.h"
+#include <memory>
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -595,6 +597,39 @@ void WorldSession::HandleReadItem(WorldPackets::Item::ReadItem& packet)
         _player->SendEquipError(EQUIP_ERR_ITEM_NOT_FOUND, nullptr, nullptr);
 }
 
+namespace
+{
+bool RecoverWalletVendor(Player& player)
+{
+    player.RequireWalletRecovery();
+    player.GetSession()->KickPlayer("Wallet vendor transaction requires reload");
+    return false;
+}
+
+bool CommitWalletVendor(Player& player, CharacterDatabaseTransaction const& transaction)
+{
+    Area52::Wallet::ReleasePending(player);
+    player.SaveToDB(transaction, false, false);
+    auto state = player.GetAccountWalletState();
+    if (!transaction->IsValid() || !state || state->TransactionRef.lock() != transaction || player.RequiresWalletRecovery())
+    {
+        transaction->Invalidate();
+        return RecoverWalletVendor(player);
+    }
+    CharacterDatabase.AsyncCommitTransaction(transaction).m_future.get();
+    if (!Area52::Wallet::ResolvePending(player, true))
+        return RecoverWalletVendor(player);
+    return true;
+}
+
+bool QueueWalletVendorMoney(Player& player, int32 amount)
+{
+    if (amount && !player.ModifyMoney(amount))
+        return false;
+    return Area52::Wallet::QueueCurrencies(player, {{0, 0, 0}}) == Area52::Wallet::QueueResult::Queued;
+}
+}
+
 void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
 {
     if (!packet.ItemGuid)
@@ -672,8 +707,14 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
         {
             if (pProto->SellPrice > 0)
             {
+                uint64 const salePrice = uint64(pProto->SellPrice) * packet.Count;
+                if (_player->GetAccountWalletState() && salePrice > MAX_MONEY_AMOUNT)
+                {
+                    _player->SendSellError(SELL_ERR_UNK, creature, packet.ItemGuid, 0);
+                    return;
+                }
                 uint32 money = pProto->SellPrice * packet.Count;
-                if (_player->GetMoney() >= MAX_MONEY_AMOUNT - money)               // prevent exceeding gold limit
+                if (!_player->GetAccountWalletState() && _player->GetMoney() >= MAX_MONEY_AMOUNT - money)               // prevent exceeding gold limit
                 {
                     _player->SendEquipError(EQUIP_ERR_TOO_MUCH_GOLD, nullptr, nullptr);
                     _player->SendSellError(SELL_ERR_UNK, creature, packet.ItemGuid, 0);
@@ -717,6 +758,66 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
                         else
                             money -= refund;
                     }
+                }
+
+                if (_player->GetAccountWalletState())
+                {
+                    if (_player->IsBeingTeleportedFar() || !Area52::Wallet::FlushPending(*_player))
+                    {
+                        _player->SendSellError(SELL_ERR_UNK, creature, packet.ItemGuid, 0);
+                        return;
+                    }
+                    std::unique_ptr<Item> split;
+                    if (packet.Count < pItem->GetCount())
+                    {
+                        split.reset(pItem->CloneItem(packet.Count, _player));
+                        if (!split)
+                        {
+                            _player->SendSellError(SELL_ERR_CANT_SELL_ITEM, creature, packet.ItemGuid, 0);
+                            return;
+                        }
+                        split->SetUInt32Value(ITEM_FIELD_DURABILITY, pItem->GetUInt32Value(ITEM_FIELD_DURABILITY));
+                    }
+                    if (!Area52::Wallet::HoldPending(*_player))
+                    {
+                        _player->SendSellError(SELL_ERR_UNK, creature, packet.ItemGuid, 0);
+                        return;
+                    }
+                    if (!QueueWalletVendorMoney(*_player, int32(money)))
+                    {
+                        Area52::Wallet::ReleasePending(*_player);
+                        _player->SendSellError(SELL_ERR_UNK, creature, packet.ItemGuid, 0);
+                        return;
+                    }
+                    auto transaction = CharacterDatabase.BeginTransaction();
+                    Item* sold = pItem;
+                    bool const partial = bool(split);
+                    if (partial)
+                    {
+                        sold = split.release();
+                        pItem->SetCount(pItem->GetCount() - packet.Count);
+                        _player->ItemRemovedQuestCheck(pItem->GetEntry(), packet.Count);
+                        pItem->SetState(ITEM_CHANGED, _player);
+                    }
+                    else
+                    {
+                        _player->ItemRemovedQuestCheck(pItem->GetEntry(), pItem->GetCount());
+                        _player->RemoveItem(pItem->GetBagSlot(), pItem->GetSlot(), false);
+                        pItem->RemoveFromUpdateQueueOf(_player);
+                    }
+                    _player->AddItemToBuyBackSlot(sold, money, transaction);
+                    if (!partial)
+                        _player->UpdateTitansGrip();
+                    if (!CommitWalletVendor(*_player, transaction))
+                        return;
+                    if (_player->IsInWorld())
+                    {
+                        if (partial)
+                            pItem->SendUpdateToPlayer(_player);
+                        sold->SendUpdateToPlayer(_player);
+                    }
+                    _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_MONEY_FROM_VENDORS, money);
+                    return;
                 }
 
                 if (packet.Count < pItem->GetCount())               // need split items
@@ -792,6 +893,47 @@ void WorldSession::HandleBuybackItem(WorldPackets::Item::BuybackItem& packet)
         InventoryResult msg = _player->CanStoreItem(NULL_BAG, NULL_SLOT, dest, pItem, false);
         if (msg == EQUIP_ERR_OK)
         {
+            if (_player->GetAccountWalletState())
+            {
+                if (price > MAX_MONEY_AMOUNT || _player->IsBeingTeleportedFar() ||
+                    !Area52::Wallet::FlushPending(*_player) || !Area52::Wallet::HoldPending(*_player))
+                {
+                    _player->SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, creature, pItem->GetEntry(), 0);
+                    return;
+                }
+                if (!QueueWalletVendorMoney(*_player, -int32(price)))
+                {
+                    Area52::Wallet::ReleasePending(*_player);
+                    _player->SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, creature, pItem->GetEntry(), 0);
+                    return;
+                }
+                auto transaction = CharacterDatabase.BeginTransaction();
+                if (sWorld->getBoolConfig(CONFIG_ITEMDELETE_VENDOR))
+                {
+                    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_DEL_RECOVERY_ITEM);
+                    statement->SetData(0, _player->GetGUID().GetCounter());
+                    statement->SetData(1, pItem->GetEntry());
+                    statement->SetData(2, pItem->GetCount());
+                    transaction->Append(statement);
+                }
+                uint32 const entry = pItem->GetEntry();
+                uint32 const count = pItem->GetCount();
+                _player->RemoveItemFromBuyBackSlot(packet.Slot, false);
+                _player->ItemAddedQuestCheck(entry, count);
+                Item* stored = _player->StoreItem(dest, pItem, false);
+                if (!stored)
+                {
+                    Area52::Wallet::ReleasePending(*_player);
+                    RecoverWalletVendor(*_player);
+                    return;
+                }
+                if (!CommitWalletVendor(*_player, transaction))
+                    return;
+                if (_player->IsInWorld())
+                    stored->SendUpdateToPlayer(_player);
+                return;
+            }
+
             if (sWorld->getBoolConfig(CONFIG_ITEMDELETE_VENDOR))
             {
                 CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_RECOVERY_ITEM);
@@ -1514,7 +1656,7 @@ void WorldSession::HandleItemTextQuery(WorldPacket& recvData )
     SendPacket(&data);
 }
 
-bool WorldSession::RecordRecoveryItem(Item* pItem, uint32 count)
+bool WorldSession::RecordRecoveryItem(Item* pItem, uint32 count, CharacterDatabaseTransaction transaction)
 {
     if (sWorld->getBoolConfig(CONFIG_ITEMDELETE_METHOD)
             && pItem->GetTemplate()->Quality >= sWorld->getIntConfig(CONFIG_ITEMDELETE_QUALITY)
@@ -1526,7 +1668,10 @@ bool WorldSession::RecordRecoveryItem(Item* pItem, uint32 count)
         stmt->SetData(1, pItem->GetTemplate()->ItemId);
         stmt->SetData(2, count ? std::min(count, pItem->GetCount()) : pItem->GetCount());
 
-        CharacterDatabase.DirectExecute(stmt);
+        if (transaction)
+            transaction->Append(stmt);
+        else
+            CharacterDatabase.DirectExecute(stmt);
 
         return true;
     }

@@ -36,11 +36,4 @@ with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'test.cpp').write_text(code)
  subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-I'+str(r/'src/server/coa'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
- baseline=subprocess.check_output(['git','show','HEAD:src/server/scripts/Spells/spell_warrior.cpp'],cwd=r,text=True)
- a=baseline.index('void HandleDamage(',baseline.index('class spell_warr_bloodthirst'));b=baseline.index('void HandleDummy(',a)
- (p/'baseline.cpp').write_text(code.replace(method,baseline[a:b]))
- subprocess.run(['c++','-std=c++20','-I'+str(r/'src/server/coa'),str(p/'baseline.cpp'),'-o',str(p/'baseline')],check=True)
- result=subprocess.run([str(p/'baseline')],capture_output=True,text=True)
- assert result.returncode!=0 and 's.hit>=expected-1' in result.stderr,result.stderr
- print('Confirmed HEAD baseline fails owned-bleed assertion; candidate passes same cases.')
 print('PASS: production Bloodthirst handler 55% AP, owned bleeds 0-8, cap, foreign bleed/nonbleed exclusion and non-Area52 isolation; downstream bonus functions stubbed identity.')

@@ -1,4 +1,10 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
+#include "Area52WalletCurrencyCatalog.h"
+#include <limits>
+#include "Area52WalletRewards.h"
+#include "Area52WalletSettlement.h"
+#include "Area52WalletSnapshot.h"
+#include "Realm.h"
 #include "AscensionCacheRewards.h"
 #include "Area52CacheRuntime.h"
 #include "Area52CacheItemLevel.h"
@@ -509,12 +515,52 @@ bool DeliverReserved(Player* player, Area52CacheAttempt::State& attempt, Item* c
         || attempt.owner != player->GetGUID().GetCounter() || attempt.cache != cache->GetGUID().GetCounter()
         || cache->GetOwnerGUID() != player->GetGUID() || cache->IsInTrade() || cache->GetCount() != 1
         || cache->GetTemplate()->GetMaxStackSize() != 1
-        || sConfigMgr->GetOption<uint32>("CharacterDatabase.WorkerThreads", 1) != 1
-        || attempt.copper > MAX_MONEY_AMOUNT - player->GetMoney())
+        || player->RequiresWalletRecovery()
+        || sConfigMgr->GetOption<uint32>("CharacterDatabase.WorkerThreads", 1) != 1)
         return false;
     std::vector<Reward> rewards{{attempt.offered, 0, 0, 0, attempt.offeredCount, attempt.offeredRandomProperty}};
     for (auto const& token : attempt.tokens)
         rewards.push_back({token.item, 0, 0, 0, token.count, 0});
+    std::vector<Reward> physical;
+    std::vector<Area52::Wallet::Mutation> credits;
+    if (!Area52::Wallet::SplitRewardCurrencies(rewards, attempt.copper, [](uint32 item)
+        {
+            return Area52::Wallet::IsSharedItemCurrency(item);
+        }, physical, credits))
+        return false;
+    Area52::Wallet::Checkout checkout;
+    auto wallet = credits.empty() ? Area52::Wallet::CheckoutResult::Legacy :
+        Area52::Wallet::PrepareSettlement(realm.Id.Realm, player->GetSession()->GetAccountId(), credits, checkout);
+    if (wallet == Area52::Wallet::CheckoutResult::Rejected || wallet == Area52::Wallet::CheckoutResult::Unavailable)
+        return false;
+    bool const shared = wallet == Area52::Wallet::CheckoutResult::Ready;
+    if (shared && attempt.copper)
+    {
+        if (attempt.copper > uint32(std::numeric_limits<int32>::max()))
+            return false;
+        int32 granted = int32(attempt.copper);
+        sScriptMgr->OnPlayerMoneyChanged(player, granted);
+        if (granted <= 0)
+            return false;
+        if (uint32(granted) != attempt.copper)
+        {
+            for (auto& credit : credits)
+                if (credit.Currency == 0)
+                    credit.Credit = uint32(granted);
+            if (Area52::Wallet::PrepareSettlement(realm.Id.Realm, player->GetSession()->GetAccountId(),
+                credits, checkout) != Area52::Wallet::CheckoutResult::Ready)
+                return false;
+        }
+        if (auto cap = sWorld->getIntConfig(CONFIG_TRIAL_MONEY_CAP))
+            if (player->GetSession()->IsTrialAccount())
+                for (auto const& row : checkout.Plan.Rows)
+                    if (row.Change.Currency == 0 && row.After.Value > cap)
+                        return false;
+    }
+    if (shared)
+        rewards = std::move(physical);
+    else if (attempt.copper > MAX_MONEY_AMOUNT - player->GetMoney())
+        return false;
     std::vector<std::unique_ptr<Item>> prepared;
     std::vector<Area52CacheBagPlan::Stack> incoming;
     for (auto const& reward : rewards)
@@ -663,7 +709,7 @@ bool DeliverReserved(Player* player, Area52CacheAttempt::State& attempt, Item* c
             guard();
         }
     }
-    if (attempt.copper)
+    if (!shared && attempt.copper)
     {
         transaction->Append("UPDATE characters SET money=money+{} WHERE guid={} AND money={}",
             attempt.copper, owner, player->GetMoney());
@@ -671,11 +717,24 @@ bool DeliverReserved(Player* player, Area52CacheAttempt::State& attempt, Item* c
     }
     if (!AppendStoredMutation(transaction, committing, delivered))
         return false;
-    if (!CharacterDatabase.AsyncCommitTransaction(transaction).m_future.get())
+    if (shared && !Area52::Wallet::AppendCheckout(transaction, checkout))
+        return false;
+    auto const outcome = shared ? Area52::Wallet::CommitSettlement(transaction, checkout) :
+        (CharacterDatabase.AsyncCommitTransaction(transaction).m_future.get() ?
+            Area52::Wallet::SettlementResult::Committed : Area52::Wallet::SettlementResult::Rejected);
+    if (outcome == Area52::Wallet::SettlementResult::Unresolved)
+    {
+        player->RequireWalletRecovery();
+        player->GetSession()->KickPlayer("Wallet cache payout requires database readback");
+        return false;
+    }
+    if (outcome != Area52::Wallet::SettlementResult::Committed)
     {
         ChatHandler(player->GetSession()).SendSysMessage("The cache could not be saved. Your cache and selected rewards were kept; try again shortly.");
         return false;
     }
+    if (shared)
+        Area52::Wallet::NotifyWalletChanged(*player->GetSession());
     attempt = delivered;
     uint32 consumed = 1;
     player->DestroyItemCount(cache, consumed, true);
@@ -692,7 +751,7 @@ bool DeliverReserved(Player* player, Area52CacheAttempt::State& attempt, Item* c
         }
         stored.emplace_back(item, addition.count);
     }
-    if (attempt.copper)
+    if (!shared && attempt.copper)
         player->ModifyMoney(int32(attempt.copper));
     for (auto const& [item, count] : stored)
     {

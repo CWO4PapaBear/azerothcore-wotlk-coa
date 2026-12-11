@@ -1,3 +1,12 @@
+#include "../../../coa/Area52WalletInventory.h"
+#include "../../../coa/Area52WalletLoot.h"
+#include "../../../coa/Area52WalletNativeCurrency.h"
+#include "../../../coa/Area52WalletServicePayment.h"
+#include <cmath>
+#include "../../../coa/Area52WalletVendor.h"
+#include "../../../coa/Area52WalletRefund.h"
+#include "../../../coa/Area52WalletRefundAllocation.h"
+#include "../../../coa/Area52WalletSnapshot.h"
 #include "../../../coa/Area52LoneWolf.h"
 #include "../../../coa/Area52WindEquipment.h"
 #include "../../../coa/Area52DefensiveCooldowns.h"
@@ -20,6 +29,8 @@
  */
 
 #include "Player.h"
+#include "../../../coa/Area52WalletPending.h"
+#include "../../../coa/Area52WalletBoundReserveDatabase.h"
 #include "../../../coa/Area52Steward.h"
 #include "../../../coa/Area52SupplementalSpellMods.h"
 #include "../../../coa/AscensionClassMechanics.h"
@@ -36,6 +47,7 @@
 #include "AscensionPooledVitality.h"
 #include "../../../coa/AscensionFreePick.h"
 #include "../../../coa/AscensionMysticSpellGrants.h"
+#include "../../../coa/AscensionMysticEnchant.h"
 #include "../../../coa/AscensionPetOwnership.h"
 #include "AscensionCosmeticPetTokens.h"
 #include "AscensionVanityOwnership.h"
@@ -4444,7 +4456,15 @@ void Player::DeleteFromDB(ObjectGuid::LowType lowGuid, uint32 accountId, bool up
     if (deleteFinally || sCharacterCache->GetCharacterLevelByGuid(playerGuid) < charDelete_minLvl)
         charDelete_method = CHAR_DELETE_REMOVE;
 
-    // Its Bazaar Tokens leave the account: they use up the Elite Warchest reserve first.
+    Area52::Wallet::Checkout deletionCheckout;
+    bool sharedDeletion = false;
+    if (charDelete_method == CHAR_DELETE_REMOVE && accountId)
+    {
+        auto result = Area52::Wallet::PrepareDeletedCharacterReserve(realm.Id.Realm, accountId, lowGuid, deletionCheckout);
+        if (result != Area52::Wallet::CheckoutResult::Legacy && result != Area52::Wallet::CheckoutResult::Ready)
+            return;
+        sharedDeletion = result == Area52::Wallet::CheckoutResult::Ready;
+    }
     AscensionBazaarTokenReserve::OnCharacterDeleted(accountId, lowGuid);
 
     if (uint32 guildId = sCharacterCache->GetCharacterGuildIdByGuid(playerGuid))
@@ -4475,6 +4495,14 @@ void Player::DeleteFromDB(ObjectGuid::LowType lowGuid, uint32 accountId, bool up
         case CHAR_DELETE_REMOVE:
             {
                 CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+                std::vector<std::pair<std::unique_ptr<MailDraft>, Optional<StagedMail>>> returnedMail;
+                auto discardReturns = [&]()
+                {
+                    for (auto& [draft, receipt] : returnedMail)
+                        draft->DiscardItems();
+                };
+                if (sharedDeletion && !Area52::Wallet::AppendCheckout(trans, deletionCheckout))
+                    return;
 
                 stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_COD_ITEM_MAIL);
                 stmt->SetData(0, lowGuid);
@@ -4554,7 +4582,21 @@ void Player::DeleteFromDB(ObjectGuid::LowType lowGuid, uint32 accountId, bool up
 
                         uint32 pl_account = sCharacterCache->GetCharacterAccountIdByGuid(ObjectGuid(HighGuid::Player, lowGuid));
 
-                        draft.AddMoney(money).SendReturnToSender(pl_account, lowGuid, sender, trans);
+                        if (sharedDeletion)
+                        {
+                            auto pending = std::make_unique<MailDraft>(std::move(draft));
+                            pending->AddMoney(money);
+                            Optional<StagedMail> staged;
+                            if (!pending->StageReturnToSender(trans, lowGuid, sender, staged))
+                            {
+                                pending->DiscardItems();
+                                discardReturns();
+                                return;
+                            }
+                            returnedMail.emplace_back(std::move(pending), staged);
+                        }
+                        else
+                            draft.AddMoney(money).SendReturnToSender(pl_account, lowGuid, sender, trans);
                     } while (resultMail->NextRow());
                 }
 
@@ -4748,7 +4790,20 @@ void Player::DeleteFromDB(ObjectGuid::LowType lowGuid, uint32 accountId, bool up
 
                 sScriptMgr->OnPlayerDeleteFromDB(trans, lowGuid);
 
-                CharacterDatabase.CommitTransaction(trans);
+                if (sharedDeletion)
+                {
+                    if (!Area52::Wallet::AppendPhysicalOwnershipGuard(trans, deletionCheckout) ||
+                        Area52::Wallet::CommitSettlement(trans, deletionCheckout) != Area52::Wallet::SettlementResult::Committed)
+                    {
+                        discardReturns();
+                        return;
+                    }
+                    for (auto& [draft, staged] : returnedMail)
+                        if (staged)
+                            draft->PublishStagedMail(*staged, ObjectAccessor::FindPlayerByLowGUID(staged->receiverGuidLow));
+                }
+                else
+                    CharacterDatabase.CommitTransaction(trans);
                 break;
             }
         // The character gets unlinked from the account, the name gets freed up and appears as deleted ingame
@@ -5293,6 +5348,7 @@ uint32 Player::DurabilityRepair(uint16 pos, bool cost, float discountMod, bool g
     Item* item = GetItemByPos(pos);
 
     uint32 TotalCost = 0;
+    bool walletRepair = false;
     if (!item)
         return TotalCost;
 
@@ -5325,9 +5381,14 @@ uint32 Player::DurabilityRepair(uint16 pos, bool cost, float discountMod, bool g
             }
 
             uint32 dmultiplier = dcost->multiplier[ItemSubClassToDurabilityMultiplierId(ditemProto->Class, ditemProto->SubClass)];
-            uint32 costs = uint32(LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod));
-
-            costs = uint32(costs * discountMod * sWorld->getRate(RATE_REPAIRCOST));
+            double const baseCost = double(LostDurability) * dmultiplier * dQualitymodEntry->quality_mod;
+            if (!std::isfinite(baseCost) || baseCost < 0 || baseCost > std::numeric_limits<uint32>::max())
+                return TotalCost;
+            float const discountedCost = uint32(baseCost) * discountMod * sWorld->getRate(RATE_REPAIRCOST);
+            if (!std::isfinite(discountedCost) || discountedCost < 0 ||
+                double(discountedCost) > std::numeric_limits<int32>::max())
+                return TotalCost;
+            uint32 costs = uint32(discountedCost);
 
             if (costs == 0)                                   //fix for ITEM_QUALITY_ARTIFACT
                 costs = 1;
@@ -5355,12 +5416,18 @@ uint32 Player::DurabilityRepair(uint16 pos, bool cost, float discountMod, bool g
                 return TotalCost;
             }
             else
-                ModifyMoney(-int32(costs));
+            {
+                if (!Area52::Wallet::PrepareServicePayment(*this, costs))
+                    return TotalCost;
+                walletRepair = GetAccountWalletState() != nullptr;
+            }
         }
     }
 
     item->SetUInt32Value(ITEM_FIELD_DURABILITY, maxDurability);
     item->SetState(ITEM_CHANGED, this);
+    if (walletRepair && !Area52::Wallet::CommitServicePayment(*this))
+        return TotalCost;
 
     // reapply mods for total broken and repaired item if equipped
     if (IsEquipmentPos(pos) && !curDurability)
@@ -6821,6 +6888,8 @@ void Player::SetArenaPoints(uint32 value)
 
 void Player::ModifyHonorPoints(int32 value, CharacterDatabaseTransaction trans)
 {
+    if (Area52::Wallet::ModifyNativeCurrency(*this, ITEM_HONOR_POINTS_ID, value, trans) != Area52::Wallet::QueueResult::Legacy)
+        return;
     int32 newValue = int32(GetHonorPoints()) + value;
     if (newValue < 0)
         newValue = 0;
@@ -6837,6 +6906,8 @@ void Player::ModifyHonorPoints(int32 value, CharacterDatabaseTransaction trans)
 
 void Player::ModifyArenaPoints(int32 value, CharacterDatabaseTransaction trans)
 {
+    if (Area52::Wallet::ModifyNativeCurrency(*this, ITEM_ARENA_POINTS_ID, value, trans) != Area52::Wallet::QueueResult::Legacy)
+        return;
     int32 newValue = int32(GetArenaPoints()) + value;
     if (newValue < 0)
         newValue = 0;
@@ -10655,6 +10726,8 @@ void Player::ApplySpellModTrackingDamage(uint32 spellId, SpellModOp op, T& basev
     ApplyTargetedSpellModTrackingDamage(spellId, op, basevalue, spell, temporaryPet, extraDamage, nullptr);
 }
 
+bool Area52ToxicAmmoApplies(Player* player, Spell* spell, Unit const* victim);
+
 template<class T>
 void Player::ApplyTargetedSpellModTrackingDamage(uint32 spellId, SpellModOp op, T& basevalue, Spell* spell, bool temporaryPet, float* extraDamage, Unit const* victim)
 {
@@ -10669,6 +10742,10 @@ void Player::ApplyTargetedSpellModTrackingDamage(uint32 spellId, SpellModOp op, 
     int32 similarRange = 0;
     auto calculateSpellMod = [&](SpellModifier* mod)
     {
+        if (mod->spellId == 984673 && AscensionFreePick::Applies(this) &&
+            !Area52ToxicAmmoApplies(this, spell, victim))
+            return;
+
         // xinef: temporary pets cannot use charged mods of owner, needed for mirror image QQ they should use their own auras
         if (temporaryPet && mod->ownerAura && mod->ownerAura->IsUsingCharges())
             return;
@@ -11322,6 +11399,12 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
             return false;
         }
 
+        if (cost > uint32(std::numeric_limits<int32>::max()) - totalcost)
+        {
+            GetSession()->SendActivateTaxiReply(ERR_TAXIUNSPECIFIEDSERVERERROR);
+            m_taxi.ClearTaxiDestinations();
+            return false;
+        }
         totalcost += cost;
         if (i == 1)
             firstcost = cost;
@@ -11350,13 +11433,20 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
         return false;
     }
 
-    uint32 money = GetMoney();
-
     if (npc)
     {
         float discount = GetReputationPriceDiscount(npc);
-        totalcost = uint32(ceil(totalcost * discount));
-        firstcost = uint32(ceil(firstcost * discount));
+        double const totalQuote = ceil(totalcost * discount);
+        double const firstQuote = ceil(firstcost * discount);
+        if (!std::isfinite(totalQuote) || !std::isfinite(firstQuote) || totalQuote < 0 || firstQuote < 0 ||
+            totalQuote > std::numeric_limits<int32>::max() || firstQuote > totalQuote)
+        {
+            GetSession()->SendActivateTaxiReply(ERR_TAXIUNSPECIFIEDSERVERERROR);
+            m_taxi.ClearTaxiDestinations();
+            return false;
+        }
+        totalcost = uint32(totalQuote);
+        firstcost = uint32(firstQuote);
         m_taxi.SetFlightMasterFactionTemplateId(npc->GetFaction());
     }
     else
@@ -11364,15 +11454,12 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
         m_taxi.SetFlightMasterFactionTemplateId(0);
     }
 
-    if (money < totalcost)
+    if (!HasEnoughMoney(totalcost))
     {
         GetSession()->SendActivateTaxiReply(ERR_TAXINOTENOUGHMONEY);
         m_taxi.ClearTaxiDestinations();
         return false;
     }
-
-    //Checks and preparations done, DO FLIGHT
-    UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_FLIGHT_PATHS_TAKEN, 1);
 
     // prevent stealth flight
     //RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TALK);
@@ -11382,7 +11469,13 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
     {
         TaxiNodesEntry const* lastPathNode = sTaxiNodesStore.LookupEntry(nodes[nodes.size() - 1]);
         m_taxi.ClearTaxiDestinations();
-        ModifyMoney(-(int32)totalcost);
+        if (!Area52::Wallet::PrepareServicePayment(*this, totalcost) ||
+            !Area52::Wallet::CommitServicePayment(*this))
+        {
+            GetSession()->SendActivateTaxiReply(ERR_TAXINOTENOUGHMONEY);
+            return false;
+        }
+        UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_FLIGHT_PATHS_TAKEN, 1);
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GOLD_SPENT_FOR_TRAVELLING, totalcost);
         TeleportTo(lastPathNode->map_id, lastPathNode->x, lastPathNode->y, lastPathNode->z, GetOrientation());
         return false;
@@ -11390,7 +11483,15 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
     else
     {
         m_flightSpellActivated = spellid;
-        ModifyMoney(-(int32)firstcost);
+        if (!Area52::Wallet::PrepareServicePayment(*this, firstcost) ||
+            !Area52::Wallet::CommitServicePayment(*this))
+        {
+            m_taxi.ClearTaxiDestinations();
+            m_flightSpellActivated = 0;
+            GetSession()->SendActivateTaxiReply(ERR_TAXINOTENOUGHMONEY);
+            return false;
+        }
+        UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_FLIGHT_PATHS_TAKEN, 1);
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GOLD_SPENT_FOR_TRAVELLING, firstcost);
         GetSession()->SendActivateTaxiReply(ERR_TAXIOK);
         GetSession()->SendDoFlight(mount_display_id, sourcepath);
@@ -11659,20 +11760,55 @@ inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 c
         return false;
     }
 
-    ModifyMoney(-price);
+    Area52::Wallet::Checkout walletCheckout;
+    auto const walletResult = Area52::Wallet::PrepareVendorPayment(*this, price, crItem->ExtendedCost,
+        count, walletCheckout);
+    if (walletResult != Area52::Wallet::CheckoutResult::Ready &&
+        walletResult != Area52::Wallet::CheckoutResult::Legacy)
+    {
+        SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, pVendor, item, 0);
+        return false;
+    }
+    bool const sharedWallet = walletResult == Area52::Wallet::CheckoutResult::Ready;
+    std::vector<std::uint32_t> refundGold;
+    bool const walletRefundable = sharedWallet && pProto->HasFlag(ITEM_FLAG_ITEM_PURCHASE_RECORD) &&
+        crItem->ExtendedCost && pProto->GetMaxStackSize() == 1;
+    if (walletRefundable && (pProto->BuyCount != 1 || (!bStore && count != 1) ||
+        !Area52::Wallet::AllocateRefundGold(walletCheckout.Plan, count, refundGold)))
+    {
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, pVendor, item, 0);
+        return false;
+    }
+    std::vector<Area52::Wallet::Amount> refundBound;
+    Area52::Wallet::Amount tokenRefundPrice = 0;
+    if (walletRefundable)
+    {
+        auto const* cost = sItemExtendedCostStore.LookupEntry(crItem->ExtendedCost);
+        for (uint32 index = 0; index < MAX_ITEM_EXTENDED_COST_REQUIREMENTS; ++index)
+            if (cost->reqitem[index] == Area52::Wallet::BazaarToken)
+                tokenRefundPrice += cost->reqitemcount[index];
+        if (tokenRefundPrice && !Area52::Wallet::AllocateBoundRefund(walletCheckout.Reserve.Consumed,
+            count, tokenRefundPrice, refundBound))
+        {
+            SendBuyError(BUY_ERR_CANT_FIND_ITEM, pVendor, item, 0);
+            return false;
+        }
+    }
+    if (!sharedWallet)
+        ModifyMoney(-price);
 
     if (crItem->ExtendedCost)                            // case for new honor system
     {
         ItemExtendedCostEntry const* iece = sItemExtendedCostStore.LookupEntry(crItem->ExtendedCost);
-        if (iece->reqhonorpoints)
+        if (!sharedWallet && iece->reqhonorpoints)
             ModifyHonorPoints(- int32(iece->reqhonorpoints * count));
 
-        if (iece->reqarenapoints)
+        if (!sharedWallet && iece->reqarenapoints)
             ModifyArenaPoints(- int32(iece->reqarenapoints * count));
 
         for (uint8 i = 0; i < MAX_ITEM_EXTENDED_COST_REQUIREMENTS; ++i)
         {
-            if (iece->reqitem[i])
+            if (iece->reqitem[i] && (!sharedWallet || !Area52::Wallet::SharedVendorCurrency(iece->reqitem[i])))
                 DestroyItemCount(iece->reqitem[i], (iece->reqitemcount[i] * count), true);
         }
     }
@@ -11682,6 +11818,66 @@ inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 c
     Item* it = bStore ? StoreNewItem(vDest, item, true) : EquipNewItem(uiDest, item, true);
     if (it)
     {
+        if (sharedWallet)
+        {
+            if (!bStore)
+                AutoUnequipOffhandIfNeed();
+            std::vector<Item*> refundItems;
+            if (walletRefundable)
+            {
+                if (bStore)
+                    for (auto const& destination : vDest)
+                        refundItems.push_back(GetItemByPos(destination.pos));
+                else
+                    refundItems.push_back(it);
+                if (refundItems.size() != refundGold.size() ||
+                    std::any_of(refundItems.begin(), refundItems.end(), [item](Item* purchased)
+                    { return !purchased || purchased->GetEntry() != item || purchased->GetCount() != 1; }))
+                {
+                    RequireWalletRecovery();
+                    GetSession()->KickPlayer("Wallet vendor refund allocation requires reload");
+                    return false;
+                }
+                for (std::size_t index = 0; index < refundItems.size(); ++index)
+                {
+                    auto* purchased = refundItems[index];
+                    purchased->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_REFUNDABLE);
+                    purchased->SetRefundRecipient(GetGUID().GetCounter());
+                    purchased->SetPaidMoney(refundGold[index]);
+                    purchased->SetPaidExtendedCost(crItem->ExtendedCost);
+                    AddRefundReference(purchased->GetGUID());
+                }
+            }
+            auto transaction = CharacterDatabase.BeginTransaction();
+            if (!AppendInventoryAndGoldSnapshot(transaction) ||
+                !Area52::Wallet::AppendCheckout(transaction, walletCheckout))
+            {
+                RequireWalletRecovery();
+                GetSession()->KickPlayer("Wallet vendor inventory requires reload");
+                return false;
+            }
+            for (std::size_t index = 0; index < refundItems.size(); ++index)
+            {
+                auto* purchased = refundItems[index];
+                Area52::Wallet::AppendVendorRefund(transaction, *purchased);
+                if (tokenRefundPrice && !Area52::Wallet::AppendBoundRefund(transaction,
+                    purchased->GetGUID().GetCounter(), walletCheckout, refundBound[index]))
+                {
+                    RequireWalletRecovery();
+                    GetSession()->KickPlayer("Wallet vendor bound refund requires reload");
+                    return false;
+                }
+            }
+            if (Area52::Wallet::CommitSettlement(transaction, walletCheckout) !=
+                Area52::Wallet::SettlementResult::Committed)
+            {
+                RequireWalletRecovery();
+                GetSession()->KickPlayer("Wallet vendor settlement requires reload");
+                return false;
+            }
+            Area52::Wallet::NotifyWalletChanged(*GetSession());
+        }
+
         uint32 new_count = pVendor->UpdateVendorItemCurrentCount(crItem, pProto->BuyCount * count);
 
         WorldPacket data(SMSG_BUY_ITEM, (8 + 4 + 4 + 4));
@@ -11692,10 +11888,10 @@ inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 c
         SendDirectMessage(&data);
         SendNewItem(it, pProto->BuyCount * count, true, false, false);
 
-        if (!bStore)
+        if (!sharedWallet && !bStore)
             AutoUnequipOffhandIfNeed();
 
-        if (pProto->HasFlag(ITEM_FLAG_ITEM_PURCHASE_RECORD) && crItem->ExtendedCost && pProto->GetMaxStackSize() == 1)
+        if (!sharedWallet && pProto->HasFlag(ITEM_FLAG_ITEM_PURCHASE_RECORD) && crItem->ExtendedCost && pProto->GetMaxStackSize() == 1)
         {
             it->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_REFUNDABLE);
             it->SetRefundRecipient(GetGUID().GetCounter());
@@ -11704,6 +11900,13 @@ inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 c
             it->SaveRefundDataToDB();
             AddRefundReference(it->GetGUID());
         }
+    }
+
+    if (sharedWallet && !it)
+    {
+        RequireWalletRecovery();
+        GetSession()->KickPlayer("Wallet vendor delivery requires reload");
+        return false;
     }
 
     sScriptMgr->OnPlayerAfterStoreOrEquipNewItem(this, vendorslot, it, count, bag, slot, pProto, pVendor, crItem, bStore);
@@ -11808,6 +12011,13 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         return false;
     }
 
+    auto walletAffordable = [&](uint32 currency, uint64 cost, auto legacy)
+    {
+        auto status = Area52::Wallet::CheckVendorCurrency(*this, currency, cost);
+        return status == Area52::Wallet::CheckoutResult::Ready ||
+            (status == Area52::Wallet::CheckoutResult::Legacy && legacy());
+    };
+
     if (crItem->ExtendedCost)
     {
         ItemExtendedCostEntry const* iece = sItemExtendedCostStore.LookupEntry(crItem->ExtendedCost);
@@ -11818,14 +12028,16 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         }
 
         // honor points price
-        if (GetHonorPoints() < (iece->reqhonorpoints * count))
+        if (!walletAffordable(43308, uint64(iece->reqhonorpoints) * count,
+            [&] { return GetHonorPoints() >= uint64(iece->reqhonorpoints) * count; }))
         {
             SendEquipError(EQUIP_ERR_NOT_ENOUGH_HONOR_POINTS, nullptr, nullptr);
             return false;
         }
 
         // arena points price
-        if (GetArenaPoints() < (iece->reqarenapoints * count))
+        if (!walletAffordable(43307, uint64(iece->reqarenapoints) * count,
+            [&] { return GetArenaPoints() >= uint64(iece->reqarenapoints) * count; }))
         {
             SendEquipError(EQUIP_ERR_NOT_ENOUGH_ARENA_POINTS, nullptr, nullptr);
             return false;
@@ -11834,7 +12046,9 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         // item base price
         for (uint8 i = 0; i < MAX_ITEM_EXTENDED_COST_REQUIREMENTS; ++i)
         {
-            if (iece->reqitem[i] && !HasItemCount(iece->reqitem[i], (iece->reqitemcount[i] * count)))
+            if (iece->reqitem[i] && !walletAffordable(iece->reqitem[i], uint64(iece->reqitemcount[i]) * count,
+                [&] { return uint64(iece->reqitemcount[i]) * count <= UINT32_MAX &&
+                    HasItemCount(iece->reqitem[i], iece->reqitemcount[i] * count); }))
             {
                 SendEquipError(EQUIP_ERR_VENDOR_MISSING_TURNINS, nullptr, nullptr);
                 return false;
@@ -11864,7 +12078,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         // reputation discount
         price = uint32(std::floor(price * GetReputationPriceDiscount(creature)));
 
-        if (!HasEnoughMoney(price))
+        if (!walletAffordable(0, price, [&] { return HasEnoughMoney(price); }))
         {
             SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, creature, item, 0);
             return false;
@@ -12618,6 +12832,10 @@ bool Player::ModifyMoney(int32 amount, bool sendError /*= true*/)
         return true;
 
     sScriptMgr->OnPlayerMoneyChanged(this, amount);
+
+    auto const wallet = Area52::Wallet::ModifyGold(*this, amount, sendError);
+    if (wallet != Area52::Wallet::QueueResult::Legacy)
+        return wallet == Area52::Wallet::QueueResult::Queued;
 
     if (amount < 0)
         SetMoney (GetMoney() > uint32(-amount) ? GetMoney() + amount : 0);
@@ -14525,6 +14743,11 @@ std::vector<uint32> Player::GetSpellInteractionOrigins(uint32 spellId) const
         return origins;
 
     std::vector<uint32> pending{spellId};
+    if (spellId == 984674 && AscensionMysticEnchant::LocustViperCast(this, 3034) == spellId)
+    {
+        pending.push_back(3034);
+        origins.push_back(3034);
+    }
     for (size_t index = 0; index < pending.size(); ++index)
     {
         // These spells are learned alongside their corresponding original ranks.
@@ -15069,10 +15292,17 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
         return nullptr;
     }
 
+    auto const walletLoot = Area52::Wallet::ClaimLootCurrency(*this, *loot, *item, true);
+    if (walletLoot == Area52::Wallet::LootResult::Rejected)
+    {
+        msg = EQUIP_ERR_CANT_DO_RIGHT_NOW;
+        return nullptr;
+    }
+    bool const sharedLoot = walletLoot == Area52::Wallet::LootResult::Committed;
     ItemPosCountVec dest;
     uint32 storedCount = item->count;
     uint32 noSpaceForCount = 0;
-    msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item->itemid, storedCount, &noSpaceForCount);
+    msg = sharedLoot ? EQUIP_ERR_OK : CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item->itemid, storedCount, &noSpaceForCount);
     // A quest drop stack can exceed what the item's carry limit still allows; take what fits
     // instead of refusing the whole stack while the quest still needs items.
     if (msg == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS && item->needs_quest && noSpaceForCount < storedCount)
@@ -15085,7 +15315,7 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
     if (msg == EQUIP_ERR_OK)
     {
         AllowedLooterSet looters = item->GetAllowedLooters();
-        Item* newitem = StoreNewItem(dest, item->itemid, true, item->randomPropertyId, looters);
+        Item* newitem = sharedLoot ? nullptr : StoreNewItem(dest, item->itemid, true, item->randomPropertyId, looters);
 
         if (qitem)
         {
@@ -15119,14 +15349,18 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
 
         --loot->unlootedCount;
 
-        SendNewItem(newitem, storedCount, false, false, true);
+        if (!sharedLoot)
+            SendNewItem(newitem, storedCount, false, false, true);
         UpdateLootAchievements(item, loot);
 
         // LootItem is being removed (looted) from the container, delete it from the DB.
-        if (loot->containerGUID)
+        if (sharedLoot && loot->containerGUID)
+            sLootItemStorage->ForgetStoredLootRemoval(loot->containerGUID, item->itemid, item->count, item->itemIndex, *loot);
+        else if (loot->containerGUID)
             sLootItemStorage->RemoveStoredLootItem(loot->containerGUID, item->itemid, item->count, loot, item->itemIndex);
 
-        sScriptMgr->OnPlayerLootItem(this, newitem, storedCount, this->GetLootGUID());
+        if (!sharedLoot)
+            sScriptMgr->OnPlayerLootItem(this, newitem, storedCount, this->GetLootGUID());
     }
     else
     {
@@ -16301,6 +16535,8 @@ void Player::SetMap(Map* map)
 
 void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
 {
+    if (RequiresWalletRecovery())
+        return;
     CharacterDatabasePreparedStatement* stmt = nullptr;
     uint8 index = 0;
 
@@ -16319,7 +16555,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         stmt->SetData(index++, GetByteValue(PLAYER_BYTES_3, 0));   // save gender from PLAYER_BYTES_3, UNIT_BYTES_0 changes with every transform effect
         stmt->SetData(index++, GetLevel());
         stmt->SetData(index++, GetUInt32Value(PLAYER_XP));
-        stmt->SetData(index++, GetMoney());
+        stmt->SetData(index++, GetPersistentMoney());
         stmt->SetData(index++, GetByteValue(PLAYER_BYTES, 0));
         stmt->SetData(index++, GetByteValue(PLAYER_BYTES, 1));
         stmt->SetData(index++, GetByteValue(PLAYER_BYTES, 2));
@@ -16437,7 +16673,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         stmt->SetData(index++, GetByteValue(PLAYER_BYTES_3, 0));   // save gender from PLAYER_BYTES_3, UNIT_BYTES_0 changes with every transform effect
         stmt->SetData(index++, GetLevel());
         stmt->SetData(index++, GetUInt32Value(PLAYER_XP));
-        stmt->SetData(index++, GetMoney());
+        stmt->SetData(index++, GetPersistentMoney());
         stmt->SetData(index++, GetByteValue(PLAYER_BYTES, 0));
         stmt->SetData(index++, GetByteValue(PLAYER_BYTES, 1));
         stmt->SetData(index++, GetByteValue(PLAYER_BYTES, 2));
@@ -17219,6 +17455,9 @@ void Player::SendRefundInfo(Item* item)
 
 bool Player::AddItem(uint32 itemId, uint32 count)
 {
+    auto wallet = Area52::Wallet::GrantItemCurrency(*this, itemId, count);
+    if (wallet != Area52::Wallet::QueueResult::Legacy)
+        return wallet == Area52::Wallet::QueueResult::Queued;
     uint32 noSpaceForCount = 0;
     ItemPosCountVec dest;
     InventoryResult msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, count, &noSpaceForCount);
@@ -17279,6 +17518,9 @@ void Player::RefundItem(Item* item)
         LOG_DEBUG("entities.player.items", "Item refund: cannot find extendedcost data.");
         return;
     }
+
+    if (Area52::Wallet::RefundVendorItem(*this, *item, *iece))
+        return;
 
     bool store_error = false;
     for (uint8 i = 0; i < MAX_ITEM_EXTENDED_COST_REQUIREMENTS; ++i)

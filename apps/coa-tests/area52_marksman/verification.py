@@ -10,6 +10,7 @@ dragon=(R/'Area52DragonWarrior.inc').read_text()
 marksman=(R/'Area52Marksman.inc').read_text()
 cpp=r'''
 #include "Area52MarksmanRules.h"
+#include "AscensionMysticSpellGrants.h"
 #include "Area52DragonWarriorRules.h"
 #include <cassert>
 #include <map>
@@ -48,6 +49,7 @@ struct Player {
  std::vector<AuraEffect*> rangedEffects;
  auto const& GetAuraEffectsByType(int)const{return rangedEffects;}
  bool HasActiveSpell(unsigned id)const{return known.count(id);}
+ bool HasSpell(unsigned id)const{return known.count(id);}
  std::vector<uint32> GetSpellInteractionOrigins(uint32 spellId) const;
  bool area=true,stealth=false; unsigned now=0; std::map<unsigned,unsigned> cooldown;
  std::map<unsigned,AuraEffect> auras;

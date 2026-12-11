@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "name": "Area 52 wallet native consumable creation and reagent payment",
+  "contract": "Real CMSG_USE_ITEM consumes Commendation of War 399199 and spell399200 credits 1000 Runes. Real non-triggered spell976241 consumes migrated reagent1201244. Exact wallet and physical counts survive relog. No Incantation XP effect claim; retained DBC has DUMMY with no discovered handler.",
+  "timeout_ms": 90000,
+  "players": [
+    {
+      "id": "buyer",
+      "name": "Walletspells",
+      "race": 1,
+      "class": 10,
+      "level": 80,
+      "wallet_fixture_tokens": 100,
+      "wallet_fixture_gold": 1000,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "add_item",
+      "actor": "buyer",
+      "item": 399199,
+      "count": 1
+    },
+    {
+      "action": "relog",
+      "actor": "buyer"
+    },
+    {
+      "action": "use_item",
+      "actor": "buyer",
+      "item": 399199,
+      "spell": 399200
+    },
+    {
+      "action": "wait",
+      "ms": 2000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 375250,
+      "equals": 1000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 399199,
+      "equals": 0
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 375250,
+      "equals": 0
+    },
+    {
+      "action": "add_item",
+      "actor": "buyer",
+      "item": 1201244,
+      "count": 2
+    },
+    {
+      "action": "relog",
+      "actor": "buyer"
+    },
+    {
+      "action": "learn",
+      "actor": "buyer",
+      "spell": 976241
+    },
+    {
+      "action": "cast",
+      "actor": "buyer",
+      "spell": 976241
+    },
+    {
+      "action": "wait",
+      "ms": 5000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 1201244,
+      "equals": 1
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 1201244,
+      "equals": 0
+    },
+    {
+      "action": "relog",
+      "actor": "buyer"
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 1201244,
+      "equals": 1
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 375250,
+      "equals": 1000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 399199,
+      "equals": 0
+    }
+  ]
+}

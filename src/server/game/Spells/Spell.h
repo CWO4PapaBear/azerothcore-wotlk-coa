@@ -497,7 +497,8 @@ public:
     void TakeAmmo();
 
     void TakeRunePower(bool didHit);
-    void TakeReagents();
+    bool TakeReagents();
+    bool CommitWalletItemRewards(bool commit);
     void TakeCastItem();
 
     SpellCastResult CheckCast(bool strict, uint32* param1 = nullptr, uint32* param2 = nullptr);
@@ -567,6 +568,15 @@ public:
     Item* m_CastItem;
     Item* m_weaponItem;
     ObjectGuid m_castItemGUID;
+    std::set<ObjectGuid> m_walletItemRecipients;
+    struct WalletItemReward
+    {
+        ObjectGuid Recipient;
+        uint32 Item;
+        uint32 Count;
+        bool CraftSkill;
+    };
+    std::vector<WalletItemReward> m_walletItemRewards;
     uint32 AutoShotCancelGenerationAtStart() const { return m_autoShotCancelGenerationAtStart; }
     uint8 m_cast_count;
     uint32 m_glyphIndex;

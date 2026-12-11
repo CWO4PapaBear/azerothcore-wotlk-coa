@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import tempfile,subprocess,struct
 r=Path(__file__).resolve().parents[3]
@@ -11,7 +12,7 @@ resolve=method((r/'src/server/coa/AscensionMysticEnchantCatalog.cpp').read_text(
 branch=method(native,'if (Area52Worldforged::Find(spell))')
 special=method(native,'if (HasEldritchEquipmentHandlers(spell) || HasArea52EpicEquipmentHandlers(spell) ||')
 a=native.index('        if (!ResolveNative(spell, graph))');b=native.index('    Active = true;',a);generic=native[a:b].rsplit('    }',1)[0]
-raw=Path('/data/dbc/Spell.dbc').read_bytes();_,count,fields,size,strings=struct.unpack_from('<4s4I',raw)
+raw=(Path(os.environ['COA_DBC_DIR']) / 'Spell.dbc').read_bytes();_,count,fields,size,strings=struct.unpack_from('<4s4I',raw)
 parent=next(struct.unpack_from('<'+str(fields)+'I',raw,20+i*size) for i in range(count) if struct.unpack_from('<I',raw,20+i*size)[0]==954252)
 assert parent[71:74]==(6,6,6) and parent[95:98]==(42,4,4)
 assert 'aura == SPELL_AURA_DUMMY' in native and 'node.Supported = false;' in native

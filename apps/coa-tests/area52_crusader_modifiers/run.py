@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -24,7 +25,7 @@ def main():
     end = source[start:source.index("\n}", start)]
     code = Path(__file__).with_name("harness.cpp").read_text()
     code = code.replace("@LAMBDA@", extract(source, "auto calculateSpellMod =") + ";").replace("@END@", end)
-    data = Path("/data/dbc/Spell.dbc").read_bytes()
+    data = (Path(os.environ['COA_DBC_DIR']) / 'Spell.dbc').read_bytes()
     magic, count, fields, size, _ = struct.unpack_from("<4s4I", data)
     assert magic == b"WDBC" and fields == 234 and size == 936
     records = {struct.unpack_from("<I", data, 20 + i * size)[0]:

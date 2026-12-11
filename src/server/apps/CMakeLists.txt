@@ -138,6 +138,8 @@ foreach(APPLICATION_NAME ${APPLICATIONS_BUILD_LIST})
         coa
         scripts
         game
+        # Login calls wallet code after the first static CoA archive scan.
+        coa
         gsoap
         readline
         gperftools

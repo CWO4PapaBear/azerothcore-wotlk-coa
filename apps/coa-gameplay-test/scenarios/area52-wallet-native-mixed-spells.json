@@ -1,0 +1,196 @@
+{
+  "schema": 1,
+  "name": "Area 52 wallet mixed native reward effects",
+  "contract": "Real triggered native reward spells37085/37086/56902/58494 retain currency, honor and victory trigger58931. Retained SQL SCRIPT_EFFECT paths have no commands;58931 has no effect slots. Real item246189 use invokes84781 and consumes source while granting currency98463. Its native aura slot has auraType0/duration0; no gameplay aura is invented. Physical duplicate counts and exact balances survive relog. Actors start inside required AreaGroup547 (Wintergrasp4197); native location restrictions remain unchanged.",
+  "timeout_ms": 90000,
+  "players": [
+    {
+      "id": "buyer",
+      "name": "Walletmixed",
+      "race": 1,
+      "class": 10,
+      "level": 80,
+      "wallet_fixture_tokens": 100,
+      "wallet_fixture_gold": 1000,
+      "daily_login_claimed": true
+    },
+    {
+      "id": "target",
+      "name": "Walletmarks",
+      "race": 1,
+      "class": 10,
+      "level": 80,
+      "wallet_fixture_tokens": 100,
+      "wallet_fixture_gold": 1000,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "wallet_cast_mixed_reward",
+      "actor": "buyer",
+      "spell": 37085,
+      "target": "target",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_cast_mixed_reward",
+      "actor": "buyer",
+      "spell": 37086,
+      "target": "target",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_cast_mixed_reward",
+      "actor": "buyer",
+      "spell": 56902,
+      "wallet_diagnostics": true,
+      "expected_count": 1
+    },
+    {
+      "action": "set_aura",
+      "actor": "buyer",
+      "spell": 33280,
+      "stacks": 1
+    },
+    {
+      "action": "wallet_cast_mixed_reward",
+      "actor": "buyer",
+      "spell": 56902,
+      "expected_count": 2
+    },
+    {
+      "action": "cancel_aura",
+      "actor": "buyer",
+      "spell": 33280
+    },
+    {
+      "action": "set_aura",
+      "actor": "buyer",
+      "spell": 55629,
+      "stacks": 1
+    },
+    {
+      "action": "wallet_cast_mixed_reward",
+      "actor": "buyer",
+      "spell": 56902,
+      "expected_count": 3
+    },
+    {
+      "action": "cancel_aura",
+      "actor": "buyer",
+      "spell": 55629
+    },
+    {
+      "action": "wallet_cast_mixed_reward",
+      "actor": "buyer",
+      "spell": 58494,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "add_item",
+      "actor": "buyer",
+      "item": 246189,
+      "count": 1,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "relog",
+      "actor": "buyer",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "use_item",
+      "actor": "buyer",
+      "item": 246189,
+      "spell": 84781,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wait",
+      "ms": 2000
+    },
+    {
+      "action": "relog",
+      "actor": "buyer",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "relog",
+      "actor": "target",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "target",
+      "metric": "wallet_balance",
+      "item": 29024,
+      "equals": 4,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "target",
+      "metric": "physical_item_count",
+      "item": 29024,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 43589,
+      "equals": 7,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 43589,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 98463,
+      "equals": 1,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 98463,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 246189,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_assert_mixed_honor",
+      "actor": "buyer",
+      "wallet_diagnostics": true,
+      "victories": 3
+    }
+  ],
+  "location": {
+    "map": 571,
+    "x": 4760.7,
+    "y": 2143.7,
+    "z": 423.0
+  }
+}

@@ -2,7 +2,15 @@
  * Copyright (C) 2016+ AzerothCore <www.azerothcore.org>, released under GNU AGPL v3 license:
  * https://github.com/azerothcore/azerothcore-wotlk/blob/master/LICENSE-AGPL3
  */
-
+#include "Area52WalletBoundReserveDatabase.h"
+#include "AuctionHouseMgr.h"
+#include "AscensionBazaarTokenCap.h"
+#include "Area52WalletLoot.h"
+#include "Area52WalletAdminRefund.h"
+#include "Area52WalletPending.h"
+#include "Area52CacheAttemptPersistence.h"
+#include "AscensionCacheRewards.h"
+#include "Area52VanityPurchase.h"
 #include "AscensionReaperTalents.h"
 #include "AccountMgr.h"
 #include "ArenaTeam.h"
@@ -28,6 +36,7 @@
 #include "CoACreatureScaling.h"
 #include "CoAPtrCharacterCopy.h"
 #include "Config.h"
+#include "AscensionFreePick.h"
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "DBCStores.h"
@@ -1060,6 +1069,7 @@ struct MeleeOutcomes
 
 struct Actor
 {
+    bool walletSeeded = false;
     Tree definition;
     std::string account;
     std::string name;
@@ -2826,6 +2836,21 @@ private:
 
     static void SendCharacterCreate(Actor& actor)
     {
+        if (actor.definition.get<bool>("wallet_fixture_migrated_account", false) && !actor.walletSeeded)
+        {
+            auto empty = CharacterDatabase.Query("SELECT COUNT(*) FROM characters WHERE account={}", actor.accountId);
+            Require(empty && empty->Fetch()[0].Get<uint64>() == 0, "Wallet creation fixture account is not empty");
+            auto transaction = CharacterDatabase.BeginTransaction();
+            transaction->Append("INSERT INTO area52_account_wallet_migration VALUES({},{},1,UNIX_TIMESTAMP())",
+                realm.Id.Realm, actor.accountId);
+            transaction->Append("INSERT INTO area52_account_wallet_balance VALUES({},{},0,1000,0)",
+                realm.Id.Realm, actor.accountId);
+            transaction->Append("INSERT INTO area52_account_wallet_reserve VALUES({},{},0,0)",
+                realm.Id.Realm, actor.accountId);
+            Require(CharacterDatabase.AsyncCommitTransaction(transaction).m_future.get(),
+                "Wallet creation fixture seed failed");
+            actor.walletSeeded = true;
+        }
         WorldPacket create(CMSG_CHAR_CREATE, 32);
         uint32 race = actor.definition.get<uint32>("race");
         uint32 playerClass = actor.definition.get<uint32>("class");
@@ -2899,6 +2924,47 @@ private:
 
     static void LogIn(Actor& actor)
     {
+        if (actor.definition.get<bool>("daily_login_claimed", false))
+        {
+            Require(!actor.session->GetPlayer(), "Daily reward fixture requires an offline synthetic character");
+            auto transaction = CharacterDatabase.BeginTransaction();
+            transaction->Append("INSERT INTO account_coa_daily_login(account_id,last_claim_at,next_claim_at,claim_number) "
+                "VALUES({},UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+86400,1) ON DUPLICATE KEY UPDATE "
+                "next_claim_at=UNIX_TIMESTAMP()+86400", actor.accountId);
+            Require(CharacterDatabase.AsyncCommitTransaction(transaction).m_future.get(), "Daily reward fixture seed failed");
+        }
+        if (!actor.walletSeeded && actor.definition.get<uint32>("wallet_fixture_tokens", 0))
+        {
+            Require(!actor.session->GetPlayer(), "Wallet seed requires an offline synthetic character");
+            Require(AscensionFreePick::Enabled(), "Wallet fixture requires initialized Area 52 Free-Pick catalog");
+            Require(sConfigMgr->GetOption<bool>("Area52.AccountWallet.Enable", false), "Wallet fixture requires enabled wallet option");
+            Require(!actor.session->IsBot(), "Wallet fixture requires a human session");
+            auto ownership = CharacterDatabase.Query("SELECT COUNT(*) FROM characters WHERE guid={} AND account={}",
+                actor.guid.GetCounter(), actor.accountId);
+            Require(ownership && ownership->Fetch()[0].Get<uint64>() == 1, "Wallet fixture ownership mismatch");
+            auto occupied = CharacterDatabase.Query("SELECT COUNT(*) FROM character_inventory WHERE guid={} AND bag=0 AND slot=38",
+                actor.guid.GetCounter());
+            Require(occupied && occupied->Fetch()[0].Get<uint64>() == 0, "Wallet fixture slot occupied");
+            std::unique_ptr<Item> tokens(Item::CreateItem(975001,
+                actor.definition.get<uint32>("wallet_fixture_tokens"), nullptr));
+            Require(bool(tokens), "Wallet fixture token creation failed");
+            tokens->SetOwnerGUID(actor.guid);
+            auto transaction = CharacterDatabase.BeginTransaction();
+            tokens->SaveToDB(transaction);
+            transaction->Append("INSERT INTO character_inventory(guid,bag,slot,item) VALUES({},0,38,{})",
+                actor.guid.GetCounter(), tokens->GetGUID().GetCounter());
+            transaction->Append("UPDATE characters SET money={},totalHonorPoints={} WHERE guid={} AND account={}",
+                actor.definition.get<uint32>("wallet_fixture_gold", 0),
+                actor.definition.get<uint32>("wallet_fixture_honor", 0), actor.guid.GetCounter(), actor.accountId);
+            if (auto bound = actor.definition.get<uint32>("wallet_fixture_bound_tokens", 0))
+            {
+                Require(bound <= actor.definition.get<uint32>("wallet_fixture_tokens"), "Bound fixture exceeds owned tokens");
+                transaction->Append("INSERT INTO account_bazaar_token_reserve(account,reserve) VALUES({},{})",
+                    actor.accountId, bound);
+            }
+            Require(CharacterDatabase.AsyncCommitTransaction(transaction).m_future.get(), "Wallet fixture seed failed");
+            actor.walletSeeded = true;
+        }
         WorldPacket login(CMSG_PLAYER_LOGIN, 8);
         login << actor.guid;
         actor.session->HandlePlayerLoginOpcode(login);
@@ -4790,8 +4856,37 @@ private:
                         durability += item->GetUInt32Value(ITEM_FIELD_DURABILITY);
             return durability;
         }
+        if (metric == "wallet_reserve" || metric == "wallet_owned_physical")
+        {
+            auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_A52_BOUND_RESERVE);
+            statement->SetData(0, realm.Id.Realm);
+            statement->SetData(1, player->GetSession()->GetAccountId());
+            auto result = CharacterDatabase.Query(statement);
+            Require(bool(result), "Native wallet reserve readback failed");
+            if (metric == "wallet_reserve")
+                return double(result->Fetch()[0].Get<uint64>());
+            Area52::Wallet::Amount physical;
+            Require(Area52::Wallet::Parse(result->Fetch()[2].Get<std::string_view>(), physical),
+                "Native wallet physical aggregate is invalid");
+            return double(physical);
+        }
+        if (metric == "wallet_balance")
+        {
+            auto result = CharacterDatabase.Query("SELECT CAST(COALESCE(SUM(balance),0) AS UNSIGNED) FROM area52_account_wallet_balance "
+                "WHERE realm_id={} AND account_id={} AND currency_id={}", realm.Id.Realm,
+                player->GetSession()->GetAccountId(), step.get<uint32>("item", 0));
+            Require(bool(result), "Wallet fixture balance read failed");
+            return double(result->Fetch()[0].Get<uint64>());
+        }
         if (metric == "carried_money")
             return player->GetMoney();
+        if (metric == "stored_money")
+        {
+            auto row = CharacterDatabase.Query("SELECT money FROM characters WHERE guid={} AND account={}",
+                player->GetGUID().GetCounter(), player->GetSession()->GetAccountId());
+            Require(bool(row), "Wallet stored money read failed");
+            return row->Fetch()[0].Get<uint32>();
+        }
         if (metric == "loot_offered_item_count")
         {
             Creature* corpse = player->GetMap()->GetCreature(player->GetLootGUID());
@@ -6080,6 +6175,8 @@ private:
             Require(slot < MAX_ENCHANTMENT_SLOT, "Invalid enchantment observation slot");
             return item->GetEnchantmentId(EnchantmentSlot(slot));
         }
+        if (metric == "physical_item_count")
+            return player->GetPhysicalItemCount(step.get<uint32>("item"), step.get<bool>("bank", false));
         if (metric == "item_count")
         {
             if (auto items = step.get_child_optional("items"))
@@ -6790,6 +6887,35 @@ private:
         record.put("index", _completed);
         record.put("action", action);
         record.put("label", step.get<std::string>("label", action));
+        if (step.get<bool>("wallet_diagnostics", false) && action != "relog")
+        {
+            Player* subject = GetPlayer(step.get<std::string>("actor"));
+            LOG_INFO("coa", "WALLET_FIXTURE step={} action={} actor={} physical={}", _completed, action,
+                subject->GetGUID().GetCounter(), subject->GetPhysicalItemCount(975001, true));
+            for (uint16 slot = 0; slot < CURRENCYTOKEN_SLOT_END; ++slot)
+                if (Item* item = subject->GetItemByPos(INVENTORY_SLOT_BAG_0, uint8(slot)))
+                    if (item->GetEntry() == 975001)
+                        LOG_INFO("coa", "WALLET_FIXTURE memory guid={} count={} slot={} state={}",
+                            item->GetGUID().GetCounter(), item->GetCount(), slot, uint32(item->GetState()));
+            for (Mail const* mail : subject->GetMails())
+                for (auto const& item : mail->items)
+                    LOG_INFO("coa", "WALLET_FIXTURE mail={} state={} sender={} cod={} item={} guid={}",
+                        mail->messageID, uint32(mail->state), mail->sender, mail->COD,
+                        item.item_template, item.item_guid);
+            for (Mail const* mail : subject->GetMails())
+                if (std::ranges::any_of(mail->items, [](auto const& item) { return item.item_template == 975001; }))
+                    LOG_INFO("coa", "WALLET_FIXTURE token-mail={} subject={}", mail->messageID, mail->subject);
+            auto rows = CharacterDatabase.Query("SELECT ii.guid,ii.count,ci.slot FROM character_inventory ci "
+                "JOIN item_instance ii ON ii.guid=ci.item WHERE ci.guid={} AND ii.itemEntry=975001",
+                subject->GetGUID().GetCounter());
+            if (rows)
+                do
+                {
+                    auto* fields = rows->Fetch();
+                    LOG_INFO("coa", "WALLET_FIXTURE inventory guid={} count={} slot={}",
+                        fields[0].Get<uint32>(), fields[1].Get<uint32>(), fields[2].Get<uint32>());
+                } while (rows->NextRow());
+        }
         if (action == "wait")
         {
             if (GameElapsed(_stepTime) < step.get<uint32>("ms"))
@@ -6863,6 +6989,29 @@ private:
                                 request << set->second.Guid;
                             else
                                 request.appendPackGUID(set->second.Guid);
+                        }
+                        else if (kind == "auction_id")
+                        {
+                            ObjectGuid const seller = _actors.at(value.get_value<std::string>()).guid;
+                            uint32 auctionId = 0;
+                            for (auto house : {AuctionHouseId::Alliance, AuctionHouseId::Horde, AuctionHouseId::Neutral})
+                                for (auto const& [id, auction] : sAuctionMgr->GetAuctionsMapByHouseId(house)->GetAuctions())
+                                    if (auction->owner == seller)
+                                        auctionId = std::max(auctionId, id);
+                            Require(auctionId != 0, "Auction packet requires a current seller auction");
+                            request << auctionId;
+                        }
+                        else if (kind == "auction_money_mail")
+                        {
+                            uint32 mailId = 0;
+                            for (Mail const* mail : player->GetMails())
+                                if (mail->messageType == MAIL_AUCTION && mail->money == value.get_value<uint32>())
+                                {
+                                    Require(mailId == 0, "Auction money mail selection is ambiguous");
+                                    mailId = mail->messageID;
+                                }
+                            Require(mailId != 0, "Auction money mail selection found no match");
+                            request << mailId;
                         }
                         else if (kind == "item_guid")
                         {
@@ -7734,6 +7883,73 @@ private:
                 record.put("result", "submitted; verify effects with assertions");
             }
         }
+        else if (action == "wallet_reward_quest_levelup")
+        {
+            auto const* quest = sObjectMgr->GetQuestTemplate(step.get<uint32>("quest"));
+            Require(quest && player->CanRewardQuest(quest, 0, false), "Wallet level-up quest is not rewardable");
+            uint32 const nextXP = player->GetUInt32Value(PLAYER_NEXT_LEVEL_XP);
+            Require(nextXP > 1, "Wallet level-up quest needs a non-max-level actor");
+            player->SetUInt32Value(PLAYER_XP, nextXP - 1);
+            uint8 const beforeLevel = player->GetLevel();
+            int32 const beforeAmount = quest->GetRewOrReqMoney(beforeLevel, LocalLevelScaling::QuestScalingEnabled(player));
+            auto before = Area52::Wallet::ReadAvailableCurrency(*player, 0);
+            Require(bool(before), "Wallet quest initial balance unavailable");
+            player->RewardQuest(quest, 0, player);
+            Require(!player->RequiresWalletRecovery() && player->GetLevel() > beforeLevel,
+                "Wallet quest did not complete its level-up");
+            int32 const afterAmount = quest->GetRewOrReqMoney(player->GetLevel(), LocalLevelScaling::QuestScalingEnabled(player));
+            Require(afterAmount > 0 && beforeAmount != afterAmount,
+                "Wallet quest fixture does not distinguish pre/post-XP money");
+            auto after = Area52::Wallet::ReadAvailableCurrency(*player, 0);
+            Require(after && *after == *before + uint32(afterAmount), "Wallet quest gold used the wrong reward level");
+            Require(!player->CanRewardQuest(quest, 0, false), "Nonrepeatable wallet quest became rewardable twice");
+        }
+        else if (action == "wallet_assert_quest_rewards")
+        {
+            auto const* quest = sObjectMgr->GetQuestTemplate(step.get<uint32>("quest"));
+            Require(quest && player->IsQuestRewarded(quest->GetQuestId()), "Wallet quest completion was not persisted");
+            int32 const amount = quest->GetRewOrReqMoney(player->GetLevel(), LocalLevelScaling::QuestScalingEnabled(player));
+            auto gold = Area52::Wallet::ReadAvailableCurrency(*player, 0);
+            Require(amount > 0 && gold && *gold == step.get<uint64>("base_money") + uint32(amount),
+                "Wallet quest gold was not persisted exactly once");
+            Require(!player->CanRewardQuest(quest, 0, false), "Reloaded wallet quest can be rewarded twice");
+        }
+        else if (action == "wallet_cast_mixed_reward")
+        {
+            uint32 const rewardSpell = step.get<uint32>("spell");
+            Require(rewardSpell == 37085 || rewardSpell == 37086 || rewardSpell == 56902 || rewardSpell == 58494,
+                "Unsupported mixed reward fixture spell");
+            Player* recipient = step.get_optional<std::string>("target") ? GetPlayer(step.get<std::string>("target")) : player;
+            uint32 const item = rewardSpell == 37085 || rewardSpell == 37086 ? 29024 : 43589;
+            uint32 const count = step.get<uint32>("expected_count", rewardSpell == 37085 ? 3 : 1);
+            uint32 const honor = uint32(float(rewardSpell == 56902 ? 3000 : rewardSpell == 58494 ? 1250 : 0) *
+                sWorld->getRate(RATE_HONOR));
+            auto before = Area52::Wallet::ReadAvailableCurrency(*recipient, item);
+            auto beforeHonor = Area52::Wallet::ReadAvailableCurrency(*player, 43308);
+            Require(bool(before) && bool(beforeHonor), "Mixed reward initial wallet unavailable");
+            uint32 const triggers = ProcCounter::CastCount(player, 58931);
+            Require(player->CastSpell(recipient, rewardSpell, TRIGGERED_FULL_MASK) == SPELL_CAST_OK,
+                "Mixed reward native cast failed");
+            Require(!player->RequiresWalletRecovery() && !recipient->RequiresWalletRecovery(),
+                "Mixed reward required recovery");
+            Require(Area52::Wallet::FlushPending(*player) && Area52::Wallet::FlushPending(*recipient),
+                "Mixed reward did not commit");
+            auto after = Area52::Wallet::ReadAvailableCurrency(*recipient, item);
+            auto afterHonor = Area52::Wallet::ReadAvailableCurrency(*player, 43308);
+            Require(bool(after) && *after == *before + count, Acore::StringFormat("Mixed reward currency amount changed: spell={} before={} after={} expectedDelta={}", rewardSpell, *before, after.value_or(0), count));
+            Require(bool(afterHonor) && *afterHonor == *beforeHonor + honor, "Mixed reward honor amount changed");
+            Require(recipient->GetPhysicalItemCount(item, true) == 0, "Mixed reward created physical currency");
+            if (rewardSpell == 56902)
+                Require(ProcCounter::CastCount(player, 58931) == triggers + 1, "Victory reward lost its triggered spell");
+        }
+        else if (action == "wallet_assert_mixed_honor")
+        {
+            auto honor = Area52::Wallet::ReadAvailableCurrency(*player, 43308);
+            uint64 const expected = step.get<uint64>("base", 0) + step.get<uint32>("victories", 1) *
+                uint32(3000.0f * sWorld->getRate(RATE_HONOR)) +
+                uint32(1250.0f * sWorld->getRate(RATE_HONOR));
+            Require(bool(honor) && *honor == expected, "Mixed honor rewards did not survive relog");
+        }
         else if (action == "prepare_quest" || action == "reward_quest")
         {
             Quest const* quest = sObjectMgr->GetQuestTemplate(step.get<uint32>("quest"));
@@ -7777,6 +7993,158 @@ private:
         }
         else if (action == "set_phase")
             player->SetPhaseMask(step.get<uint32>("value", _phase), true);
+        else if (action == "wallet_currency_award")
+        {
+            uint32 const currency = step.get<uint32>("item");
+            Require(currency == ITEM_HONOR_POINTS_ID || currency == ITEM_ARENA_POINTS_ID,
+                "Native award fixture requires honor or arena currency");
+            if (currency == ITEM_HONOR_POINTS_ID)
+                player->ModifyHonorPoints(step.get<int32>("value"));
+            else
+                player->ModifyArenaPoints(step.get<int32>("value"));
+            Require(Area52::Wallet::FlushPending(*player), "Native currency award did not commit");
+        }
+        else if (action == "wallet_fixture_physical_tokens")
+        {
+            Require(player->GetAccountWalletState() && Area52::Wallet::FlushPending(*player),
+                "Physical fixture requires a settled migrated account");
+            uint32 const count = step.get<uint32>("count");
+            uint32 const bound = step.get<uint32>("bound", 0);
+            Require(bound <= count, "Physical fixture bound count exceeds grant");
+            ItemPosCountVec destination;
+            Require(player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destination, 975001, count) == EQUIP_ERR_OK,
+                "Physical token fixture has no inventory space");
+            Require(player->StoreNewItem(destination, 975001, true) != nullptr, "Physical token fixture storage failed");
+            Require(Area52::Wallet::QueuePhysicalReserve(*player, 0, count, bound) == Area52::Wallet::QueueResult::Queued &&
+                Area52::Wallet::FlushPending(*player), "Physical token fixture did not persist with its reserve");
+        }
+        else if (action == "wallet_fixture_mail_tokens")
+        {
+            Require(player->GetAccountWalletState() && Area52::Wallet::FlushPending(*player),
+                "Mail fixture requires a settled migrated account");
+            Player* sender = GetPlayer(step.get<std::string>("target"));
+            uint32 const count = step.get<uint32>("count");
+            uint32 const bound = step.get<uint32>("bound", 0);
+            Require(bound <= count, "Mail fixture bound count exceeds grant");
+            Area52::Wallet::Checkout checkout;
+            Require(Area52::Wallet::PrepareSettlement(realm.Id.Realm, player->GetSession()->GetAccountId(),
+                {{0, 0, 0}}, checkout, {Area52::Wallet::ReserveIntent::Spend, bound, 0, count}) ==
+                Area52::Wallet::CheckoutResult::Ready, "Mail collateral fixture preparation failed");
+            auto transaction = CharacterDatabase.BeginTransaction();
+            auto* item = Item::CreateItem(975001, count, player);
+            Require(item != nullptr, "Mail collateral fixture item failed");
+            item->SaveToDB(transaction);
+            MailDraft draft("Wallet collateral fixture", "Synthetic account only");
+            draft.AddItem(item).AddCOD(step.get<uint32>("cod", 0));
+            auto staged = draft.StagePlayerMailTo(transaction, MailReceiver(player, player->GetGUID().GetCounter()),
+                MailSender(MAIL_NORMAL, sender->GetGUID().GetCounter()), MAIL_CHECK_MASK_NONE, 0);
+            Require(staged && Area52::Wallet::AppendCheckout(transaction, checkout) &&
+                Area52::Wallet::AppendPhysicalOwnershipGuard(transaction, checkout) &&
+                Area52::Wallet::CommitSettlement(transaction, checkout) == Area52::Wallet::SettlementResult::Committed,
+                "Mail collateral fixture failed to commit");
+            draft.PublishStagedMail(*staged, player);
+        }
+        else if (action == "wallet_flush")
+            Require(Area52::Wallet::FlushPending(*player), "Native wallet flush failed");
+        else if (action == "wallet_hard_delete")
+        {
+            auto& actor = _actors.at(id);
+            Require(actor.session.get() == player->GetSession() && actor.accountId == player->GetSession()->GetAccountId(),
+                "Hard deletion fixture account mismatch");
+            Require(Area52::Wallet::FlushPending(*player), "Hard deletion fixture has pending wallet work");
+            auto transaction = CharacterDatabase.BeginTransaction();
+            player->SaveToDB(transaction, false, true);
+            Require(CharacterDatabase.AsyncCommitTransaction(transaction).m_future.get(), "Hard deletion fixture save failed");
+            actor.session->LogoutPlayer(false);
+            Reach(actor, ActorStage::Enumerated);
+            Require(!actor.session->GetPlayer(), "Hard deletion fixture remained online");
+            Player::DeleteFromDB(actor.guid.GetCounter(), actor.accountId, false, true);
+            auto character = CharacterDatabase.Query("SELECT COUNT(*) FROM characters WHERE guid={} AND account={}",
+                actor.guid.GetCounter(), actor.accountId);
+            auto operations = CharacterDatabase.Query("SELECT reserve_before,reserve_after,bound_debit,bound_credit,intent,physical_debit,physical_credit "
+                "FROM area52_account_wallet_reserve_operation WHERE realm_id={} AND account_id={} ORDER BY revision_before LIMIT 30",
+                realm.Id.Realm, actor.accountId);
+            if (operations)
+                do
+                {
+                    auto* f = operations->Fetch();
+                    LOG_INFO("coa", "WALLET_FIXTURE reserve before={} after={} debit={} credit={} intent={} physicalDebit={} physicalCredit={}",
+                        f[0].Get<uint64>(), f[1].Get<uint64>(), f[2].Get<uint64>(), f[3].Get<uint64>(),
+                        f[4].Get<uint8>(), f[5].Get<uint64>(), f[6].Get<uint64>());
+                } while (operations->NextRow());
+            Require(character && character->Fetch()[0].Get<uint64>() == (step.get<bool>("refused", false) ? 1 : 0),
+                Acore::StringFormat("Hard deletion fixture character outcome mismatch: remaining={}", character ? character->Fetch()[0].Get<uint64>() : 999));
+            auto reserve = CharacterDatabase.Query("SELECT reserved FROM area52_account_wallet_reserve WHERE realm_id={} AND account_id={}",
+                realm.Id.Realm, actor.accountId);
+            Require(reserve && reserve->Fetch()[0].Get<uint64>() == step.get<uint64>("expected"),
+                Acore::StringFormat("Hard deletion fixture reserve mismatch: actual={} expected={}", reserve ? reserve->Fetch()[0].Get<uint64>() : 999, step.get<uint64>("expected")));
+            auto balance = CharacterDatabase.Query("SELECT balance FROM area52_account_wallet_balance WHERE realm_id={} AND account_id={} AND currency_id=975001",
+                realm.Id.Realm, actor.accountId);
+            Require(balance && balance->Fetch()[0].Get<uint64>() == step.get<uint64>("value"),
+                "Hard deletion changed authoritative wallet funds");
+        }
+        else if (action == "wallet_token_award")
+            Require(AscensionBazaarTokenCap::Give(player, step.get<uint32>("count")) ==
+                step.get<uint32>("expected"), "Native capped token award outcome mismatch");
+        else if (action == "wallet_admin_refund")
+        {
+            auto* cost = sItemExtendedCostStore.LookupEntry(step.get<uint32>("extended_cost"));
+            Require(cost != nullptr, "Native administrative refund needs valid extended cost");
+            auto result = Area52::Wallet::RefundAdministrativeItem(player, player->GetGUID(),
+                step.get<uint32>("item"), *cost);
+            Require((result == Area52::Wallet::AdminRefundResult::Committed) !=
+                step.get<bool>("refused", false), "Native administrative refund outcome mismatch");
+        }
+        else if (action == "wallet_loot_money")
+        {
+            Loot loot;
+            loot.gold = step.get<uint32>("value");
+            Require(Area52::Wallet::ClaimLootMoney(*player, loot, false) ==
+                Area52::Wallet::LootResult::Committed && !loot.gold, "Native solo loot money did not commit");
+            Require(Area52::Wallet::ClaimLootMoney(*player, loot, false) ==
+                Area52::Wallet::LootResult::Rejected, "Native duplicate empty loot was accepted");
+        }
+        else if (action == "wallet_cache_delivery")
+        {
+            Item* cache = player->GetItemByEntry(step.get<uint32>("item"));
+            Require(cache && cache->GetCount() == 1, "Wallet cache fixture needs one physical cache");
+            Area52CacheAttempt::State attempt;
+            attempt.owner = player->GetGUID().GetCounter();
+            attempt.cache = cache->GetGUID().GetCounter();
+            attempt.request = attempt.cache;
+            attempt.phase = Area52CacheAttempt::Phase::Ready;
+            attempt.offered = step.get<uint32>("reward");
+            attempt.offeredCount = step.get<uint32>("count", 1);
+            attempt.copper = step.get<uint32>("copper", 0);
+            if (auto tokens = step.get_child_optional("tokens"))
+                for (auto const& token : *tokens)
+                    attempt.tokens.push_back({token.second.get<uint32>("item"), token.second.get<uint32>("count")});
+            auto transaction = CharacterDatabase.BeginTransaction();
+            Require(player->AppendInventoryAndGoldSnapshot(transaction), "Cache fixture snapshot unavailable");
+            Require(Area52CacheAttempt::AppendStoredMutation(transaction, std::nullopt, attempt),
+                "Cache fixture attempt invalid");
+            Require(CharacterDatabase.AsyncCommitTransaction(transaction).m_future.get(),
+                "Cache fixture seed commit failed");
+            bool const refused = step.get<bool>("refused", false);
+            Require(AscensionCacheRewards::DeliverReserved(player, attempt, cache) != refused,
+                "Native wallet cache delivery outcome mismatch");
+            auto rows = CharacterDatabase.Query("SELECT owner_guid,cache_guid,request_id,revision,phase,HEX(payload),1 "
+                "FROM mod_area52_cache_attempt WHERE cache_guid={}", attempt.cache);
+            auto saved = Area52CacheAttempt::DecodeStored(rows, attempt.owner, attempt.cache);
+            Require(saved.status == Area52CacheAttempt::ReadStatus::Found && saved.state,
+                "Cache fixture attempt readback missing");
+            Require(saved.state->phase == (refused ? Area52CacheAttempt::Phase::Ready :
+                Area52CacheAttempt::Phase::Delivered), "Cache attempt phase did not match delivery");
+            Require(saved.state->offered == attempt.offered && saved.state->tokens == attempt.tokens &&
+                saved.state->copper == attempt.copper, "Cache selection changed during delivery");
+            auto remaining = CharacterDatabase.Query("SELECT COUNT(*) FROM character_inventory WHERE item={}",
+                attempt.cache);
+            Require(remaining && remaining->Fetch()[0].Get<uint64>() == uint64(refused),
+                "Cache consumption was not durable");
+        }
+        else if (action == "wallet_vanity_purchase")
+            Require(Area52Vanity::Purchase(player, step.get<uint32>("item"), step.get<uint32>("value"), true)
+                != step.get<bool>("refused", false), "Native wallet Vanity purchase outcome mismatch");
         else if (action == "set_money")
             player->SetMoney(step.get<uint32>("value"));
         else if (action == "add_at_login_flag")
@@ -8145,6 +8513,157 @@ private:
             else if (auto const codeActor = step.get_optional<std::string>("code_actor"))
                 packet << _actors.at(*codeActor).name;
             player->GetSession()->HandleGossipSelectOptionOpcode(packet);
+        }
+        else if (action == "buy_item")
+        {
+            Creature* vendor = GetUnit(step.get<std::string>("target"))->ToCreature();
+            Require(vendor != nullptr, "Buy item requires a creature vendor");
+            auto const* items = vendor->GetVendorItems();
+            Require(items != nullptr, "Buy item requires a vendor catalog");
+            uint32 slot = 0;
+            for (; slot < items->GetItemCount(); ++slot)
+                if (auto const* listed = items->GetItem(slot))
+                    if (listed->item == step.get<uint32>("item") &&
+                        listed->ExtendedCost == step.get<uint32>("extended_cost", 0))
+                        break;
+            Require(slot < items->GetItemCount(), "Requested item is absent from vendor catalog");
+            WorldPacket packet(CMSG_BUY_ITEM, 21);
+            packet << vendor->GetGUID() << step.get<uint32>("item") << uint32(slot + 1)
+                   << step.get<uint32>("count", 1) << uint8(0);
+            Require(DeliverToSession(player, packet) != nullptr, "No native merchant handler dispatched");
+        }
+        else if (action == "wallet_vendor_roundtrip")
+        {
+            Creature* vendor = GetGiver(player, step.get<uint32>("entry"));
+            Item* item = player->GetItemByEntry(step.get<uint32>("item"));
+            Require(vendor && item, "Vendor roundtrip requires a reachable vendor and physical item");
+            uint32 const count = step.get<uint32>("count");
+            Require(count && count <= item->GetCount(), "Invalid vendor roundtrip quantity");
+            if (step.get<bool>("high_balance", false))
+            {
+                auto balance = Area52::Wallet::ReadAvailableCurrency(*player, 0);
+                Require(bool(balance) && *balance <= 5000000000ULL, "Vendor seed balance invalid");
+                Require(Area52::Wallet::QueueCurrency(*player, 0, 0, 5000000000ULL - *balance) ==
+                    Area52::Wallet::QueueResult::Queued && Area52::Wallet::FlushPending(*player),
+                    "Vendor synthetic high balance failed");
+            }
+            auto before = Area52::Wallet::ReadAvailableCurrency(*player, 0);
+            uint32 const beforeItems = player->GetPhysicalItemCount(item->GetEntry(), true);
+            uint32 const itemEntry = item->GetEntry();
+            WorldPacket sellPacket(CMSG_SELL_ITEM, 20);
+            sellPacket << vendor->GetGUID() << item->GetGUID() << count;
+            WorldPackets::Item::SellItem sell(std::move(sellPacket));
+            sell.Read();
+            player->GetSession()->HandleSellItemOpcode(sell);
+            Require(!player->RequiresWalletRecovery(), "Vendor sale required recovery");
+            uint32 slot = BUYBACK_SLOT_END;
+            for (uint32 candidate = BUYBACK_SLOT_START; candidate < BUYBACK_SLOT_END; ++candidate)
+                if (Item* sold = player->GetItemFromBuyBackSlot(candidate))
+                    if (sold->GetEntry() == itemEntry && sold->GetCount() == count)
+                    {
+                        Require(slot == BUYBACK_SLOT_END, "Vendor fixture found ambiguous buyback item");
+                        slot = candidate;
+                    }
+            Require(slot != BUYBACK_SLOT_END, "Vendor sale did not create buyback entry");
+            uint32 const price = player->GetUInt32Value(PLAYER_FIELD_BUYBACK_PRICE_1 + slot - BUYBACK_SLOT_START);
+            uint32 const soldGuid = player->GetItemFromBuyBackSlot(slot)->GetGUID().GetCounter();
+            auto afterSale = Area52::Wallet::ReadAvailableCurrency(*player, 0);
+            Require(bool(before) && bool(afterSale) && *afterSale == *before + price,
+                "Vendor sale wallet credit mismatch");
+            Require(player->GetPhysicalItemCount(itemEntry, true) == beforeItems - count,
+                "Vendor sale inventory quantity mismatch");
+            auto recovery = CharacterDatabase.Query("SELECT COUNT(*) FROM recovery_item_snapshot WHERE owner_guid={} "
+                "AND original_guid={} AND source=2 AND item_count={} AND price={}",
+                player->GetGUID().GetCounter(), soldGuid, count, price);
+            Require(recovery && recovery->Fetch()[0].Get<uint64>() == 1, "Vendor exact recovery snapshot missing");
+            auto buyback = [&]()
+            {
+                WorldPacket buyPacket(CMSG_BUYBACK_ITEM, 12);
+                buyPacket << vendor->GetGUID() << slot;
+                WorldPackets::Item::BuybackItem buy(std::move(buyPacket));
+                buy.Read();
+                player->GetSession()->HandleBuybackItem(buy);
+            };
+            buyback();
+            Require(!player->RequiresWalletRecovery() && !player->GetItemFromBuyBackSlot(slot),
+                "Vendor buyback did not consume its source slot");
+            auto afterBuy = Area52::Wallet::ReadAvailableCurrency(*player, 0);
+            Require(bool(afterBuy) && *afterBuy == *before && player->GetPhysicalItemCount(itemEntry, true) == beforeItems,
+                "Vendor buyback did not restore exact funds and inventory");
+            recovery = CharacterDatabase.Query("SELECT COUNT(*) FROM recovery_item_snapshot WHERE owner_guid={} "
+                "AND original_guid={} AND source=2", player->GetGUID().GetCounter(), soldGuid);
+            Require(recovery && recovery->Fetch()[0].Get<uint64>() == 0, "Vendor buyback retained recovery snapshot");
+            buyback();
+            auto afterRepeat = Area52::Wallet::ReadAvailableCurrency(*player, 0);
+            Require(bool(afterRepeat) && *afterRepeat == *before && player->GetPhysicalItemCount(itemEntry, true) == beforeItems,
+                "Repeated buyback duplicated delivery or charged money");
+        }
+        else if (action == "wallet_seed_physical_currency")
+        {
+            uint32 const entry = step.get<uint32>("item");
+            uint32 const count = step.get<uint32>("count");
+            Require((entry == 975001 || entry == 43307) && count && count <= 100,
+                "Physical trade currency seed is outside the synthetic allowlist");
+            Require(Area52::Wallet::FlushPending(*player) && player->GetPhysicalItemCount(entry, true) == 0,
+                "Physical trade currency fixture needs empty physical ownership");
+            auto before = Area52::Wallet::ReadAvailableCurrency(*player, entry);
+            ItemPosCountVec destinations;
+            Require(player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, entry, count) == EQUIP_ERR_OK,
+                "Physical trade currency fixture cannot fit");
+            Item* item = player->StoreNewItem(destinations, entry, true, 0, true);
+            Require(item && item->CanBeTraded(false, true), "Retained currency is not natively tradable");
+            auto transaction = CharacterDatabase.BeginTransaction();
+            player->SaveToDB(transaction, false, false);
+            Require(CharacterDatabase.AsyncCommitTransaction(transaction).m_future.get() &&
+                Area52::Wallet::ResolvePending(*player, true), "Physical currency fixture did not persist");
+            auto after = Area52::Wallet::ReadAvailableCurrency(*player, entry);
+            Require(bool(before) && bool(after) && *before == *after && player->GetPhysicalItemCount(entry, true) == count,
+                "Physical currency fixture changed ledger balance or materialized the wrong count");
+        }
+        else if (action == "wallet_trade_physical_currency")
+        {
+            Player* recipient = GetPlayer(step.get<std::string>("target"));
+            uint32 const entry = step.get<uint32>("item");
+            Item* item = player->GetItemByEntry(entry);
+            Require(item && item->CanBeTraded(false, true) && player != recipient,
+                "Physical currency trade requires a native tradable source and separate recipient");
+            uint32 const count = item->GetCount();
+            uint32 const sourceGuid = item->GetGUID().GetCounter();
+            auto senderBefore = Area52::Wallet::ReadAvailableCurrency(*player, entry);
+            auto receiverBefore = Area52::Wallet::ReadAvailableCurrency(*recipient, entry);
+            Require(bool(senderBefore) && bool(receiverBefore) && player->GetPhysicalItemCount(entry, true) == count &&
+                recipient->GetPhysicalItemCount(entry, true) == 0, "Physical currency trade fixture is ambiguous");
+            uint8 const bag = item->GetBagSlot();
+            uint8 const slot = item->GetSlot();
+            WorldPacket initiate(CMSG_INITIATE_TRADE, 8);
+            initiate << recipient->GetGUID();
+            Require(DeliverToSession(player, initiate) != nullptr, "Initiate trade handler unavailable");
+            WorldPacket begin(CMSG_BEGIN_TRADE, 0);
+            Require(DeliverToSession(recipient, begin) != nullptr, "Begin trade handler unavailable");
+            WorldPacket offer(CMSG_SET_TRADE_ITEM, 3);
+            offer << uint8(0) << bag << slot;
+            Require(DeliverToSession(player, offer) != nullptr, "Set trade item handler unavailable");
+            auto accept = [&](Player* actor)
+            {
+                WorldPacket packet(CMSG_ACCEPT_TRADE, 0);
+                Require(DeliverToSession(actor, packet) != nullptr, "Accept trade handler unavailable");
+            };
+            accept(player);
+            accept(recipient);
+            Require(!player->RequiresWalletRecovery() && !recipient->RequiresWalletRecovery() &&
+                !player->GetTradeData() && !recipient->GetTradeData(), "Physical currency trade did not complete");
+            auto senderAfter = Area52::Wallet::ReadAvailableCurrency(*player, entry);
+            auto receiverAfter = Area52::Wallet::ReadAvailableCurrency(*recipient, entry);
+            Require(bool(senderAfter) && bool(receiverAfter) && *senderAfter == *senderBefore &&
+                *receiverAfter == *receiverBefore + count, "Physical currency trade ledger amount mismatch");
+            Require(player->GetPhysicalItemCount(entry, true) == 0 && recipient->GetPhysicalItemCount(entry, true) == 0,
+                "Physical currency trade left a duplicate item");
+            auto source = CharacterDatabase.Query("SELECT COUNT(*) FROM item_instance WHERE guid={}", sourceGuid);
+            Require(source && source->Fetch()[0].Get<uint64>() == 0, "Physical currency trade source remained persisted");
+            accept(player);
+            accept(recipient);
+            auto repeated = Area52::Wallet::ReadAvailableCurrency(*recipient, entry);
+            Require(bool(repeated) && *repeated == *receiverAfter, "Repeated trade acceptance duplicated currency");
         }
         else if (action == "sell_item")
         {

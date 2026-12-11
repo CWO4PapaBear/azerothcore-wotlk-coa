@@ -98,7 +98,10 @@ bool TransactionTask::Execute()
     int errorCode = TryExecute();
 
     if (!errorCode)
+    {
+        m_trans->Complete(true);
         return true;
+    }
 
     if (errorCode == ER_LOCK_DEADLOCK)
     {
@@ -113,7 +116,10 @@ bool TransactionTask::Execute()
             for (Milliseconds loopDuration{}, startMSTime = GetTimeMS(); loopDuration <= DEADLOCK_MAX_RETRY_TIME_MS; loopDuration = GetMSTimeDiffToNow(startMSTime))
             {
                 if (!TryExecute())
+                {
+                    m_trans->Complete(true);
                     return true;
+                }
 
                 LOG_WARN("sql.sql", "Deadlocked SQL Transaction, retrying. Loop timer: {} ms, Thread Id: {}", loopDuration.count(), threadId);
             }
@@ -123,6 +129,7 @@ bool TransactionTask::Execute()
     }
 
     // Clean up now.
+    m_trans->Complete(false);
     CleanupOnFailure();
 
     return false;
@@ -143,6 +150,7 @@ bool TransactionWithResultTask::Execute()
     int errorCode = TryExecute();
     if (!errorCode)
     {
+        m_trans->Complete(true);
         m_result.set_value(true);
         return true;
     }
@@ -161,6 +169,7 @@ bool TransactionWithResultTask::Execute()
             {
                 if (!TryExecute())
                 {
+                    m_trans->Complete(true);
                     m_result.set_value(true);
                     return true;
                 }
@@ -173,6 +182,7 @@ bool TransactionWithResultTask::Execute()
     }
 
     // Clean up now.
+    m_trans->Complete(false);
     CleanupOnFailure();
     m_result.set_value(false);
 

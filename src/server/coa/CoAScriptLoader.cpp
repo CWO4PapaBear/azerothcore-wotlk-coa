@@ -36,6 +36,7 @@ void AddAscensionVeiledShadowsScripts();
 void AddAscensionSavageCombatScripts();
 
 void AddAscensionCompatScripts();
+void AddArea52WalletScripts();
 void AddSC_AscensionRunSpeed();
 void AddSC_XPHotspots();
 void AddSC_Area52WorldforgedAcquisition();
@@ -507,6 +508,7 @@ void AddCoAScripts()
     AddSC_AscensionReaperDirge();
     AddAscensionTinkerOverloadScripts();
     AddAscensionCompatScripts();
+    AddArea52WalletScripts();
     AddSC_AscensionRunSpeed();
     AddAscensionTravelPermitScripts();
     AddAscensionBarbarianCompletionScripts();

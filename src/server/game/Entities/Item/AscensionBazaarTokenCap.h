@@ -3,6 +3,7 @@
 #define ASCENSION_BAZAAR_TOKEN_CAP_H
 
 #include "Define.h"
+#include "DatabaseEnvFwd.h"
 #include <string>
 
 class Player;
@@ -10,6 +11,25 @@ class Player;
 namespace AscensionBazaarTokenCap
 {
 constexpr uint32 TOKEN_ITEM = 975001;
+
+struct Reservation
+{
+    uint32 account = 0;
+    uint64 lease = 0;
+    uint32 beforeStart = 0;
+    uint32 beforeEarned = 0;
+    uint32 afterStart = 0;
+    uint32 afterEarned = 0;
+    uint32 allowed = 0;
+    Reservation() = default;
+    Reservation(Reservation const&) = delete;
+    Reservation& operator=(Reservation const&) = delete;
+    ~Reservation();
+};
+
+bool Reserve(Player* player, uint32 count, Reservation& reservation);
+bool AppendReservation(CharacterDatabaseTransaction transaction, Reservation const& reservation);
+bool ConfirmReservation(Player* player, Reservation& reservation);
 
 uint32 GetCap();
 void WarmAccount(Player* player);

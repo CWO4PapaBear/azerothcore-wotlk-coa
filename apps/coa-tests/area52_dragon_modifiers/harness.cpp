@@ -11,6 +11,8 @@ struct Unit{unsigned healthPct=100;bool HealthBelowPct(unsigned n) const{return 
 bool AuraAlsoModifiesCastingTime(Aura*){return false;}
 float CalculatePct(float base,float n){return base*n/100;}
 bool close(float a,float b){return std::abs(a-b)<.0002;}
+struct Player;
+bool Area52ToxicAmmoApplies(Player*,void*,Unit const*){assert(false);return false;}
 struct Player{bool MatchesSpellInteraction(int spell,int original){return spell==original;}bool HasSpellModApplied(SpellModifier*,void*){return true;}void ApplyModToSpell(SpellModifier*,void*){}
 float calc(int op,float basevalue,std::initializer_list<SpellModifier> mods,int spellId=0,Unit*victim=nullptr){float totalmul=1;int totalflat=0,shadowReach=0,similarRange=0;void*spell=nullptr;bool temporaryPet=false;@LAMBDA@ for(auto mod:mods)calculateSpellMod(&mod);@END@ return basevalue;}};
 int main(){Player player;@TESTS@

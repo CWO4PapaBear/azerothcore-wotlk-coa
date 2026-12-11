@@ -63,8 +63,11 @@ public:
     bool LoadStoredLoot(Item* item, Player* player);
 
     void RemoveStoredLootItem(ObjectGuid containerGUID, uint32 itemid, uint32 count, Loot* loot, uint32 itemIndex);
+    bool AppendStoredLootRemoval(CharacterDatabaseTransaction const& transaction,
+        ObjectGuid container, uint32 item, uint32 count, uint32 index);
+    void ForgetStoredLootRemoval(ObjectGuid container, uint32 item, uint32 count, uint32 index, Loot const& loot);
     void RemoveStoredLootMoney(ObjectGuid containerGUID, Loot* loot);
-    void RemoveStoredLoot(ObjectGuid containerGUID);
+    void RemoveStoredLoot(ObjectGuid containerGUID, CharacterDatabaseTransaction transaction = nullptr);
 
 private:
     LootItemContainer lootItemStore;

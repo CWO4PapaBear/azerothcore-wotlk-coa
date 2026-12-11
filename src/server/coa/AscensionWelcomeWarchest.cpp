@@ -1,4 +1,10 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
+#include "Area52WalletSettlement.h"
+#include "Area52WalletCurrencyCatalog.h"
+#include "Area52WalletSnapshot.h"
+#include "Realm.h"
+#include <memory>
+#include <map>
 #include "AscensionBazaarTokenReserve.h"
 #include "AscensionWildcard.h"
 #include "AscensionFreePick.h"
@@ -190,6 +196,109 @@ void FlushMailQueue(Player* player, std::vector<Item*> const& mailQueue,
     CharacterDatabase.CommitTransaction(trans);
 }
 
+bool OpenWalletWarchest(Player* player, Item* chest)
+{
+    using namespace Area52::Wallet;
+    if (!AscensionFreePick::Applies(player) || player->GetSession()->IsBot())
+        return false;
+    if (player->RequiresWalletRecovery())
+        return true;
+    std::vector<ChestReward> rewards(std::begin(CHEST_REWARDS), std::end(CHEST_REWARDS));
+    rewards.push_back({player->GetTeamId() == TEAM_HORDE ? SCROLL_OF_RETREAT_HORDE : SCROLL_OF_RETREAT_ALLIANCE, 1});
+    std::map<std::uint32_t, Amount> credits;
+    for (auto& reward : rewards)
+    {
+        if (reward.Entry == 134995)
+            reward.Entry = 98457;
+        if (!sObjectMgr->GetItemTemplate(reward.Entry))
+            return true;
+        if (IsSharedItemCurrency(reward.Entry))
+        {
+            Amount sum;
+            if (Apply(credits[reward.Entry], 0, reward.Count, sum) != Result::Success)
+                return true;
+            credits[reward.Entry] = sum;
+        }
+    }
+    if (!credits[BazaarToken])
+        return true;
+    std::vector<Mutation> changes;
+    for (auto const& [entry, count] : credits)
+        if (count)
+            changes.push_back({entry, 0, count});
+    Checkout checkout;
+    auto prepared = PrepareSettlement(realm.Id.Realm, player->GetSession()->GetAccountId(), changes,
+        checkout, {ReserveIntent::Spend, credits[BazaarToken]});
+    if (prepared == CheckoutResult::Legacy)
+        return false;
+    if (prepared != CheckoutResult::Ready)
+        return true;
+    auto recover = [&]()
+    {
+        player->RequireWalletRecovery();
+        player->GetSession()->KickPlayer("Wallet Warchest requires inventory reload");
+        return true;
+    };
+    auto transaction = CharacterDatabase.BeginTransaction();
+    std::vector<std::pair<Item*, std::uint32_t>> deliveries;
+    std::vector<std::unique_ptr<Item>> mailed;
+    for (auto const& reward : rewards)
+    {
+        if (IsSharedItemCurrency(reward.Entry))
+            continue;
+        ItemPosCountVec destination;
+        if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destination, reward.Entry, reward.Count) == EQUIP_ERR_OK)
+        {
+            auto* item = player->StoreNewItem(destination, reward.Entry, true);
+            if (!item)
+                return recover();
+            deliveries.emplace_back(item, reward.Count);
+            continue;
+        }
+        auto* proto = sObjectMgr->GetItemTemplate(reward.Entry);
+        std::uint32_t remaining = reward.Count;
+        while (remaining)
+        {
+            auto count = std::min(remaining, std::max<std::uint32_t>(1, proto->GetMaxStackSize()));
+            std::unique_ptr<Item> item(Item::CreateItem(reward.Entry, count));
+            if (!item)
+                return recover();
+            item->SaveToDB(transaction);
+            mailed.push_back(std::move(item));
+            remaining -= count;
+        }
+    }
+    std::vector<std::unique_ptr<MailDraft>> drafts;
+    std::vector<StagedMail> staged;
+    for (std::size_t index = 0; index < mailed.size(); index += MAX_MAIL_ITEMS)
+    {
+        auto draft = std::make_unique<MailDraft>("Conquest of Azeroth - Elite Warchest",
+            "Your bags were full, so part of your warchest was sent by mail.");
+        auto end = std::min(index + std::size_t(MAX_MAIL_ITEMS), mailed.size());
+        for (std::size_t item = index; item < end; ++item)
+            draft->AddItem(mailed[item].get());
+        auto mail = draft->StagePlayerMailTo(transaction, MailReceiver(player), MailSender(player), MAIL_CHECK_MASK_NONE, 0);
+        if (!mail)
+            return recover();
+        staged.push_back(*mail);
+        drafts.push_back(std::move(draft));
+    }
+    std::uint32_t count = 1;
+    player->DestroyItemCount(chest, count, true);
+    if (count || !player->AppendInventoryAndGoldSnapshot(transaction) || !AppendCheckout(transaction, checkout))
+        return recover();
+    if (CommitSettlement(transaction, checkout) != SettlementResult::Committed)
+        return recover();
+    for (auto& item : mailed)
+        item.release();
+    for (std::size_t index = 0; index < drafts.size(); ++index)
+        drafts[index]->PublishStagedMail(staged[index], player);
+    for (auto const& [item, delivered] : deliveries)
+        player->SendNewItem(item, delivered, true, false);
+    NotifyWalletChanged(*player->GetSession());
+    return true;
+}
+
 class item_coa_elite_warchest : public ItemScript
 {
 public:
@@ -197,6 +306,8 @@ public:
 
     bool OnUse(Player* player, Item* item, SpellCastTargets const&) override
     {
+        if (OpenWalletWarchest(player, item))
+            return true;
         std::vector<Item*> mailQueue;
         for (ChestReward const& reward : CHEST_REWARDS)
             DeliverOrQueueMail(player, mailQueue,

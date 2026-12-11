@@ -27,6 +27,7 @@
 
 #include "EtherealBazaar.h"
 
+#include "Area52WalletPending.h"
 #include "AscensionBazaarTokenCap.h"
 #include "CoATestZoneBonus.h"
 #include "Configuration/Config.h"
@@ -136,6 +137,11 @@ namespace
         ItemTemplate const* token = sObjectMgr->GetItemTemplate(BAZAAR_TOKEN_ITEM);
         if (!token)
             return;
+        if (Area52::Wallet::UsesSharedCurrency(*player, BAZAAR_TOKEN_ITEM))
+        {
+            AscensionBazaarTokenCap::Give(player, amount);
+            return;
+        }
         amount = AscensionBazaarTokenCap::Claim(player, amount);
         if (!amount)
             return;

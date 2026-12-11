@@ -1,3 +1,7 @@
+#include "../../coa/Area52WalletBoundReserveDatabase.h"
+#include "ObjectAccessor.h"
+#include "../../coa/Area52WalletMailItem.h"
+#include <limits>
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -15,7 +19,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "../../coa/Area52WalletSettlement.h"
+#include "../../coa/Area52WalletSnapshot.h"
+#include "../../coa/AscensionFreePick.h"
+#include "Realm.h"
 #include "AccountMgr.h"
+#include "../../coa/Area52WalletMail.h"
 #include "AscensionBazaarTokenReserve.h"
 #include "Chat.h"
 #include "RBAC.h"
@@ -37,6 +46,99 @@
 #include "WorldSession.h"
 
 #define MAX_INBOX_CLIENT_CAPACITY 50
+
+namespace
+{
+bool HandleWalletCollateralMail(Player* player, Mail* mail, bool returning)
+{
+    if (!player->GetAccountWalletState() || !mail || !mail->HasItems())
+        return false;
+    Area52::Wallet::Amount tokens = 0;
+    std::vector<Item*> items;
+    auto reject = [&]()
+    {
+        player->SendMailResult(mail->messageID, returning ? MAIL_RETURNED_TO_SENDER : MAIL_DELETED,
+            MAIL_ERR_INTERNAL_ERROR);
+        return true;
+    };
+    for (auto const& info : mail->items)
+    {
+        auto* item = player->GetMItem(info.item_guid);
+        if (!item)
+            return reject();
+        items.push_back(item);
+        if (item->GetEntry() == Area52::Wallet::BazaarToken)
+            tokens += item->GetCount();
+    }
+    if (!tokens)
+        return false;
+    if (player->RequiresWalletRecovery() || player->IsBeingTeleportedFar())
+        return reject();
+    bool const returnable = returning && mail->messageType == MAIL_NORMAL && mail->sender;
+    auto* receiver = returnable ? ObjectAccessor::FindPlayerByLowGUID(mail->sender) : nullptr;
+    uint32 const receiverAccount = receiver ? receiver->GetSession()->GetAccountId() :
+        returnable ? sCharacterCache->GetCharacterAccountIdByGuid(ObjectGuid(HighGuid::Player, mail->sender)) : 0;
+    bool const deliver = returnable && receiverAccount;
+    bool const sameAccount = deliver && receiverAccount == player->GetSession()->GetAccountId();
+    Area52::Wallet::ReserveRequest request;
+    if (!sameAccount)
+        request = {deliver ? Area52::Wallet::ReserveIntent::Transfer : Area52::Wallet::ReserveIntent::Deletion,
+            0, tokens, 0};
+    Area52::Wallet::Checkout checkout;
+    if (Area52::Wallet::PrepareSettlement(realm.Id.Realm, player->GetSession()->GetAccountId(),
+        {{0, 0, 0}}, checkout, request) != Area52::Wallet::CheckoutResult::Ready)
+        return reject();
+    auto transaction = CharacterDatabase.BeginTransaction();
+    if (!Area52::Wallet::AppendCheckout(transaction, checkout))
+        return reject();
+    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_DEL_MAIL_BY_ID);
+    statement->SetData(0, mail->messageID);
+    transaction->Append(statement);
+    statement = CharacterDatabase.GetPreparedStatement(CHAR_DEL_MAIL_ITEM_BY_ID);
+    statement->SetData(0, mail->messageID);
+    transaction->Append(statement);
+    MailDraft draft(mail->subject, mail->body);
+    Optional<StagedMail> staged;
+    if (deliver)
+    {
+        for (auto* item : items)
+            draft.AddItem(item);
+        draft.AddMoney(mail->money);
+        if (!draft.StageReturnToSender(transaction, mail->receiver, mail->sender, staged) || !staged)
+        {
+            transaction->Invalidate();
+            player->RequireWalletRecovery();
+            player->GetSession()->KickPlayer("Wallet collateral return requires reload");
+            return reject();
+        }
+    }
+    else
+        for (auto* item : items)
+            Item::DeleteFromDB(transaction, item->GetGUID().GetCounter());
+    if (!Area52::Wallet::AppendPhysicalOwnershipGuard(transaction, checkout) ||
+        Area52::Wallet::CommitSettlement(transaction, checkout) != Area52::Wallet::SettlementResult::Committed)
+    {
+        transaction->Invalidate();
+        player->RequireWalletRecovery();
+        player->GetSession()->KickPlayer("Wallet collateral mail requires reload");
+        return reject();
+    }
+    uint32 const id = mail->messageID;
+    for (auto const& info : mail->items)
+        player->RemoveMItem(info.item_guid);
+    player->RemoveMail(id);
+    if (staged)
+        draft.PublishStagedMail(*staged, receiver);
+    else
+        for (auto* item : items)
+            delete item;
+    delete mail;
+    sMailMgr->OnMailDeleted(player->GetGUID().GetCounter());
+    Area52::Wallet::NotifyWalletChanged(*player->GetSession());
+    player->SendMailResult(id, returning ? MAIL_RETURNED_TO_SENDER : MAIL_DELETED, MAIL_OK);
+    return true;
+}
+}
 
 bool WorldSession::CanOpenMailBox(ObjectGuid guid)
 {
@@ -176,7 +278,23 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
         return;
     }
 
-    if (!player->HasEnoughMoney(reqmoney))
+    Area52::Wallet::Checkout walletCheckout;
+    auto walletStatus = Area52::Wallet::CheckoutResult::Legacy;
+    if (player->RequiresWalletRecovery() || reqmoney > uint32(std::numeric_limits<int32>::max()))
+    {
+        player->SendMailResult(0, MAIL_SEND, MAIL_ERR_INTERNAL_ERROR);
+        return;
+    }
+    if (reqmoney && AscensionFreePick::Applies(player) && !IsBot())
+        walletStatus = Area52::Wallet::PrepareSettlement(realm.Id.Realm, GetAccountId(), {{0, reqmoney, 0}}, walletCheckout);
+    if (walletStatus == Area52::Wallet::CheckoutResult::Unavailable ||
+        walletStatus == Area52::Wallet::CheckoutResult::Rejected)
+    {
+        player->SendMailResult(0, MAIL_SEND, MAIL_ERR_NOT_ENOUGH_MONEY);
+        return;
+    }
+    bool const sharedWallet = walletStatus == Area52::Wallet::CheckoutResult::Ready;
+    if (!sharedWallet && !player->HasEnoughMoney(reqmoney))
     {
         player->SendMailResult(0, MAIL_SEND, MAIL_ERR_NOT_ENOUGH_MONEY);
         return;
@@ -310,7 +428,27 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
         }
     }
 
-    player->SendMailResult(0, MAIL_SEND, MAIL_OK);
+    uint64 walletTokenTransfer = 0;
+    if (GetAccountId() != rc_account)
+        for (uint8 index = 0; index < items_count; ++index)
+            if (items[index]->GetEntry() == AscensionBazaarTokenReserve::TOKEN_ITEM)
+                walletTokenTransfer += items[index]->GetCount();
+    if (sharedWallet)
+    {
+        int32 charged = -int32(reqmoney);
+        sScriptMgr->OnPlayerMoneyChanged(player, charged);
+        if (charged >= 0 || charged == std::numeric_limits<int32>::min() ||
+            Area52::Wallet::PrepareSettlement(realm.Id.Realm, GetAccountId(),
+                {{0, uint32(-charged), 0}}, walletCheckout,
+                {Area52::Wallet::ReserveIntent::Transfer, 0, walletTokenTransfer, 0}) !=
+                    Area52::Wallet::CheckoutResult::Ready)
+        {
+            player->SendMailResult(0, MAIL_SEND, MAIL_ERR_INTERNAL_ERROR);
+            return;
+        }
+    }
+    else
+        player->SendMailResult(0, MAIL_SEND, MAIL_OK);
 
     if (HasPermission(rbac::RBAC_PERM_LOG_GM_TRADE))
     {
@@ -331,8 +469,11 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
         }
     }
 
-    player->ModifyMoney(-int32(reqmoney));
-    player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GOLD_SPENT_FOR_MAIL, cost);
+    if (!sharedWallet)
+    {
+        player->ModifyMoney(-int32(reqmoney));
+        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GOLD_SPENT_FOR_MAIL, cost);
+    }
 
     bool needItemDelay = false;
 
@@ -384,13 +525,35 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
         COD = 0;
 
     // will delete item or place to receiver mail list
-    draft
-    .AddMoney(money)
-    .AddCOD(COD)
-    .SendMailTo(trans, MailReceiver(receive, receiverGuid.GetCounter()), MailSender(player), body.empty() ? MAIL_CHECK_MASK_COPIED : MAIL_CHECK_MASK_HAS_BODY, deliver_delay);
-
-    player->SaveInventoryAndGoldToDB(trans);
-    CharacterDatabase.CommitTransaction(trans);
+    draft.AddMoney(money).AddCOD(COD);
+    if (sharedWallet)
+    {
+        auto staged = draft.StagePlayerMailTo(trans, MailReceiver(receive, receiverGuid.GetCounter()), MailSender(player),
+            body.empty() ? MAIL_CHECK_MASK_COPIED : MAIL_CHECK_MASK_HAS_BODY, deliver_delay);
+        player->SaveInventoryAndGoldToDB(trans);
+        auto result = Area52::Wallet::SettlementResult::Rejected;
+        if (staged && Area52::Wallet::AppendCheckout(trans, walletCheckout))
+            result = Area52::Wallet::CommitSettlement(trans, walletCheckout);
+        if (result != Area52::Wallet::SettlementResult::Committed)
+        {
+            player->RequireWalletRecovery();
+            draft.DiscardItems();
+            player->SendMailResult(0, MAIL_SEND, MAIL_ERR_INTERNAL_ERROR);
+            KickPlayer("Wallet outgoing mail requires inventory reload");
+            return;
+        }
+        draft.PublishStagedMail(*staged, ObjectAccessor::FindConnectedPlayer(receiverGuid));
+        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GOLD_SPENT_FOR_MAIL, cost);
+        Area52::Wallet::NotifyWalletChanged(*this);
+        player->SendMailResult(0, MAIL_SEND, MAIL_OK);
+    }
+    else
+    {
+        draft.SendMailTo(trans, MailReceiver(receive, receiverGuid.GetCounter()), MailSender(player),
+            body.empty() ? MAIL_CHECK_MASK_COPIED : MAIL_CHECK_MASK_HAS_BODY, deliver_delay);
+        player->SaveInventoryAndGoldToDB(trans);
+        CharacterDatabase.CommitTransaction(trans);
+    }
 
     LOG_INFO("entities.player.mail", "Mail: Account: {} (IP: {}), Player [{}] ({}) sent mail to Player [{}] ({}): subject='{}', body='{}', {} copper, {} COD copper, sent item(s) [{}]",
         GetAccountId(), GetRemoteAddress(), player->GetName(), player->GetGUID().GetCounter(),
@@ -444,6 +607,8 @@ void WorldSession::HandleMailDelete(WorldPacket& recvData)
             return;
         }
 
+        if (HandleWalletCollateralMail(player, m, false))
+            return;
         m->state = MAIL_STATE_DELETED;
 
         sMailMgr->OnMailDeleted(player->GetGUID().GetCounter());
@@ -487,6 +652,9 @@ void WorldSession::HandleMailReturnToSender(WorldPacket& recvData)
         player->SendMailResult(mailId, MAIL_RETURNED_TO_SENDER, MAIL_ERR_INTERNAL_ERROR);
         return;
     }
+
+    if (HandleWalletCollateralMail(player, m, true))
+        return;
 
     //we can return mail now
     //so firstly delete the old one
@@ -566,6 +734,15 @@ void WorldSession::HandleMailTakeItem(WorldPacket& recvData)
         player->SendMailResult(mailId, MAIL_ITEM_TAKEN, MAIL_ERR_INTERNAL_ERROR);
         return;
     }
+
+    Item* walletItem = player->GetMItem(itemLowGuid);
+    if (!walletItem)
+    {
+        player->SendMailResult(mailId, MAIL_ITEM_TAKEN, MAIL_ERR_INTERNAL_ERROR);
+        return;
+    }
+    if (Area52::Wallet::HandleWalletMailItem(*player, *m, *walletItem))
+        return;
 
     // prevent cheating with skip client money check
     if (!player->HasEnoughMoney(m->COD))
@@ -664,6 +841,14 @@ void WorldSession::HandleMailTakeMoney(WorldPacket& recvData)
     if (!m || m->state == MAIL_STATE_DELETED || m->deliver_time > GameTime::GetGameTime().count())
     {
         player->SendMailResult(mailId, MAIL_MONEY_TAKEN, MAIL_ERR_INTERNAL_ERROR);
+        return;
+    }
+
+    auto walletClaim = Area52::Wallet::ClaimMailMoney(*player, *m);
+    if (walletClaim != Area52::Wallet::MailClaimResult::Legacy)
+    {
+        player->SendMailResult(mailId, MAIL_MONEY_TAKEN,
+            walletClaim == Area52::Wallet::MailClaimResult::Committed ? MAIL_OK : MAIL_ERR_INTERNAL_ERROR);
         return;
     }
 

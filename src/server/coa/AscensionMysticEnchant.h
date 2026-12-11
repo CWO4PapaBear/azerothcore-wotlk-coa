@@ -11,6 +11,7 @@ class Player;
 
 namespace AscensionMysticEnchant
 {
+std::uint32_t LocustViperCast(Player const* player, std::uint32_t spell);
 bool BuffSourcesReady(Player const* player);
 bool CanRetainBuffSource(Player const* player, std::uint32_t spell);
 bool PreparePrestigeReset(Player* player, std::uint32_t& specialization, std::string& error);

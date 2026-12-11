@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import subprocess,tempfile,struct
 r=Path(__file__).resolve().parents[3]
@@ -7,11 +8,11 @@ def block(s,m):
  return s[a:i]
 s=(r/'src/server/coa/Area52ConsecratedStrikes.inc').read_text().replace(' override','')
 pal=(r/'src/server/scripts/Spells/spell_paladin.cpp').read_text();pal=pal[pal.index('class spell_pal_seal_of_command_aura'):]
-source=(r/'src/server/coa/AscensionMysticEnchant.cpp').read_text();a=source.index('bool const rankDue = grant.Enchant == 965295');b=source.index(';',a)+1
+source=(r/'src/server/coa/AscensionMysticEnchant.cpp').read_text();a=source.index('bool const rankDue =',source.index('for (auto const& grant : SpellGrants)'));b=source.index(';',a)+1
 epics=(r/'src/server/coa/AscensionMysticKnightEpics.cpp').read_text();start=epics.index('    new ConsecratedStrikesCasts();');end=epics.index('    new ConsecratedWeaponHits();',start)
 code=Path(__file__).with_name('harness.cpp').read_text().replace('@PRODUCTION@',s).replace('@SEAL@',block(pal,'void HandleProc(')).replace('@LEVEL@',source[a:b]).replace('@REGISTER@',epics[start:end])
 def rows(name):
- b=(Path('/data/dbc')/name).read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b);return [struct.unpack_from('<'+str(f)+'I',b,20+i*z) for i in range(n)]
+ b=(Path(os.environ['COA_DBC_DIR'])/name).read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b);return [struct.unpack_from('<'+str(f)+'I',b,20+i*z) for i in range(n)]
 charges=dict(rows('SpellCharges.dbc'));cats={v[0]:v for v in rows('SpellChargesCategory.dbc')};assert cats[charges[278745]][1:]==(3,8000)
 spell={v[0]:v for v in rows('Spell.dbc') if v[0] in {278745,278746,965295}};assert spell[278745][39]==10 and spell[278745][80]+spell[278745][74]==120;assert spell[278746][80]+spell[278746][74]==30 and spell[278746][225]==1;assert spell[965295][35]==50
 with tempfile.TemporaryDirectory() as tmp:

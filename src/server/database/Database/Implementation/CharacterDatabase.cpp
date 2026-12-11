@@ -16,6 +16,9 @@
  */
 
 #include "CharacterDatabase.h"
+#include "Area52WalletStatements.h"
+#include "Area52WalletBoundReserveStatements.h"
+#include "Area52WalletMigrationStatements.h"
 #include "Config.h"
 #include "MySQLPreparedStatement.h"
 
@@ -23,6 +26,61 @@ void CharacterDatabaseConnection::DoPrepareStatements()
 {
     if (!m_reconnecting)
         m_stmts.resize(MAX_CHARACTERDATABASE_STATEMENTS);
+
+    PrepareStatement(CHAR_SEL_A52_BOUND_RESERVE, Area52::Wallet::ReadBoundReserveSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_INS_A52_BOUND_RESERVE_OPERATION, Area52::Wallet::RecordBoundReserveSql, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_UPD_A52_BOUND_RESERVE, Area52::Wallet::ApplyBoundReserveSql, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_A52_BOUND_RESERVE_RECEIPT, Area52::Wallet::ReadBoundReserveReceiptSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_INS_A52_BOUND_RESERVE_IMPORT, Area52::Wallet::ImportBoundReserveSql, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_A52_BOUND_REFUND, Area52::Wallet::ReadBoundRefundSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_INS_A52_BOUND_REFUND, Area52::Wallet::InsertBoundRefundSql, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_A52_BOUND_REFUND, Area52::Wallet::DeleteBoundRefundSql, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_A52_BOUND_REFUND_REDEMPTION, Area52::Wallet::RedeemBoundRefundSql, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_A52_GUILD_BANK_COUNT, Area52::Wallet::ReadGuildBankCountSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_A52_GUILD_BANK_ITEMS, Area52::Wallet::ReadGuildBankItemsSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_A52_DELETED_CHARACTER_TOKENS, Area52::Wallet::ReadDeletedCharacterTokensSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_INS_A52_PHYSICAL_OWNERSHIP_GUARD, Area52::Wallet::GuardPhysicalAfterSql, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_A52_GUILD_BANK_STATE, Area52::Wallet::ReadGuildBankStateSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_A52_GUILD_BANK_TABS, Area52::Wallet::ReadGuildBankTabsSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_A52_GUILD_RANKS, Area52::Wallet::ReadGuildRanksSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_A52_GUILD_BANK_RIGHTS, Area52::Wallet::ReadGuildBankRightsSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_A52_GUILD_WITHDRAW, Area52::Wallet::ReadGuildWithdrawSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_A52_GUILD_BANK_EVENTS, Area52::Wallet::ReadGuildBankEventsSql, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_UPD_A52_WALLET_MAIL_MONEY,
+        "UPDATE mail SET money=0 WHERE id=? AND receiver=? AND money=? AND money>0 "
+        "AND deliver_time<=UNIX_TIMESTAMP() AND expire_time>UNIX_TIMESTAMP()", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_A52_WALLET_MIGRATION_SYNC, Area52::Wallet::CHAR_SEL_A52_WALLET_MIGRATION_SQL, CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_A52_WALLET_MIGRATION, Area52::Wallet::CHAR_SEL_A52_WALLET_MIGRATION_SQL, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_A52_WALLET_MIGRATION, Area52::Wallet::CHAR_INS_A52_WALLET_MIGRATION_SQL, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_A52_WALLET_GOLD_SOURCE, Area52::Wallet::CHAR_INS_A52_WALLET_GOLD_SOURCE_SQL, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_CLR_A52_WALLET_GOLD_SOURCE, Area52::Wallet::CHAR_CLR_A52_WALLET_GOLD_SOURCE_SQL, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_A52_WALLET_HONOR_SOURCE, Area52::Wallet::CHAR_INS_A52_WALLET_HONOR_SOURCE_SQL, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_CLR_A52_WALLET_HONOR_SOURCE, Area52::Wallet::CHAR_CLR_A52_WALLET_HONOR_SOURCE_SQL, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_A52_WALLET_ARENA_SOURCE, Area52::Wallet::CHAR_INS_A52_WALLET_ARENA_SOURCE_SQL, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_CLR_A52_WALLET_ARENA_SOURCE, Area52::Wallet::CHAR_CLR_A52_WALLET_ARENA_SOURCE_SQL, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_A52_WALLET_LEGACY, Area52::Wallet::CHAR_SEL_A52_WALLET_LEGACY_SQL, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_A52_WALLET_ITEM_SOURCE, Area52::Wallet::CHAR_INS_A52_WALLET_ITEM_SOURCE_SQL, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_CLR_A52_WALLET_ITEM_SOURCE, Area52::Wallet::CHAR_CLR_A52_WALLET_ITEM_SOURCE_SQL, CONNECTION_ASYNC);
+
+    PrepareStatement(CHAR_SEL_A52_WALLET_BALANCES_SYNC,
+        "SELECT CAST(1 AS UNSIGNED) AS header,CAST(0 AS UNSIGNED) AS currency_id,CAST(0 AS UNSIGNED) AS balance,CAST(0 AS UNSIGNED) AS revision "
+        "UNION ALL SELECT CAST(0 AS UNSIGNED),CAST(currency_id AS UNSIGNED),balance,revision FROM area52_account_wallet_balance "
+        "WHERE realm_id=? AND account_id=?", CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_A52_WALLET_BALANCES,
+        "SELECT CAST(1 AS UNSIGNED) AS header,CAST(0 AS UNSIGNED) AS currency_id,CAST(0 AS UNSIGNED) AS balance,CAST(0 AS UNSIGNED) AS revision "
+        "UNION ALL SELECT CAST(0 AS UNSIGNED),CAST(currency_id AS UNSIGNED),balance,revision FROM area52_account_wallet_balance "
+        "WHERE realm_id=? AND account_id=?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_A52_WALLET_RECEIPT_SYNC,
+        "SELECT CAST(1 AS UNSIGNED) AS header,CAST(0 AS UNSIGNED) AS currency_id,CAST(0 AS UNSIGNED) AS debit,CAST(0 AS UNSIGNED) AS credit "
+        "UNION ALL SELECT CAST(0 AS UNSIGNED),CAST(currency_id AS UNSIGNED),debit,credit FROM area52_account_wallet_operation "
+        "WHERE realm_id=? AND account_id=? AND operation_id=UNHEX(?)", CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_A52_WALLET_RECEIPT,
+        "SELECT CAST(1 AS UNSIGNED) AS header,CAST(0 AS UNSIGNED) AS currency_id,CAST(0 AS UNSIGNED) AS debit,CAST(0 AS UNSIGNED) AS credit "
+        "UNION ALL SELECT CAST(0 AS UNSIGNED),CAST(currency_id AS UNSIGNED),debit,credit FROM area52_account_wallet_operation "
+        "WHERE realm_id=? AND account_id=? AND operation_id=UNHEX(?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_A52_WALLET_BALANCE, Area52::Wallet::EnsureBalanceSql, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_A52_WALLET_OPERATION, Area52::Wallet::RecordOperationSql, CONNECTION_ASYNC);
+    PrepareStatement(CHAR_UPD_A52_WALLET_BALANCE, Area52::Wallet::ApplyOperationSql, CONNECTION_ASYNC);
 
     PrepareStatement(CHAR_SEL_A52_DELETE_STATE,
         "SELECT owner_account,archived,EXISTS(SELECT 1 FROM area52_build_archetype a WHERE a.build_id=b.id) "
@@ -95,11 +153,19 @@ void CharacterDatabaseConnection::DoPrepareStatements()
         "SELECT ?,? FROM area52_draft_reward WHERE guid=? AND account=? AND build_id=? AND revision=?",
         CONNECTION_ASYNC);
     PrepareStatement(CHAR_SEL_A52_DRAFT_PET,
-        "SELECT COALESCE(p.pet_number,0),COALESCE(p.previous_pet,0),COALESCE(p.build_id,0),"
-        "COALESCE(p.revision,0),COALESCE(p.permanent,0),EXISTS(SELECT 1 FROM character_pet cp WHERE cp.id=p.pet_number AND cp.owner=p.guid),p.guid IS NOT NULL AND p.pet_number IS NULL,COALESCE((SELECT cp.entry FROM character_pet cp WHERE cp.id=p.pet_number AND cp.owner=p.guid),0) FROM (SELECT ? AS guid) c "
-        "LEFT JOIN area52_draft_pet p ON p.guid=c.guid", CONNECTION_ASYNC);
+        "SELECT COALESCE(p.pet_number,0),COALESCE(p.previous_pet,0),CAST(COALESCE(p.build_id,0) AS UNSIGNED),"
+        "COALESCE(p.revision,0),COALESCE(p.permanent,0),"
+        "EXISTS(SELECT 1 FROM character_pet cp WHERE cp.id=p.pet_number AND cp.owner=p.guid),"
+        "p.guid IS NOT NULL AND p.pet_number IS NULL,"
+        "COALESCE((SELECT cp.entry FROM character_pet cp WHERE cp.id=p.pet_number AND cp.owner=p.guid),0),"
+        "CAST(COALESCE(r.build_id,0) AS UNSIGNED),COALESCE(r.revision,0),CAST(COALESCE(s.data,'0') AS UNSIGNED) "
+        "FROM (SELECT ? AS guid) c LEFT JOIN area52_draft_pet p ON p.guid=c.guid "
+        "LEFT JOIN area52_draft_reward r ON r.guid=c.guid "
+        "LEFT JOIN character_settings s ON s.guid=r.guid AND s.source='core.area52.draft_pet_reward'",
+        CONNECTION_ASYNC);
     PrepareStatement(CHAR_INS_A52_DRAFT_PET,
-        "INSERT INTO area52_draft_pet(guid,pet_number,previous_pet,build_id,revision) VALUES (?,?,?,?,?)",
+        "INSERT INTO area52_draft_pet(guid,pet_number,previous_pet,build_id,revision,permanent) "
+        "VALUES (?,?,?,?,?,EXISTS(SELECT 1 FROM area52_draft_reward WHERE guid=? AND build_id=? AND revision=?))",
         CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_A52_DRAFT_PET,
         "DELETE FROM area52_draft_pet WHERE guid=? AND COALESCE(pet_number,0)=? AND permanent=0", CONNECTION_ASYNC);
@@ -610,7 +676,7 @@ void CharacterDatabaseConnection::DoPrepareStatements()
 
     PrepareStatement(CHAR_INS_GUILD_MEMBER_WITHDRAW,
                      "INSERT INTO guild_member_withdraw (guid, tab0, tab1, tab2, tab3, tab4, tab5, money) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-                     "ON DUPLICATE KEY UPDATE tab0 = VALUES (tab0), tab1 = VALUES (tab1), tab2 = VALUES (tab2), tab3 = VALUES (tab3), tab4 = VALUES (tab4), tab5 = VALUES (tab5)", CONNECTION_ASYNC);
+                     "ON DUPLICATE KEY UPDATE tab0 = VALUES (tab0), tab1 = VALUES (tab1), tab2 = VALUES (tab2), tab3 = VALUES (tab3), tab4 = VALUES (tab4), tab5 = VALUES (tab5), money = VALUES (money)", CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_GUILD_MEMBER_WITHDRAW, "TRUNCATE guild_member_withdraw", CONNECTION_ASYNC);
 
     // 0: uint32, 1: uint32, 2: uint32
@@ -1005,7 +1071,7 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     PrepareStatement(CHAR_UPD_QUEST_TRACK_ABANDON_TIME, "UPDATE quest_tracker SET quest_abandon_time = NOW() WHERE id = ? AND character_guid = ? ORDER BY quest_accept_time DESC LIMIT 1", CONNECTION_ASYNC);
 
     // Recovery Item
-    PrepareStatement(CHAR_INS_RECOVERY_ITEM, "INSERT INTO recovery_item (Guid, ItemEntry, Count, DeleteDate) VALUES (?, ?, ?, UNIX_TIMESTAMP())", CONNECTION_SYNCH);
+    PrepareStatement(CHAR_INS_RECOVERY_ITEM, "INSERT INTO recovery_item (Guid, ItemEntry, Count, DeleteDate) VALUES (?, ?, ?, UNIX_TIMESTAMP())", CONNECTION_BOTH);
     PrepareStatement(CHAR_SEL_RECOVERY_ITEM, "SELECT id, itemEntry, Count, Guid FROM recovery_item WHERE id = ?", CONNECTION_SYNCH);
     PrepareStatement(CHAR_SEL_RECOVERY_ITEM_LIST, "SELECT id, itemEntry, Count FROM recovery_item WHERE Guid = ? ORDER BY id DESC", CONNECTION_SYNCH);
     PrepareStatement(CHAR_DEL_RECOVERY_ITEM, "DELETE FROM recovery_item WHERE Guid = ? AND ItemEntry = ? AND Count = ? ORDER BY Id DESC LIMIT 1", CONNECTION_ASYNC);

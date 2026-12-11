@@ -1,3 +1,6 @@
+#include "../../../coa/Area52WalletPending.h"
+#include "../../../coa/CoATestZoneBonus.h"
+#include <memory>
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -523,7 +526,8 @@ bool Player::CanRewardQuest(Quest const* quest, uint32 reward, bool msg)
         if (uint32 const itemId = AscensionFreePick::Applies(this) ? quest->RewardChoiceItemId[reward] : LocalLevelScaling::QuestRewardItemFor(this, quest->RewardChoiceItemId[reward],
             quest))
         {
-            InventoryResult res = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, quest->RewardChoiceItemCount[reward]);
+            InventoryResult res = Area52::Wallet::UsesSharedCurrency(*this, itemId) ? EQUIP_ERR_OK :
+                CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, quest->RewardChoiceItemCount[reward]);
             if (res != EQUIP_ERR_OK)
             {
                 SendEquipError(res, nullptr, nullptr, itemId);
@@ -539,7 +543,8 @@ bool Player::CanRewardQuest(Quest const* quest, uint32 reward, bool msg)
             if (uint32 const itemId = AscensionFreePick::Applies(this) ? quest->RewardItemId[i] : LocalLevelScaling::QuestRewardItemFor(this, quest->RewardItemId[i],
                 quest))
             {
-                InventoryResult res = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, quest->RewardItemIdCount[i]);
+                InventoryResult res = Area52::Wallet::UsesSharedCurrency(*this, itemId) ? EQUIP_ERR_OK :
+                    CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, quest->RewardItemIdCount[i]);
                 if (res != EQUIP_ERR_OK)
                 {
                     SendEquipError(res, nullptr, nullptr, itemId);
@@ -749,6 +754,83 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
 {
     if (!AscensionCallboardContracts::CanReward(this, quest)) return;
 
+    bool const sharedQuest = Area52::Wallet::UsesSharedCurrency(*this, 0);
+    AscensionBazaarTokenCap::Reservation questCap;
+    struct PlannedReward {uint32 item = 0; uint32 count = 0;};
+    PlannedReward choiceReward;
+    std::vector<PlannedReward> fixedRewards;
+    CharacterDatabaseTransaction questTransaction;
+    std::vector<std::pair<std::unique_ptr<MailDraft>, StagedMail>> questMails;
+    struct MailCleanup
+    {
+        decltype(questMails)& drafts;
+        ~MailCleanup() { for (auto& mail : drafts) mail.first->DiscardItems(); }
+    } mailCleanup{questMails};
+    if (sharedQuest)
+    {
+        if (IsBeingTeleportedFar() || !Area52::Wallet::FlushPending(*this))
+            return;
+        std::vector<Area52::Wallet::Mutation> changes;
+        uint32 tokenTotal = 0;
+        bool rewardsValid = true;
+        auto prepareReward = [&](uint32 item, uint32 count) -> PlannedReward
+        {
+            uint32 const actual = AscensionFreePick::Applies(this) ? item :
+                LocalLevelScaling::QuestRewardItemFor(this, item, quest);
+            if (actual == AscensionBazaarTokenCap::TOKEN_ITEM)
+            {
+                if (count > UINT32_MAX - tokenTotal)
+                {
+                    rewardsValid = false;
+                    return {};
+                }
+                tokenTotal += count;
+            }
+            return {actual, actual ? count : 0};
+        };
+        if (quest->GetRewChoiceItemsCount())
+            choiceReward = prepareReward(quest->RewardChoiceItemId[reward], quest->RewardChoiceItemCount[reward]);
+        for (uint32 i = 0; i < quest->GetRewItemsCount(); ++i)
+            fixedRewards.push_back(prepareReward(quest->RewardItemId[i], quest->RewardItemIdCount[i]));
+        if (!rewardsValid || !AscensionBazaarTokenCap::Reserve(this, tokenTotal, questCap))
+            return;
+        uint32 tokensRemaining = questCap.allowed;
+        auto creditReward = [&](PlannedReward& item)
+        {
+            if (item.item == 375250 && Area52::Wallet::UsesSharedCurrency(*this, item.item))
+                item.count = std::max(item.count, TestZoneBonus::Apply(this, TestZoneBonus::Reward::Runes, item.count));
+            if (item.item == AscensionBazaarTokenCap::TOKEN_ITEM)
+            {
+                item.count = std::min(item.count, tokensRemaining);
+                tokensRemaining -= item.count;
+            }
+            if (item.count && Area52::Wallet::UsesSharedCurrency(*this, item.item))
+                changes.push_back({item.item, 0, item.count});
+        };
+        creditReward(choiceReward);
+        for (auto& item : fixedRewards)
+            creditReward(item);
+        for (uint32 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
+            if (quest->RequiredItemCount[i] && Area52::Wallet::UsesSharedCurrency(*this, quest->RequiredItemId[i]))
+                changes.push_back({quest->RequiredItemId[i], quest->RequiredItemCount[i], 0});
+        for (uint32 i = 0; i < QUEST_SOURCE_ITEM_IDS_COUNT; ++i)
+            if (quest->ItemDropQuantity[i] && Area52::Wallet::UsesSharedCurrency(*this, quest->ItemDrop[i]))
+                changes.push_back({quest->ItemDrop[i], quest->ItemDropQuantity[i], 0});
+        if (quest->GetRewArenaPoints())
+            changes.push_back({ITEM_ARENA_POINTS_ID, 0, quest->GetRewArenaPoints()});
+        if (changes.empty())
+            changes.push_back({0, 0, 0});
+        if (Area52::Wallet::QueueCurrencies(*this, changes) != Area52::Wallet::QueueResult::Queued)
+            return;
+        questTransaction = CharacterDatabase.BeginTransaction();
+        if (!AscensionBazaarTokenCap::AppendReservation(questTransaction, questCap))
+        {
+            RequireWalletRecovery();
+            GetSession()->KickPlayer("Wallet quest cap requires reload");
+            return;
+        }
+    }
+
     //this THING should be here to protect code from quest, which cast on player far teleport as a reward
     //should work fine, cause far teleport will be executed in Player::Update()
     SetMustDelayTeleport(true);
@@ -757,6 +839,8 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
 
     for (uint8 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
     {
+        if (sharedQuest && Area52::Wallet::UsesSharedCurrency(*this, quest->RequiredItemId[i]))
+            continue;
         if (ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(quest->RequiredItemId[i]))
         {
             if (quest->RequiredItemCount[i] > 0 && IsDiscardableQuestItem(itemTemplate, quest_id) && !quest->IsRepeatable() && !HasQuestForItem(quest->RequiredItemId[i], quest_id, true))
@@ -767,6 +851,8 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     }
     for (uint8 i = 0; i < QUEST_SOURCE_ITEM_IDS_COUNT; ++i)
     {
+        if (sharedQuest && Area52::Wallet::UsesSharedCurrency(*this, quest->ItemDrop[i]))
+            continue;
         if (ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(quest->ItemDrop[i]))
         {
             if (quest->ItemDropQuantity[i] > 0 && itemTemplate->Bonding == BIND_QUEST_ITEM && !quest->IsRepeatable() && !HasQuestForItem(quest->ItemDrop[i], quest_id))
@@ -782,9 +868,9 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
 
     if (quest->GetRewChoiceItemsCount())
     {
-        uint32 itemId = AscensionFreePick::Applies(this) ? quest->RewardChoiceItemId[reward] : LocalLevelScaling::QuestRewardItemFor(this, quest->RewardChoiceItemId[reward], quest);
-        uint32 const count = AscensionFreePick::Applies(this) ? quest->RewardChoiceItemCount[reward] : itemId ? AscensionBazaarTokenCap::LimitReward(this, itemId, quest->RewardChoiceItemCount[reward]) : 0;
-        if (itemId && count)
+        uint32 itemId = sharedQuest ? choiceReward.item : AscensionFreePick::Applies(this) ? quest->RewardChoiceItemId[reward] : LocalLevelScaling::QuestRewardItemFor(this, quest->RewardChoiceItemId[reward], quest);
+        uint32 const count = sharedQuest ? choiceReward.count : AscensionFreePick::Applies(this) ? quest->RewardChoiceItemCount[reward] : itemId ? AscensionBazaarTokenCap::LimitReward(this, itemId, quest->RewardChoiceItemCount[reward]) : 0;
+        if (itemId && count && (!sharedQuest || !Area52::Wallet::UsesSharedCurrency(*this, itemId)))
         {
             ItemPosCountVec dest;
             if (CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, count) == EQUIP_ERR_OK)
@@ -806,9 +892,9 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     {
         for (uint32 i = 0; i < quest->GetRewItemsCount(); ++i)
         {
-            uint32 itemId = AscensionFreePick::Applies(this) ? quest->RewardItemId[i] : LocalLevelScaling::QuestRewardItemFor(this, quest->RewardItemId[i], quest);
-            uint32 const count = AscensionFreePick::Applies(this) ? quest->RewardItemIdCount[i] : itemId ? AscensionBazaarTokenCap::LimitReward(this, itemId, quest->RewardItemIdCount[i]) : 0;
-            if (itemId && count)
+            uint32 itemId = sharedQuest ? fixedRewards[i].item : AscensionFreePick::Applies(this) ? quest->RewardItemId[i] : LocalLevelScaling::QuestRewardItemFor(this, quest->RewardItemId[i], quest);
+            uint32 const count = sharedQuest ? fixedRewards[i].count : AscensionFreePick::Applies(this) ? quest->RewardItemIdCount[i] : itemId ? AscensionBazaarTokenCap::LimitReward(this, itemId, quest->RewardItemIdCount[i]) : 0;
+            if (itemId && count && (!sharedQuest || !Area52::Wallet::UsesSharedCurrency(*this, itemId)))
             {
                 ItemPosCountVec dest;
                 if (CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, count) == EQUIP_ERR_OK)
@@ -828,7 +914,48 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     // Xinef: send items that couldn't be added properly by mail
     if (!problematicItems.empty())
     {
-        SendItemRetrievalMail(problematicItems);
+        if (!sharedQuest)
+            SendItemRetrievalMail(problematicItems);
+        else
+        {
+            for (auto const& [entry, quantity] : problematicItems)
+            {
+                auto const* itemTemplate = sObjectMgr->GetItemTemplate(entry);
+                if (!itemTemplate)
+                {
+                    RequireWalletRecovery();
+                    GetSession()->KickPlayer("Wallet quest item metadata requires reload");
+                    return;
+                }
+                uint32 remaining = quantity;
+                while (remaining)
+                {
+                    auto draft = std::make_unique<MailDraft>("Recovered Item",
+                        "We recovered a lost item in the twisting nether and noted that it was yours.$B$BPlease find said object enclosed.");
+                    for (uint32 slot = 0; slot < MAX_MAIL_ITEMS && remaining; ++slot)
+                    {
+                        uint32 const count = std::min(remaining, uint32(std::max<int32>(1, itemTemplate->GetMaxStackSize())));
+                        Item* item = Item::CreateItem(entry, count);
+                        if (!item)
+                        {
+                            draft->DiscardItems();
+                            RequireWalletRecovery();
+                            GetSession()->KickPlayer("Wallet quest reward allocation requires reload");
+                            return;
+                        }
+                        item->SaveToDB(questTransaction);
+                        draft->AddItem(item);
+                        remaining -= count;
+                    }
+                    auto staged = draft->StagePlayerMailTo(questTransaction, this, MailSender(MAIL_CREATURE, 34337),
+                        MAIL_CHECK_MASK_NONE, 0);
+                    if (staged)
+                        questMails.emplace_back(std::move(draft), *staged);
+                    else
+                        draft->DiscardItems();
+                }
+            }
+        }
     }
 
     RewardReputation(quest);
@@ -872,7 +999,12 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
 
     if (moneyRew)
     {
-        ModifyMoney(moneyRew);
+        if (!ModifyMoney(moneyRew) && sharedQuest)
+        {
+            RequireWalletRecovery();
+            GetSession()->KickPlayer("Wallet quest gold requires reload");
+            return;
+        }
 
         if (moneyRew > 0)
             UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_MONEY_FROM_QUEST_REWARD, uint32(moneyRew));
@@ -881,6 +1013,9 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     // honor reward
     if (uint32 honor = quest->CalculateHonorGain(GetLevel()))
         RewardHonor(nullptr, 0, honor);
+
+    if (sharedQuest && RequiresWalletRecovery())
+        return;
 
     // title reward
     if (quest->GetCharTitleId())
@@ -895,9 +1030,23 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
         InitTalentForLevel();
     }
 
-    if (quest->GetRewArenaPoints())
+    if (!sharedQuest && quest->GetRewArenaPoints())
         ModifyArenaPoints(quest->GetRewArenaPoints());
 
+    if (sharedQuest && quest->GetRewMailTemplateId())
+    {
+        auto draft = std::make_unique<MailDraft>(quest->GetRewMailTemplateId());
+        MailSender sender = quest->GetRewMailSenderEntry() ? MailSender(MAIL_CREATURE, quest->GetRewMailSenderEntry()) :
+            MailSender(questGiver);
+        auto staged = draft->StagePlayerMailTo(questTransaction, this, sender, MAIL_CHECK_MASK_HAS_BODY,
+            quest->GetRewMailDelaySecs());
+        if (staged)
+            questMails.emplace_back(std::move(draft), *staged);
+        else
+            draft->DiscardItems();
+    }
+    else if (!sharedQuest)
+    {
     // Send reward mail
     if (uint32 mail_template_id = quest->GetRewMailTemplateId())
     {
@@ -908,6 +1057,8 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
         else
             MailDraft(mail_template_id).SendMailTo(trans, this, questGiver, MAIL_CHECK_MASK_HAS_BODY, quest->GetRewMailDelaySecs());
         CharacterDatabase.CommitTransaction(trans);
+    }
+
     }
 
     if (quest->IsDaily() || quest->IsDFQuest())
@@ -963,7 +1114,26 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
 
     AscensionCallboardContracts::RecordReward(this, quest);
     // pussywizard: replaced partial save with full save
-    SaveToDB(false, false);
+    if (sharedQuest)
+    {
+        SaveToDB(questTransaction, false, false);
+        if (!Area52::Wallet::AppendPending(*this, questTransaction))
+            return;
+        CharacterDatabase.AsyncCommitTransaction(questTransaction).m_future.get();
+        if (!Area52::Wallet::ResolvePending(*this, true) ||
+            !AscensionBazaarTokenCap::ConfirmReservation(this, questCap))
+        {
+            for (auto& mail : questMails)
+                mail.first->DiscardItems();
+            RequireWalletRecovery();
+            GetSession()->KickPlayer("Wallet quest completion requires reload");
+            return;
+        }
+        for (auto& mail : questMails)
+            mail.first->PublishStagedMail(mail.second, this);
+    }
+    else
+        SaveToDB(false, false);
 
     if (quest->HasFlag(QUEST_FLAGS_FLAGS_PVP))
     {

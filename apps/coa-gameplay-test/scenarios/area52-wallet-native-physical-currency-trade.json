@@ -1,0 +1,152 @@
+{
+  "schema": 1,
+  "name": "Area 52 native physical currency trade conversion",
+  "timeout_ms": 90000,
+  "contract": "Real CMSG initiate/begin/set-item/accept trade handlers convert native unbound physical Conquest43307 and Bazaar975001 to the recipient ledger, delete source item rows, reject duplicate acceptance, and preserve both players after relog. Synthetic source uses StoreNewItem without removing binding. Same-account live sessions are not invented; same-account behavior remains planner/policy adapter coverage.",
+  "players": [
+    {
+      "id": "sender",
+      "name": "Wallettokens",
+      "race": 1,
+      "class": 10,
+      "level": 20,
+      "wallet_fixture_tokens": 100,
+      "wallet_fixture_gold": 1000,
+      "daily_login_claimed": true
+    },
+    {
+      "id": "receiver",
+      "name": "Walletconv",
+      "race": 1,
+      "class": 10,
+      "level": 20,
+      "wallet_fixture_tokens": 20,
+      "wallet_fixture_gold": 500,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "wallet_seed_physical_currency",
+      "actor": "sender",
+      "item": 43307,
+      "count": 9,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_trade_physical_currency",
+      "actor": "sender",
+      "target": "receiver",
+      "item": 43307,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_seed_physical_currency",
+      "actor": "sender",
+      "item": 975001,
+      "count": 7,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_trade_physical_currency",
+      "actor": "sender",
+      "target": "receiver",
+      "item": 975001,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "relog",
+      "actor": "sender",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "relog",
+      "actor": "receiver",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "sender",
+      "metric": "wallet_balance",
+      "item": 0,
+      "equals": 1000,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "sender",
+      "metric": "wallet_balance",
+      "item": 43307,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "sender",
+      "metric": "physical_item_count",
+      "item": 43307,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "sender",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 100,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "sender",
+      "metric": "physical_item_count",
+      "item": 975001,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "wallet_balance",
+      "item": 0,
+      "equals": 500,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "wallet_balance",
+      "item": 43307,
+      "equals": 9,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "physical_item_count",
+      "item": 43307,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 27,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "physical_item_count",
+      "item": 975001,
+      "equals": 0,
+      "wallet_diagnostics": true
+    }
+  ]
+}

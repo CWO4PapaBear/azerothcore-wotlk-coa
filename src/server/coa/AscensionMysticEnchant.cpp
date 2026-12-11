@@ -1,4 +1,7 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
+#include "Area52WalletPending.h"
+#include "Area52WalletSnapshot.h"
+#include <limits>
 #include "Area52MysticRealm.h"
 #include "Area52FeaturedPets.h"
 #include "Area52DraftPet.h"
@@ -40,6 +43,7 @@
 #include "WorldSession.h"
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -87,6 +91,7 @@ extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 namespace AscensionMysticEnchant { bool HasIndependentGrant(Player const*, std::uint32_t, std::uint32_t); }
 #include "Area52Steward.inc"
 #include "Area52MasterShadows.inc"
+#include "Area52Locust.inc"
 
 namespace { void ClearInvalidDefiasBuffs(Player* player); }
 
@@ -370,7 +375,8 @@ void Synchronize(Player* player)
     for (auto const& grant : SpellGrants)
     {
         bool const enabled = GrantsActive(player, grant.Enchant) &&
-            ((grant.Enchant != 997115 && grant.Enchant != 997047) || state->Applied.contains(grant.Enchant)) &&
+            ((grant.Enchant != 997115 && grant.Enchant != 997047 && grant.Enchant != 954044 &&
+                grant.Enchant != 979113) || state->Applied.contains(grant.Enchant)) &&
             ((grant.Enchant != 977831 && grant.Enchant != 982330 && grant.Enchant != 997047 &&
                 grant.Enchant != 978232 && grant.Enchant != 997082) ||
                 ExactGrantPrerequisiteMet(grant, [player](uint32 required) { return player->HasSpell(required); })) &&
@@ -382,7 +388,7 @@ void Synchronize(Player* player)
                 grant.Enchant == 978232 || grant.Enchant == 997082) ? 0 : sSpellMgr->GetNextSpellInChain(rank))
         {
             SpellInfo const* info = sSpellMgr->GetSpellInfo(rank);
-            bool const rankDue = grant.Enchant == 965295 ? info && info->SpellLevel <= player->GetLevel() :
+            bool const rankDue = (grant.Enchant == 965295 || grant.Enchant == 954044) ? info && info->SpellLevel <= player->GetLevel() :
                 (grant.Enchant == 982743 || (grant.Enchant == 979740 && grant.Spell == 826679)) ?
                 info && GrantRankDue(rank == grant.Spell, player->HasSpell(rank), info->SpellLevel, player->GetLevel()) :
                 rank == grant.Spell || player->HasSpell(rank);
@@ -397,6 +403,7 @@ void Synchronize(Player* player)
     for (auto const& retired : RetiredSpellGrants)
         SetGrantedSpell(player, retired.Enchant, retired.Spell, false);
     RefreshEpicReplacements(player);
+    Area52Locust::Synchronize(player);
     AscensionFreePick::SynchronizeSharedTalentBuffs(player);
 }
 
@@ -452,7 +459,8 @@ bool CanChange(Player* player, State const* state)
 }
 
 bool Equip(Player* player, Slots const& wanted, bool administrator,
-    std::vector<std::uint32_t> const& paymentOrder = {}, char const** rejection = nullptr)
+    std::vector<std::uint32_t> const& paymentOrder = {}, char const** rejection = nullptr,
+    bool buildActivation = false)
 {
     auto reject = [&](char const* reason)
     {
@@ -468,10 +476,11 @@ bool Equip(Player* player, Slots const& wanted, bool administrator,
     auto const before = ReadSlots(player);
     if (before == wanted)
         return ValidateOwnedSlots(*state, wanted, player->GetLevel());
-    if (!administrator && Area52Build::IsFeaturedDraft(player))
+    if (!administrator && !buildActivation && Area52Build::IsFeaturedDraft(player))
         return Area52Build::BeforeManualDraftChange(player);
 
-    if (!administrator && !NearAltar(player))
+    if (!administrator && !NearAltar(player) &&
+        !(buildActivation && std::none_of(wanted.begin(), wanted.end(), [](auto spell) { return spell != 0; })))
         return reject("RE_COLLECTION_REFORGE_NO_MYSTIC_ALTAR");
     if (!IsRemovalOnly(before, wanted))
     {
@@ -496,6 +505,19 @@ bool Equip(Player* player, Slots const& wanted, bool administrator,
                         sSpellMgr->GetSpellInfo(wanted[j])) != SPELL_GROUP_STACK_RULE_DEFAULT)
                     return false;
     }
+    bool const sharedWallet = bool(player->GetAccountWalletState());
+    if (sharedWallet && (player->RequiresWalletRecovery() || player->IsBeingTeleportedFar() ||
+        !Area52::Wallet::FlushPending(*player)))
+        return reject("RE_COLLECTION_REFORGE_DISABLED");
+    bool const sharedRunes = Area52::Wallet::UsesSharedCurrency(*player, 375250);
+    std::uint64_t heldRunes = player->GetItemCount(375250);
+    if (sharedRunes)
+    {
+        auto available = Area52::Wallet::ReadAvailableCurrency(*player, 375250);
+        if (!available)
+            return reject("RE_COLLECTION_REFORGE_DISABLED");
+        heldRunes = *available;
+    }
     std::uint64_t money = 0;
     std::uint32_t marks = 0;
     if (!administrator)
@@ -503,21 +525,49 @@ bool Equip(Player* player, Slots const& wanted, bool administrator,
             if (wanted[i] && wanted[i] != before[i])
             {
                 auto const quality = Data.BySpell.at(wanted[i]).Quality;
-                if (player->GetItemCount(375250) >= marks + Tokens[quality])
+                if (heldRunes >= std::uint64_t(marks) + Tokens[quality])
                     marks += Tokens[quality];
                 else
                     money += Prices[quality];
             }
-    if (money > player->GetMoney())
-        return reject("RE_COLLECTION_REFORGE_NO_MONEY");
-    player->ModifyMoney(-int32(money));
-    if (marks)
+    if (sharedWallet)
+    {
+        if (money > std::uint64_t(std::numeric_limits<int32>::max()))
+            return reject("RE_COLLECTION_REFORGE_NO_MONEY");
+        int32 charged = -int32(money);
+        if (money)
+            sScriptMgr->OnPlayerMoneyChanged(player, charged);
+        if (charged > 0 || charged == std::numeric_limits<int32>::min())
+            return reject("RE_COLLECTION_REFORGE_NO_MONEY");
+        std::vector<Area52::Wallet::Mutation> payment;
+        if (charged)
+            payment.push_back({0, std::uint32_t(-charged), 0});
+        if (marks && sharedRunes)
+            payment.push_back({375250, marks, 0});
+        if (payment.empty())
+            payment.push_back({0, 0, 0});
+        if (Area52::Wallet::QueueCurrencies(*player, payment) != Area52::Wallet::QueueResult::Queued)
+            return reject("RE_COLLECTION_REFORGE_NO_MONEY");
+    }
+    else
+    {
+        if (money > player->GetMoney())
+            return reject("RE_COLLECTION_REFORGE_NO_MONEY");
+        player->ModifyMoney(-int32(money));
+    }
+    if (marks && !sharedRunes)
         player->DestroyItemCount(375250, marks, true);
     auto const setting = Setting(player);
     for (std::uint32_t i = 0; i < wanted.size(); ++i)
         player->UpdatePlayerSetting(setting, i, wanted[i]);
     Synchronize(player);
-    player->SaveToDB(false, false);
+    if (sharedWallet)
+    {
+        if (!Area52::Wallet::FlushPending(*player))
+            return reject("RE_COLLECTION_REFORGE_DISABLED");
+    }
+    else
+        player->SaveToDB(false, false);
     auto const equipped = ReadSlots(player);
     for (std::uint32_t i = 0; i < equipped.size(); ++i)
         if (equipped[i] != before[i])
@@ -899,6 +949,13 @@ void LoadConnections()
         if (entry.Quality < 2 || entry.Quality > 5 || !info || !info->IsPassive() ||
             info->HasAttribute(SPELL_ATTR0_CU_FORCE_AURA_SAVING))
             continue;
+        if (spell == Area52Locust::PoisonBomb || spell == Area52Locust::Expunge ||
+            spell == Area52Locust::WildWrath || spell == Area52Locust::Locust)
+        {
+            if (HasArea52LocustHandlers(spell))
+                Connected.emplace(spell, 1);
+            continue;
+        }
         if (spell == Area52MasterShadows::Pestilence || spell == Area52MasterShadows::ShadowStrikes ||
             spell == Area52MasterShadows::Master)
         {
@@ -1245,13 +1302,103 @@ bool IsRangedEnchantPrerequisite(uint32 spell)
     return first == 689 || first == 172 || first == 686 || first == 1752 || first == 2643;
 }
 
+bool ReorderEnchants(Player* player, std::string_view payload)
+{
+    auto* state = player->CustomData.Get<State>(StateKey);
+    if (!Applies(player) || !player->IsInWorld() || !state || !state->Loaded || state->Busy || payload.size() > 240)
+        return false;
+    std::array<std::uint32_t, 35> values{};
+    for (std::size_t i = 0; i < values.size(); ++i)
+    {
+        auto end = payload.find(',');
+        if ((i + 1 == values.size()) != (end == std::string_view::npos))
+            return false;
+        auto token = payload.substr(0, end);
+        auto parsed = std::from_chars(token.data(), token.data() + token.size(), values[i]);
+        if (parsed.ec != std::errc{} || parsed.ptr != token.data() + token.size())
+            return false;
+        if (end != std::string_view::npos)
+            payload.remove_prefix(end + 1);
+    }
+    auto before = ReadSlots(player);
+    if (values[0] != ActivePreset(player))
+        return false;
+    Slots wanted{};
+    std::set<std::uint32_t> used;
+    for (std::size_t i = 0; i < before.size(); ++i)
+    {
+        auto source = values[18 + i];
+        if (before[i] != values[1 + i] || source >= before.size() || !used.insert(source).second)
+            return false;
+        wanted[i] = before[source];
+    }
+    auto config = CollectAscensionClientConfig();
+    auto configured = [&](std::string const& name, int32 fallback)
+    {
+        for (auto const& entry : config.Integers)
+            if (entry.first == name)
+                fallback = entry.second;
+        return fallback;
+    };
+    for (std::size_t i = 0; i < wanted.size(); ++i)
+        if (wanted[i] && wanted[i] != before[i])
+        {
+            std::string tier = i == 0 ? "LEGENDARY" : i < 4 ? "EPIC" : "RARE";
+            std::size_t index = i == 0 ? 1 : i < 4 ? i : i - 3;
+            auto level = configured("CONFIG_" + tier + "_RANDOM_ENCHANT_UNLOCK_LEVEL_" + std::to_string(index), 1);
+            if (configured("CONFIG_HERO_RANDOM_ENCHANT_SLOT_" + std::to_string(i + 1) + "_ENABLED", 1) == 0 ||
+                int32(player->GetLevel()) < level)
+                return false;
+        }
+    if (!ValidateOwnedSlots(*state, wanted, player->GetLevel()))
+        return false;
+    if (wanted != before)
+    {
+        auto setting = Setting(player);
+        for (std::uint32_t i = 0; i < wanted.size(); ++i)
+            player->UpdatePlayerSetting(setting, i, wanted[i]);
+        player->SaveToDB(false, false);
+    }
+    return true;
+}
+
+std::mutex ReorderLock;
+std::map<ObjectGuid, std::string> ReorderRequests;
+
+void ProcessReorderRequest(Player* player)
+{
+    std::string payload;
+    {
+        std::lock_guard lock(ReorderLock);
+        auto found = ReorderRequests.find(player->GetGUID());
+        if (found == ReorderRequests.end())
+            return;
+        payload = std::move(found->second);
+        ReorderRequests.erase(found);
+    }
+    bool success = ReorderEnchants(player, payload);
+    SendSlots(player);
+    SendResult(player, 0x606, success ? "RE_COLLECTION_REFORGE_OK" : "RE_COLLECTION_REFORGE_BAD_ENCHANTMENT");
+}
+
 class MysticPlayer final : public PlayerScript
 {
 public:
     MysticPlayer() : PlayerScript("FreePickMysticPlayer", {PLAYERHOOK_ON_LOGIN,
         PLAYERHOOK_ON_AFTER_SPEC_SLOT_CHANGED, PLAYERHOOK_ON_PLAYER_RESURRECT, PLAYERHOOK_ON_LEVEL_CHANGED,
         PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_LEARN_SPELL,
-        PLAYERHOOK_ON_FORGOT_SPELL}) { }
+        PLAYERHOOK_ON_FORGOT_SPELL, PLAYERHOOK_CAN_PLAYER_USE_PRIVATE_CHAT}) { }
+    bool OnPlayerCanUseChat(Player* player, uint32 type, uint32 language, std::string& message,
+        Player* receiver) override
+    {
+        if (type != CHAT_MSG_WHISPER || language != LANG_ADDON || !message.starts_with("A52MES\t"))
+            return true;
+        if (receiver != player || !Applies(player) || message.size() > 247)
+            return false;
+        std::lock_guard lock(ReorderLock);
+        ReorderRequests.try_emplace(player->GetGUID(), message.substr(7));
+        return false;
+    }
     void OnPlayerLearnSpell(Player* player, uint32 spell) override
     {
         if (spell == Area52Arcanist::Meteor || spell == 33831 || spell == 6117 || IsRangedEnchantPrerequisite(spell) ||
@@ -1281,6 +1428,7 @@ public:
     }
     void OnPlayerUpdate(Player* player, uint32) override
     {
+        ProcessReorderRequest(player);
         ProcessScrollRequests(player);
         ClearInvalidDefiasBuffs(player);
         Area52Steward::Synchronize(player);
@@ -1291,6 +1439,10 @@ public:
     }
     void OnPlayerLogout(Player* player) override
     {
+        {
+            std::lock_guard lock(ReorderLock);
+            ReorderRequests.erase(player->GetGUID());
+        }
         std::lock_guard<std::mutex> lock(ScrollRequestLock);
         ScrollRequests.erase(player->GetGUID());
     }
@@ -1397,6 +1549,12 @@ bool GrantsActive(Player const* player, std::uint32_t enchant)
     return InvestmentMet(player, entry, false) && InvestmentMet(player, entry, true);
 }
 
+std::uint32_t LocustViperCast(Player const* player, std::uint32_t spell)
+{
+    return player && spell == 3034 && player->HasActiveSpell(3034) && player->HasActiveSpell(984674) &&
+        player->HasAura(954044) && GrantsActive(player, 954044) ? 984674 : 0;
+}
+
 bool BuffSourcesReady(Player const* player)
 {
     auto const* state = player ? player->CustomData.Get<State>(StateKey) : nullptr;
@@ -1494,6 +1652,86 @@ bool DraftEquipmentReady(Player* player)
     return state && CanChange(player, state) && !player->IsNonMeleeSpellCast(false);
 }
 
+std::optional<BuildEnchantQuote> QuoteBuildEnchants(Player* player,
+    std::vector<Area52Build::Enchant> const& enchants)
+{
+    auto* state = player ? player->CustomData.Get<State>(StateKey) : nullptr;
+    if (!CanChange(player, state))
+        return std::nullopt;
+    BuildEnchantQuote quote;
+    quote.Before = ReadSlots(player);
+    quote.Altar = NearAltar(player);
+    quote.Level = player->GetLevel();
+    quote.Spec = AscensionFreePick::ActiveSpecialization(player);
+    quote.Preset = ActivePreset(player);
+    std::size_t next = 0;
+    for (auto const& enchant : enchants)
+    {
+        auto const found = Data.BySpell.find(enchant.Id);
+        if (found == Data.BySpell.end() || !enchant.Stacks || enchant.Stacks > quote.After.size())
+            return std::nullopt;
+        if (!state->Known.contains(enchant.Id))
+        {
+            quote.Missing.insert(enchant.Id);
+            continue;
+        }
+        if (std::max(enchant.Level, found->second.Level) > quote.Level)
+        {
+            quote.Deferred.insert(enchant.Id);
+            continue;
+        }
+        if (!quote.Altar)
+            continue;
+        if (enchant.Stacks > quote.After.size() - next)
+            return std::nullopt;
+        for (std::uint32_t i = 0; i < enchant.Stacks; ++i)
+            quote.After[next++] = enchant.Id;
+    }
+    if (!ArrangeSlots(Data, quote.After) ||
+        !ValidateSlots(Data, quote.After, quote.Level, state->Known, Connected))
+        return std::nullopt;
+    std::uint32_t worldforged = 0;
+    for (std::size_t i = 0; i < quote.After.size(); ++i)
+    {
+        auto const spell = quote.After[i];
+        if (!spell)
+            continue;
+        auto const& entry = Data.BySpell.at(spell);
+        worldforged += entry.Worldforged && entry.Quality == 3;
+        for (std::size_t j = i + 1; j < quote.After.size(); ++j)
+            if (quote.After[j] && spell != quote.After[j] &&
+                sSpellMgr->CheckSpellGroupStackRules(sSpellMgr->GetSpellInfo(spell),
+                    sSpellMgr->GetSpellInfo(quote.After[j])) != SPELL_GROUP_STACK_RULE_DEFAULT)
+                return std::nullopt;
+        if (spell == quote.Before[i])
+            continue;
+        if (player->GetItemCount(375250) >= quote.Marks + Tokens[entry.Quality])
+            quote.Marks += Tokens[entry.Quality];
+        else
+            quote.Money += Prices[entry.Quality];
+    }
+    if (worldforged > 3 || quote.Money > player->GetMoney())
+        return std::nullopt;
+    return quote;
+}
+
+bool ApplyBuildEnchants(Player* player, std::vector<Area52Build::Enchant> const& enchants,
+    BuildEnchantQuote const& expected)
+{
+    auto const current = QuoteBuildEnchants(player, enchants);
+    if (!current || *current != expected)
+        return false;
+    std::vector<std::uint32_t> payments;
+    for (std::uint32_t slot = 0; slot < expected.After.size(); ++slot)
+        payments.push_back(slot);
+    if (!Equip(player, expected.After, false, payments, nullptr, true))
+        return false;
+    auto* state = player->CustomData.Get<State>(StateKey);
+    state->DraftEntitlement.clear();
+    state->DraftResolved = true;
+    return true;
+}
+
 bool CanApplyDraftEnchants(Player* player, std::vector<Area52Build::Enchant> const& enchants)
 {
     if (!DraftEquipmentReady(player))
@@ -1547,6 +1785,13 @@ bool ApplyDraftEnchants(Player* player, std::vector<Area52Build::Enchant> const&
     }
     if (!ArrangeSlots(Data, wanted) || !ValidateSlots(Data, wanted, player->GetLevel(), entitlement, Connected))
         return false;
+    auto current = ReadSlots(player);
+    auto sortedCurrent = current;
+    auto sortedWanted = wanted;
+    std::sort(sortedCurrent.begin(), sortedCurrent.end());
+    std::sort(sortedWanted.begin(), sortedWanted.end());
+    if (sortedCurrent == sortedWanted && ValidateSlots(Data, current, player->GetLevel(), entitlement, Connected))
+        wanted = current;
     auto const previous = state->DraftEntitlement;
     state->DraftEntitlement = std::move(entitlement);
     if (!Equip(player, wanted, true))
@@ -1666,6 +1911,11 @@ bool GrantDraftReward(Player* player, std::uint64_t build, std::uint32_t revisio
         grant->SetData(5, revision);
         transaction->Append(grant);
     }
+    if (petEntry)
+        transaction->Append("INSERT IGNORE INTO character_settings(guid,source,data) "
+            "SELECT guid,'core.area52.draft_pet_reward',CONCAT({},' ') FROM area52_draft_reward "
+            "WHERE guid={} AND account={} AND build_id={} AND revision={}",
+            petEntry, guid.GetCounter(), account, build, revision);
     auto* petReward = CharacterDatabase.GetPreparedStatement(CHAR_UPD_A52_DRAFT_PET_REWARD);
     petReward->SetData(0, guid.GetCounter());
     petReward->SetData(1, build);
@@ -2013,13 +2263,19 @@ public:
             arrows->SetCharges(6);
     }
 
-    void OnSpellHitResult(Spell* spell, Unit* target, uint8 miss, uint32, uint32, bool) override
+    void OnSpellHitResult(Spell* spell, Unit* target, uint8 miss, uint32 damage, uint32, bool) override
     {
         Player* player = spell->GetCaster()->ToPlayer();
-        if (!AscensionFreePick::Applies(player) || !player->HasAura(997115) || spell->IsTriggered() ||
+        if (!AscensionFreePick::Applies(player) || !player->HasAura(997115) ||
             !target || miss != SPELL_MISS_NONE || spell->GetScriptValue(Spent))
             return;
         uint32 id = spell->GetSpellInfo()->Id;
+        SpellInfo const* source = spell->GetTriggeredByAuraSpellInfo();
+        bool volleyTick = source && player->MatchesSpellInteraction(source->Id, 1510) &&
+            source->Effects[EFFECT_1].TriggerSpell == id;
+        if ((spell->IsTriggered() && !volleyTick) || (volleyTick && !damage) ||
+            player->MatchesSpellInteraction(id, 1510))
+            return;
         if (!spell->GetScriptValue(OldBoltCharge))
         {
             if (player->MatchesSpellInteraction(id, 686) || player->MatchesSpellInteraction(id, 27243))
@@ -2030,10 +2286,17 @@ public:
                 return rapid && info && info->SpellFamilyName == SPELLFAMILY_HUNTER &&
                     bool(info->SpellFamilyFlags & rapid->Effects[EFFECT_1].SpellClassMask);
             };
-            bool eligible = id == 997517 || id == 997526 || isShot(spell->GetSpellInfo());
+            bool eligible = volleyTick || isShot(spell->GetSpellInfo());
+            for (uint32 shot : {1978u, 3034u, 3043u, 3674u, 5116u, 19801u, 20736u,
+                                500074u, 954587u, 954821u, 982744u,
+                                997517u, 997518u, 997519u, 997520u, 997521u, 997522u,
+                                997523u, 997524u, 997525u, 997526u, 997527u, 997528u,
+                                997529u, 997530u, 997531u, 997532u, 997533u, 997534u, 997535u})
+                if (!eligible && player->MatchesSpellInteraction(id, shot))
+                    eligible = true;
             if (!eligible)
                 for (uint32 origin : player->GetSpellInteractionOrigins(id))
-                    if (origin == 997517 || origin == 997526 || isShot(sSpellMgr->GetSpellInfo(origin)))
+                    if (isShot(sSpellMgr->GetSpellInfo(origin)))
                     {
                         eligible = true;
                         break;
@@ -2475,6 +2738,13 @@ void AddSC_AscensionMysticEnchant()
     if (!Area52MysticRealm::UsesFreePickEngine())
         return;
     new area52_steward_metadata();
+    new area52_locust_metadata();
+    new area52_locust_casts();
+    RegisterSpellScript(spell_area52_poison_bomb);
+    RegisterSpellScript(spell_area52_locust_swarm);
+    RegisterSpellScript(spell_area52_toxic_surge);
+    RegisterSpellScript(aura_area52_poison_bomb);
+    RegisterSpellScript(aura_area52_cobra_venom);
     new area52_master_shadows_metadata();
     new area52_master_shadows_casts();
     RegisterSpellScript(aura_area52_master_shadows);

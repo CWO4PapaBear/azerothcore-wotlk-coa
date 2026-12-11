@@ -49,7 +49,7 @@ enum UnitFields
 
 enum PlayerHook
 {
-    PLAYERHOOK_ON_FORGOT_SPELL
+    PLAYERHOOK_ON_FORGOT_SPELL, PLAYERHOOK_ON_UPDATE
 };
 
 enum PlayerFlags : uint32
@@ -316,6 +316,7 @@ public:
     PlayerScript(char const*, std::initializer_list<PlayerHook>) { }
     virtual ~PlayerScript() = default;
     virtual void OnPlayerForgotSpell(Player*, uint32) { }
+    virtual void OnPlayerUpdate(Player*, uint32) { }
 };
 
 #define PrepareSpellScript(CLASS) public: using ScriptSelf = CLASS
@@ -331,8 +332,15 @@ bool IsClasslessHero(Player*) { return true; }
 
 namespace AscensionHeroPets{bool Applies(Player*){return true;}}
 namespace AscensionFreePick{bool Applies(Player*){return true;}}
+namespace Area52DeadPet{bool Process(Player*){return true;} void Queue(Player*){}}
 namespace Area52Build{unsigned const* GetReadyFeaturedArchetype(Player*){static unsigned id=80;return &id;}}
 constexpr SpellCastResult SPELL_FAILED_TRY_AGAIN=static_cast<SpellCastResult>(99);
+bool DraftReady=true, DraftWanted=false;
+unsigned DraftCalls=0;
+bool PrepareArea52DraftPetCall(Player*){return DraftReady;}
+uint32 AuthorizedDraft=0;
+bool Area52DraftPetAuthorized(Player*,std::uint32_t n){return n==AuthorizedDraft;}
+bool SummonArea52DraftPet(Player* player,std::uint32_t,std::uint32_t kind){if(kind!=1)return false;++DraftCalls;Require(!player->GetPet(),"park active pet before draft grant");return DraftWanted;}
 // ACTUAL_TAMING
 
 constexpr uint32 CALL_BEAST = 883;
@@ -463,14 +471,17 @@ void CallDemonIgnoresWarlockDemons()
 
 void LockedStableSlotsStayLocked()
 {
+    for (bool summoned : {false, true})
+    {
     Player& player = Reset(0);
-    Current(player, Info(1, BEAST, HUNTER_PET), true);
+    Current(player, Info(1, BEAST, HUNTER_PET), summoned);
     Require(Cast(CALL_UNDEAD) == SPELL_FAILED_DONT_REPORT, "no purchased slot fails Call Undead");
     Require(player.TameFailure == PET_TAME_TOO_MANY, "the player is told the stable is full");
-    Require(player.Out && player.Stable->CurrentPet && player.Stable->CurrentPet->PetNumber == 1,
+    Require(bool(player.Out) == summoned && player.Stable->CurrentPet && player.Stable->CurrentPet->PetNumber == 1,
         "the beast stays out when there is nowhere to stable it");
     Require(Saves.empty() && Updates.empty() && player.StarterCalls == 0, "a refused call writes nothing");
     RequireConsistent(player, "a refused call leaves the stable as it was");
+    }
 }
 
 void DeadStoredPetIsRefusedFirst()
@@ -603,4 +614,24 @@ void CosmeticPetNeedsItsSpells()
     Require(player.StarterCalls == 0 && Db.empty(), "a refused token creates nothing");
 }
 
-int main(){WarlockDemonStaysUnslotted();CallDemonIgnoresWarlockDemons();DeadStoredPetIsRefusedFirst();LockedStableSlotsStayLocked();CosmeticPetNeedsItsSpells();std::puts("PASS selected demon family calls with Area52 adapters: warlock demons isolated, dead stored demon rejected, stable locks preserved, ownership required; unrelated wardrobe not included");}
+void FeaturedStarterPriority()
+{
+ auto& p=Reset(4);DraftReady=false;DraftWanted=true;DraftCalls=0;
+ Require(Cast(CALL_BEAST)==SPELL_FAILED_TRY_AGAIN && !p.StarterCalls && !DraftCalls,"cold draft blocks fallback");
+ DraftReady=true;Require(Cast(CALL_BEAST)==SPELL_FAILED_DONT_REPORT && DraftCalls==1 && !p.StarterCalls,"draft precedes starter");
+ Current(p,Info(91,BEAST,HUNTER_PET),true);DraftCalls=0;
+ Require(Cast(CALL_BEAST)==SPELL_CAST_OK && !DraftCalls,"existing live beast preserved");
+ auto& q=Reset(4);Current(q,Info(92,BEAST,HUNTER_PET),false);
+ Require(Cast(CALL_BEAST)==SPELL_CAST_OK && !DraftCalls,"dismissed current recalled");
+ auto& v=Reset(4);Stabled(v,0,Info(93,BEAST,HUNTER_PET));
+ Require(Cast(CALL_BEAST)==SPELL_CAST_OK && !DraftCalls,"existing stabled beast precedes draft");
+ auto& w=Reset(4);DraftWanted=false;Require(Cast(CALL_BEAST)==SPELL_FAILED_DONT_REPORT && w.StarterCalls==1,"normal starter fallback");
+ DraftCalls=0;auto& d=Reset(4);Current(d,Info(94,HUNTER_DEMON,HUNTER_PET),true);DraftWanted=true;
+ Require(Cast(CALL_BEAST)==SPELL_FAILED_DONT_REPORT && DraftCalls==1 && !d.Out && d.Stable->StabledPets[0] && d.Stable->StabledPets[0]->PetNumber==94,"park other-family pet and use draft");
+ DraftCalls=0;Reset(4);DraftWanted=true;Cast(CALL_DEMON);Require(!DraftCalls,"other families unchanged");
+ auto& exotic=Reset(4);Stabled(exotic,0,Info(95,BEAST,HUNTER_PET));ObjectStore.Templates[BEAST].Tameable=false;
+ AuthorizedDraft=0;Require(Cast(CALL_BEAST)==SPELL_FAILED_DONT_REPORT,"unowned exotic rejected");
+ AuthorizedDraft=95;Require(Cast(CALL_BEAST)==SPELL_CAST_OK,"authorized borrowed exotic recalled");AuthorizedDraft=0;
+ DraftWanted=false;
+}
+int main(){FeaturedStarterPriority();WarlockDemonStaysUnslotted();CallDemonIgnoresWarlockDemons();DeadStoredPetIsRefusedFirst();LockedStableSlotsStayLocked();CosmeticPetNeedsItsSpells();std::puts("PASS selected demon family calls with Area52 adapters: warlock demons isolated, dead stored demon rejected, stable locks preserved, ownership required; unrelated wardrobe not included");}

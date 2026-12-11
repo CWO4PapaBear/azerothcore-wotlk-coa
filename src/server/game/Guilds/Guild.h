@@ -18,6 +18,7 @@
 #ifndef AZEROTHCORE_GUILD_H
 #define AZEROTHCORE_GUILD_H
 
+#include "../../coa/Area52WalletSettlement.h"
 #include "Item.h"
 #include "ObjectMgr.h"
 #include "Optional.h"
@@ -243,7 +244,7 @@ public:
     }
 
     void LoadFromDB(Field* fields);
-    void SaveToDB(uint32 guildId) const;
+    void SaveToDB(uint32 guildId, CharacterDatabaseTransaction trans = nullptr) const;
     void ReadPacket(WorldPackets::Guild::SaveGuildEmblem& packet);
 
     uint32 GetStyle() const { return m_style; }
@@ -349,6 +350,7 @@ public: // pussywizard: public class Member
 
         void UpdateBankWithdrawValue(CharacterDatabaseTransaction trans, uint8 tabId, uint32 amount);
         int32 GetBankWithdrawValue(uint8 tabId) const;
+        void RestoreWalletWithdraw(std::array<int32, GUILD_BANK_MAX_TABS + 1> const& values) { m_bankWithdraw = values; }
         void ResetValues();
 
         inline Player* FindPlayer() const { return ObjectAccessor::FindConnectedPlayer(m_guid); }
@@ -496,6 +498,7 @@ private:
         // Adds new event to collection and saves it to DB
         template <typename... Ts>
         void AddEvent(CharacterDatabaseTransaction trans, Ts&&... args);
+        void ResetWalletLog() { m_log.clear(); m_nextGUID = uint32(GUILD_EVENT_LOG_GUID_UNDEFINED); }
         uint32 GetNextGUID();
         std::list<Entry>& GetGuildLog() { return m_log; }
         std::list<Entry> const& GetGuildLog() const { return m_log; }
@@ -562,6 +565,8 @@ private:
         {
         }
 
+        void ResetWalletItems();
+        void SwapWalletItems(BankTab& other) { m_items.swap(other.m_items); }
         void LoadFromDB(Field* fields);
         bool LoadItemFromDB(Field* fields);
         void Delete(CharacterDatabaseTransaction trans, bool removeItemsFromDB = false);
@@ -620,6 +625,7 @@ private:
         void CopySlots(SlotIds& ids) const;
 
         Item* GetItem(bool isCloned = false) const { return isCloned ? m_pClonedItem : m_pItem; }
+        Player* GetPlayer() const { return m_pPlayer; }
         uint8 GetContainer() const { return m_container; }
         uint8 GetSlotId() const { return m_slotId; }
 
@@ -803,6 +809,10 @@ protected:
 
     std::vector<RankInfo> m_ranks;
     std::unordered_map<uint32, Member> m_members;
+    bool m_walletBankRecovery = false;
+    bool _RecoverWalletBank();
+    bool _CommitWalletGuild(CharacterDatabaseTransaction const& transaction,
+        Area52::Wallet::Checkout const& checkout, Player& player);
     std::vector<BankTab> m_bankTabs;
 
     // These are actually ordered lists. The first element is the oldest entry.
@@ -828,7 +838,7 @@ private:
     }
 
     // Tries to create new bank tab
-    void _CreateNewBankTab();
+    void _CreateNewBankTab(CharacterDatabaseTransaction trans = nullptr);
     // Creates default guild ranks with names in given locale
     void _CreateDefaultGuildRanks(LocaleConstant loc);
     // Creates new rank

@@ -10218,6 +10218,12 @@ float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, Da
                         AddPct(DoneTotalMod, (*i)->GetAmount());
                     break;
                 }
+            case 417801:
+            case 417802:
+            case 417803:
+                if (AscensionFreePick::Applies(owner->ToPlayer()) && victim->HealthBelowPct(35))
+                    AddPct(DoneTotalMod, (*i)->GetAmount());
+                break;
             // Marked for Death
             case 7598:
             case 7599:
@@ -10656,10 +10662,14 @@ uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uin
         {
             coeff = bonus->dot_damage;
             float apDotCoeff = bonus->ap_dot_bonus;
-            if (AscensionFreePick::Applies(ToPlayer()) &&
-                sSpellMgr->GetFirstSpellInChain(spellProto->Id) == 2818 &&
-                spellProto->Id != 57969 && spellProto->Id != 57970)
-                apDotCoeff = 0.015f;
+            if (AscensionFreePick::Applies(ToPlayer()))
+            {
+                uint32 const root = sSpellMgr->GetFirstSpellInChain(spellProto->Id);
+                if (root == 1978)
+                    apDotCoeff = 0.06f;
+                else if (root == 2818 && spellProto->Id != 57969 && spellProto->Id != 57970)
+                    apDotCoeff = 0.015f;
+            }
             if (apDotCoeff > 0)
             {
                 WeaponAttackType attType = (spellProto->UseRangedAttackPowerForDamage || (spellProto->IsRangedWeaponSpell() && spellProto->DmgClass != SPELL_DAMAGE_CLASS_MELEE)) ? RANGED_ATTACK : BASE_ATTACK;
@@ -12919,6 +12929,12 @@ uint32 Unit::MeleeDamageBonusDone(Unit* victim, uint32 pdamage, WeaponAttackType
                         AddPct(DoneTotalMod, (*i)->GetSpellInfo()->GetRank() * 2.0f);
                     break;
                 }
+            case 417801:
+            case 417802:
+            case 417803:
+                if (AscensionFreePick::Applies(owner->ToPlayer()) && victim->HealthBelowPct(35))
+                    AddPct(DoneTotalMod, (*i)->GetAmount());
+                break;
             // Marked for Death
             case 7598:
             case 7599:

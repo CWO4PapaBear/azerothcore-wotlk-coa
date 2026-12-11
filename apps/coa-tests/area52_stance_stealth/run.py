@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import subprocess, tempfile, struct, resource
 ROOT = Path(__file__).resolve().parents[3]
 def extract(text, signature):
@@ -31,7 +32,7 @@ def main():
     code = code.replace('CHECK_FORM', extract(info, 'SpellCastResult SpellInfo::CheckShapeshift('))
     unit = (ROOT / 'src/server/game/Entities/Unit/Unit.cpp').read_text()
     code = code.replace('SET_FORM', extract(unit, 'void Unit::SetShapeshiftForm('))
-    dbc = Path('/data/dbc/Spell.dbc').read_bytes()
+    dbc = (Path((os.environ.get('AREA52_DBC_ROOT') or os.environ['COA_DBC_DIR'])) / 'Spell.dbc').read_bytes()
     _, count, fields, size, _ = struct.unpack_from('<4s4I', dbc)
     pool = dbc[20 + count * size:]
     rows = []
@@ -47,7 +48,7 @@ def main():
     assert rows and any(r[0] == 998110 for r in rows)
     cases = '\n'.join('checkShot(%d,%dULL,%dULL,%d,%d);' % (r[0], r[12] | r[13] << 32, r[14] | r[15] << 32, r[4], r[6]) for r in rows)
     code = code.replace('SHOT_CASES', cases)
-    forms = Path('/data/dbc/SpellShapeshiftForm.dbc').read_bytes()
+    forms = (Path((os.environ.get('AREA52_DBC_ROOT') or os.environ['COA_DBC_DIR'])) / 'SpellShapeshiftForm.dbc').read_bytes()
     _, count, fields, size, _ = struct.unpack_from('<4s4I', forms)
     records = [struct.unpack_from('<' + str(fields) + 'I', forms, 20 + i * size) for i in range(count)]
     assert all(not any(r[27:35]) for r in records if r[0] in (17,18,19,30))

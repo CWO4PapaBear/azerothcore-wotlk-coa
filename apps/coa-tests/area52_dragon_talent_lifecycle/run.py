@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import json,struct,subprocess,tempfile
 ROOT=Path(__file__).resolve().parents[3]
@@ -7,7 +8,7 @@ def function(text,name):
   depth+=(text[end]=='{')-(text[end]=='}');end+=1
  return text[start:end]
 def main():
- raw=Path('/data/dbc/CharacterAdvancement.dbc').read_bytes();_,count,fields,size,strings=struct.unpack_from('<4s4I',raw)
+ raw=(Path(os.environ['COA_DBC_DIR']) / 'CharacterAdvancement.dbc').read_bytes();_,count,fields,size,strings=struct.unpack_from('<4s4I',raw)
  rows=[]
  for i in range(count):
   values=struct.unpack_from('<16I',raw,20+i*size)
@@ -60,6 +61,8 @@ struct Player {
 };
 namespace AscensionFreePick {
 bool SynchronizeCarefulAim(Player*) { return false; }
+bool SynchronizeSharedTalentBuffs(Player*) { return false; }
+bool SynchronizeStewardTalentHelpers(Player*) { return false; }
 std::set<unsigned> TalentSpells,ClassSpells;
 std::vector<unsigned> SpecializationSpells;
 struct Group {unsigned Parent;std::vector<unsigned> Children;};

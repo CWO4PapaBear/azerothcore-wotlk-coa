@@ -29,9 +29,7 @@ assert command(['docker','inspect',name],check=False).returncode!=0
 command(['docker','run','--name',name,'--network','none','--tmpfs','/var/lib/mysql','-e','MYSQL_ALLOW_EMPTY_PASSWORD=yes','-d',image])
 try:
  for attempt in range(60):
-  logs = command(['docker', 'logs', name], check=False)
-  initialized = b'MySQL init process done. Ready for start up.' in logs.stdout + logs.stderr
-  if initialized and command(['docker','exec',name,'mysqladmin','-uroot','ping'],check=False).returncode==0:break
+  if command(['docker','exec',name,'mysqladmin','-uroot','ping'],check=False).returncode==0:break
   time.sleep(1)
  else:raise RuntimeError('Isolated SQL fixture did not become ready')
  legacy="CREATE TABLE character_appearance_outfit (guid INT UNSIGNED NOT NULL, name VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL, appearances TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL, PRIMARY KEY(guid,name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin"
@@ -61,3 +59,4 @@ try:
 finally:
  command(['docker','rm','-f',name])
  workspace.cleanup()
+

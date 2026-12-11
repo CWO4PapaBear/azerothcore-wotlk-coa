@@ -18,7 +18,7 @@ constexpr uint32 TOKEN_ITEM = 975001;
 
 bool IsEnabled();
 
-uint32 GetReserve(uint32 accountId);
+uint64 GetReserve(uint32 accountId);
 
 // The Elite Warchest handed out `count` tokens (in bags or by mail to the same character).
 void AddReserve(Player* player, uint32 count);
@@ -31,7 +31,7 @@ void OnCharacterDeleted(uint32 accountId, uint32 lowGuid);
 
 // Tokens on the account: the online character from memory, the account's other characters and all mail sent to
 // the account's characters from the characters DB.
-uint32 CountAccountTokens(Player* player);
+uint64 CountAccountTokens(Player* player);
 
 // True when `count` tokens may leave the account without going below the reserve.
 bool CanGiveAway(Player* player, uint32 count);

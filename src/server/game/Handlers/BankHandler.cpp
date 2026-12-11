@@ -20,6 +20,7 @@
 #include "Item.h"
 #include "Log.h"
 #include "Player.h"
+#include "../../coa/Area52WalletPending.h"
 #include "ScriptMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -181,8 +182,20 @@ void WorldSession::HandleBuyBankSlotOpcode(WorldPackets::Bank::BuyBankSlot& buyB
         return;
     }
 
+    if (_player->GetAccountWalletState() && !Area52::Wallet::FlushPending(*_player))
+        return;
+    if (!_player->ModifyMoney(-int32(price)))
+        return;
+    if (_player->GetAccountWalletState() &&
+        Area52::Wallet::QueueCurrencies(*_player, {{0, 0, 0}}) != Area52::Wallet::QueueResult::Queued)
+    {
+        _player->RequireWalletRecovery();
+        KickPlayer("Wallet bank slot requires reload");
+        return;
+    }
     _player->SetBankBagSlotCount(slot);
-    _player->ModifyMoney(-int32(price));
+    if (_player->GetAccountWalletState() && !Area52::Wallet::FlushPending(*_player))
+        return;
 
     packet.Result = ERR_BANKSLOT_OK;
     SendPacket(packet.Write());

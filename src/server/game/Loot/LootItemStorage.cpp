@@ -1,3 +1,4 @@
+#include <algorithm>
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -233,6 +234,49 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
     return true;
 }
 
+bool LootItemStorage::AppendStoredLootRemoval(CharacterDatabaseTransaction const& transaction,
+    ObjectGuid container, uint32 item, uint32 count, uint32 index)
+{
+    auto found = lootItemStore.find(container);
+    if (!transaction || found == lootItemStore.end())
+        return false;
+    auto const& rows = found->second;
+    auto row = std::find_if(rows.begin(), rows.end(), [&](StoredLootItem const& stored)
+    {
+        return stored.itemid == item && stored.count == count && stored.itemIndex == index;
+    });
+    if (row == rows.end())
+        return false;
+    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEMCONTAINER_SINGLE_ITEM);
+    statement->SetData(0, container.GetCounter());
+    statement->SetData(1, item);
+    statement->SetData(2, count);
+    statement->SetData(3, index);
+    transaction->Append(statement);
+    transaction->Append("INSERT INTO area52_account_wallet_source_guard(source_type,source_id,matched_rows) "
+        "VALUES(3,{},ROW_COUNT())", container.GetCounter());
+    transaction->Append("DELETE FROM area52_account_wallet_source_guard WHERE source_type=3 AND source_id={}",
+        container.GetCounter());
+    return true;
+}
+
+void LootItemStorage::ForgetStoredLootRemoval(ObjectGuid container, uint32 item, uint32 count,
+    uint32 index, Loot const& loot)
+{
+    auto found = lootItemStore.find(container);
+    if (found == lootItemStore.end())
+        return;
+    auto& rows = found->second;
+    auto row = std::find_if(rows.begin(), rows.end(), [&](StoredLootItem const& stored)
+    {
+        return stored.itemid == item && stored.count == count && stored.itemIndex == index;
+    });
+    if (row != rows.end())
+        rows.erase(row);
+    if (!loot.unlootedCount && !loot.gold)
+        lootItemStore.erase(found);
+}
+
 void LootItemStorage::RemoveStoredLootItem(ObjectGuid containerGUID, uint32 itemid, uint32 count, Loot* loot, uint32 itemIndex)
 {
     LootItemContainer::iterator itr = lootItemStore.find(containerGUID);
@@ -275,15 +319,17 @@ void LootItemStorage::RemoveStoredLootMoney(ObjectGuid containerGUID, Loot* loot
         lootItemStore.erase(itr);
 }
 
-void LootItemStorage::RemoveStoredLoot(ObjectGuid containerGUID)
+void LootItemStorage::RemoveStoredLoot(ObjectGuid containerGUID, CharacterDatabaseTransaction transaction)
 {
     lootItemStore.erase(containerGUID);
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    bool const ownTransaction = !transaction;
+    auto trans = transaction ? transaction : CharacterDatabase.BeginTransaction();
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEMCONTAINER_CONTAINER);
     stmt->SetData(0, containerGUID.GetCounter());
     trans->Append(stmt);
 
-    CharacterDatabase.CommitTransaction(trans);
+    if (ownTransaction)
+        CharacterDatabase.CommitTransaction(trans);
 }

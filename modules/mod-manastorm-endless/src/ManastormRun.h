@@ -5,6 +5,7 @@
 #include "Position.h"
 
 #include <array>
+#include <atomic>
 #include <algorithm>
 #include <limits>
 #include <unordered_set>
@@ -110,6 +111,14 @@ public:
     }
 
     uint32 GetDepth() const { return _depth; }
+    bool TryBeginStageCompletion()
+    {
+        uint32 previous = _completionDepth.load();
+        while (previous < _depth)
+            if (_completionDepth.compare_exchange_weak(previous, _depth))
+                return true;
+        return false;
+    }
     bool MarkStageCooldownsReset(ObjectGuid::LowType guid)
     {
         auto const previous = _cooldownResetInstances.find(guid);
@@ -739,6 +748,7 @@ private:
     uint8 _creatureLevel = 1;
 
     uint32 _depth = 1;
+    std::atomic<uint32> _completionDepth{0};
 
     // Oldest -> newest native Manastorm objective identities. Alternate
     // segment routes to the same boss share one identity and therefore cannot

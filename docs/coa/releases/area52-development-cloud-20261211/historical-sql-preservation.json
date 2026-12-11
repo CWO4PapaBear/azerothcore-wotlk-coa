@@ -1,0 +1,44 @@
+[
+  {
+    "path": "docs/coa/deployment/area52-cryotherapist-verification-20261027/world.sql",
+    "raw_matches_main": true,
+    "raw_sha256": "9623adb16cc9f713b67ecc177d70502b675798e6bad80b20903ed3341df42e2f",
+    "staged_change": false
+  },
+  {
+    "path": "docs/coa/deployment/area52-mystic-runeforge-20261024/rev_20261024_90_area52_orgrimmar_runeforge_directions.sql",
+    "raw_matches_main": true,
+    "raw_sha256": "63e4217bf9187c10b983beb45e68e1edec7a9732629d9ad6d33e33690104e385",
+    "staged_change": false
+  },
+  {
+    "path": "docs/coa/deployment/area52-mystic-runeforge-20261024/rev_20261024_91_area52_runeforge_half_size.sql",
+    "raw_matches_main": true,
+    "raw_sha256": "74604c899dfb60538b55826b29bbf5429596ab66f8879d0e87d90116e7d156a7",
+    "staged_change": false
+  },
+  {
+    "path": "docs/publication/area52-dark-ranger-leveling-20261115/world.sql",
+    "raw_matches_main": true,
+    "raw_sha256": "16f0f9093d167b1814d1b461776b50e6848c026dafe353769648606c3bfe52bb",
+    "staged_change": false
+  },
+  {
+    "path": "docs/publication/area52-eclipse-named-targets-20261113/world.sql",
+    "raw_matches_main": true,
+    "raw_sha256": "3d43ff6bf5f5f6644f73218770459b8bf7c9fea77b77b945817a6aa8b40f8507",
+    "staged_change": false
+  },
+  {
+    "path": "docs/publication/area52-heirloom-vanity-followup-20261114/world.sql",
+    "raw_matches_main": true,
+    "raw_sha256": "34b2d91037c3cb02a2c1d27a88f76852078d1b3998f88f7706220e060452589e",
+    "staged_change": false
+  },
+  {
+    "path": "docs/publication/area52-pending-abilities-talents-20261113/world.sql",
+    "raw_matches_main": true,
+    "raw_sha256": "f14b57db48b70e07617792ed7ab055a5143cd537101d39443661a1f9347c0cf5",
+    "staged_change": false
+  }
+]

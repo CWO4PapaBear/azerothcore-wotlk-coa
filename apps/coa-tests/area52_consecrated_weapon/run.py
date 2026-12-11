@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import subprocess,tempfile,struct
 r=Path(__file__).resolve().parents[3]
@@ -8,7 +9,7 @@ def block(s,m):
 s=(r/'src/server/coa/Area52ConsecratedWeapon.inc').read_text().replace(' override','')
 u=(r/'src/server/game/Entities/Unit/Unit.cpp').read_text()
 code=Path(__file__).with_name('harness.cpp').read_text().replace('@PRODUCTION@',s).replace('@PPM@',block(u,'float Unit::GetPPMProcChance('))
-blob=Path('/data/dbc/Spell.dbc').read_bytes();_,n,f,size,_=struct.unpack_from('<4s4I',blob);assert f==234 and size==936
+blob=(Path(os.environ['COA_DBC_DIR']) / 'Spell.dbc').read_bytes();_,n,f,size,_=struct.unpack_from('<4s4I',blob);assert f==234 and size==936
 rows={}
 for i in range(n):
  row=struct.unpack_from('<234I',blob,20+i*size)

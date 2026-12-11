@@ -6,7 +6,7 @@ def extract(s,m):
  while n:n+=(s[i]=='{')-(s[i]=='}');i+=1
  return s[a:i]
 u=(r/'src/server/game/Entities/Unit/Unit.cpp').read_text();a=(r/'src/server/game/Spells/Auras/SpellAuras.cpp').read_text();e=(r/'src/server/game/Spells/Auras/SpellAuraEffects.cpp').read_text()
-s=(r/'apps/coa-tests/area52_crusader_modifiers/stats.cpp').read_text();s=s[:s.index('int main()')].replace('@HANDLER@','').replace('@MULTIPLIER@',extract(u,'float Unit::GetTotalAuraMultiplier(AuraType auraType, std::function'))
+s=(r/'apps/coa-tests/area52_crusader_modifiers/stats.cpp').read_text();s=s[:s.index('int main()')].replace('@HANDLER@','').replace('@MULTIPLIER@','int Area52ConsecratedGroundAmount(AuraEffect const*,Unit const*){assert(false);return 0;}\n'+extract(u,'float Unit::GetTotalAuraMultiplier(AuraType auraType, std::function'))
 s=s.replace('struct SpellInfo{','struct SpellInfo{int StackAmount=4;int CalcMaxAuraStacks(Unit*)const{return StackAmount;}')
 s=s.replace('void HandleModTotalPercentStat(', 'void CalculatePeriodic(Unit*,bool,bool){}void CalculatePeriodicData(){}\nvoid HandleModTotalPercentStat(')
 s+=r"""

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import tempfile,subprocess,struct
 r=Path(__file__).resolve().parents[3]
@@ -30,7 +31,7 @@ for(unsigned hp:{1,99,100,9999,10000})assert(Area52DragonReview::BurningRushDrai
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'t.cpp').write_text(code);subprocess.run(['c++','-std=c++20','-I'+str(r/'src/server/coa'),str(p/'t.cpp'),'-o',str(p/'t')],check=True);subprocess.run([str(p/'t')],check=True)
 def rows(name):
- b=(Path('/data/dbc')/(name+'.dbc')).read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b);return {struct.unpack_from('<I',b,20+i*z)[0]:struct.unpack_from('<'+str(f)+'I',b,20+i*z) for i in range(n)}
+ b=(Path(os.environ['COA_DBC_DIR'])/(name+'.dbc')).read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b);return {struct.unpack_from('<I',b,20+i*z)[0]:struct.unpack_from('<'+str(f)+'I',b,20+i*z) for i in range(n)}
 s=rows('Spell');duration=rows('SpellDuration')
 assert s[23885][36]==1 and s[23885][116]==23880
 assert s[954815][98]==1000 and duration[s[954815][40]][1]==5000
