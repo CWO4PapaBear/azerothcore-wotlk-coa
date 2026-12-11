@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "name": "Area 52 wallet reserved cache delivery",
+  "contract": "Native reserved cache payout commits tagged currency, physical rewards, cache consumption and the persisted attempt together; relog preserves exact resulting balances. Fixture directly seeds a valid Ready attempt, so selection UI and opening are outside scope.",
+  "timeout_ms": 90000,
+  "players": [
+    {
+      "id": "buyer",
+      "name": "Walletcache",
+      "race": 1,
+      "class": 10,
+      "level": 20,
+      "ascension_client": true,
+      "wallet_fixture_tokens": 100,
+      "wallet_fixture_gold": 12345,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "add_item",
+      "actor": "buyer",
+      "item": 2400040,
+      "count": 1
+    },
+    {
+      "action": "wallet_cache_delivery",
+      "actor": "buyer",
+      "item": 2400040,
+      "reward": 4604,
+      "count": 2,
+      "copper": 25,
+      "tokens": [
+        {
+          "item": 975001,
+          "count": 7
+        },
+        {
+          "item": 975001,
+          "count": 3
+        },
+        {
+          "item": 383080,
+          "count": 2
+        },
+        {
+          "item": 383081,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 0,
+      "equals": 12370
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 110
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 975001,
+      "equals": 0
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 4604,
+      "equals": 2
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 383080,
+      "equals": 2
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 383081,
+      "equals": 1
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 2400040,
+      "equals": 0
+    },
+    {
+      "action": "relog",
+      "actor": "buyer"
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 0,
+      "equals": 12370
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 110
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 975001,
+      "equals": 0
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 4604,
+      "equals": 2
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 383080,
+      "equals": 2
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 383081,
+      "equals": 1
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 2400040,
+      "equals": 0
+    }
+  ]
+}

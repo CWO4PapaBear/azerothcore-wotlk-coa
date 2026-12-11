@@ -1,3 +1,9 @@
+#include "../../coa/Area52WalletBoundReserveDatabase.h"
+#include "../../coa/Area52WalletSettlement.h"
+#include "../../coa/Area52WalletPending.h"
+#include "../../coa/Area52WalletSnapshot.h"
+#include "Realm.h"
+#include <limits>
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -379,6 +385,164 @@ void Guild::RankInfo::SetBankTabSlotsAndRights(GuildBankRightsAndSlots rightsAnd
 }
 
 // BankTab
+namespace
+{
+bool PrepareGuildWalletGold(Player& player, uint32 debit, uint32 credit, Area52::Wallet::Checkout& checkout)
+{
+    if (debit > uint32(std::numeric_limits<int32>::max()) || credit > uint32(std::numeric_limits<int32>::max()))
+        return false;
+    int32 charged = -int32(debit);
+    int32 rewarded = int32(credit);
+    if (debit)
+        sScriptMgr->OnPlayerMoneyChanged(&player, charged);
+    if (credit)
+        sScriptMgr->OnPlayerMoneyChanged(&player, rewarded);
+    if (charged != -int32(debit) || rewarded != int32(credit))
+        return false;
+    return Area52::Wallet::PrepareSettlement(realm.Id.Realm, player.GetSession()->GetAccountId(),
+        {{0, debit, credit}}, checkout) == Area52::Wallet::CheckoutResult::Ready;
+}
+}
+
+bool Guild::_CommitWalletGuild(CharacterDatabaseTransaction const& transaction,
+    Area52::Wallet::Checkout const& checkout, Player& player)
+{
+    if (Area52::Wallet::CommitSettlement(transaction, checkout) == Area52::Wallet::SettlementResult::Committed &&
+        Area52::Wallet::RefreshGoldProjection(player))
+    {
+        Area52::Wallet::NotifyWalletChanged(*player.GetSession());
+        return true;
+    }
+    player.RequireWalletRecovery();
+    player.GetSession()->KickPlayer("Wallet guild payment requires authoritative reload");
+    m_walletBankRecovery = true;
+    _RecoverWalletBank();
+    return false;
+}
+
+void Guild::BankTab::ResetWalletItems()
+{
+    for (auto*& item : m_items)
+        if (item)
+        {
+            item->RemoveFromWorld();
+            delete item;
+            item = nullptr;
+        }
+}
+
+bool Guild::_RecoverWalletBank()
+{
+    if (!m_walletBankRecovery)
+        return true;
+    auto load = [&](CharacterDatabaseStatements id)
+    {
+        auto* statement = CharacterDatabase.GetPreparedStatement(id);
+        statement->SetData(0, m_id);
+        return CharacterDatabase.Query(statement);
+    };
+    auto state = load(CHAR_SEL_A52_GUILD_BANK_STATE);
+    if (!state)
+        return false;
+    auto* totals = state->Fetch();
+    auto tabs = load(CHAR_SEL_A52_GUILD_BANK_TABS);
+    auto ranks = load(CHAR_SEL_A52_GUILD_RANKS);
+    auto rights = load(CHAR_SEL_A52_GUILD_BANK_RIGHTS);
+    auto limits = load(CHAR_SEL_A52_GUILD_WITHDRAW);
+    auto events = load(CHAR_SEL_A52_GUILD_BANK_EVENTS);
+    auto matches = [](PreparedQueryResult const& result, uint64 count)
+    {
+        return result ? result->GetRowCount() == count : count == 0;
+    };
+    if (!matches(tabs, totals[1].Get<uint64>()) || !matches(ranks, totals[2].Get<uint64>()) ||
+        !matches(rights, totals[3].Get<uint64>()) || !matches(limits, totals[4].Get<uint64>()) ||
+        !matches(events, totals[5].Get<uint64>()) || totals[1].Get<uint64>() > GUILD_BANK_MAX_TABS)
+        return false;
+    auto* countStatement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_A52_GUILD_BANK_COUNT);
+    countStatement->SetData(0, m_id);
+    auto count = CharacterDatabase.Query(countStatement);
+    if (!count)
+        return false;
+    auto expected = count->Fetch()[0].Get<uint64>();
+    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_A52_GUILD_BANK_ITEMS);
+    statement->SetData(0, m_id);
+    auto rows = CharacterDatabase.Query(statement);
+    if ((expected && !rows) || (rows && rows->GetRowCount() != expected))
+        return false;
+    std::vector<BankTab> restored;
+    if (tabs)
+        do
+        {
+            auto* fields = tabs->Fetch();
+            if (fields[1].Get<uint8>() != restored.size())
+                return false;
+            restored.emplace_back(m_id, fields[1].Get<uint8>());
+            restored.back().LoadFromDB(fields);
+        } while (tabs->NextRow());
+    std::vector<RankInfo> restoredRanks;
+    if (ranks)
+        do
+        {
+            auto* fields = ranks->Fetch();
+            if (fields[1].Get<uint8>() != restoredRanks.size())
+                return false;
+            restoredRanks.emplace_back(m_id);
+            restoredRanks.back().LoadFromDB(fields);
+        } while (ranks->NextRow());
+    if (rights)
+        do
+        {
+            auto* fields = rights->Fetch();
+            auto rank = fields[2].Get<uint8>();
+            auto tab = fields[1].Get<uint8>();
+            if (rank >= restoredRanks.size() || tab >= restored.size())
+                return false;
+            restoredRanks[rank].SetBankTabSlotsAndRights(
+                GuildBankRightsAndSlots(tab, fields[3].Get<uint8>(), fields[4].Get<uint32>()), false);
+        } while (rights->NextRow());
+    if (rows)
+        do
+        {
+            auto* fields = rows->Fetch();
+            auto tab = fields[12].Get<uint8>();
+            auto slot = fields[13].Get<uint8>();
+            if (tab >= restored.size() || slot >= GUILD_BANK_MAX_SLOTS || restored[tab].GetItem(slot) ||
+                !restored[tab].LoadItemFromDB(fields))
+            {
+                for (auto& entry : restored)
+                    entry.ResetWalletItems();
+                return false;
+            }
+        } while (rows->NextRow());
+    for (auto& tab : m_bankTabs)
+        tab.ResetWalletItems();
+    m_bankTabs = std::move(restored);
+    m_ranks = std::move(restoredRanks);
+    m_bankMoney = totals[0].Get<uint64>();
+    m_emblemInfo.LoadFromDB(totals + 3);
+    if (limits)
+        do
+        {
+            auto* fields = limits->Fetch();
+            if (auto* member = GetMember(ObjectGuid::Create<HighGuid::Player>(fields[0].Get<uint32>())))
+            {
+                std::array<int32, GUILD_BANK_MAX_TABS + 1> values;
+                for (uint8 index = 0; index <= GUILD_BANK_MAX_TABS; ++index)
+                    values[index] = int32(fields[index + 1].Get<uint32>());
+                member->RestoreWalletWithdraw(values);
+            }
+        } while (limits->NextRow());
+    for (auto& log : m_bankEventLog)
+        log.ResetWalletLog();
+    if (events)
+        do
+            if (!LoadBankEventLogFromDB(events->Fetch()))
+                return false;
+        while (events->NextRow());
+    m_walletBankRecovery = false;
+    return true;
+}
+
 void Guild::BankTab::LoadFromDB(Field* fields)
 {
     m_name = fields[2].Get<std::string>();
@@ -700,7 +864,7 @@ void EmblemInfo::LoadFromDB(Field* fields)
     m_backgroundColor   = fields[7].Get<uint8>();
 }
 
-void EmblemInfo::SaveToDB(uint32 guildId) const
+void EmblemInfo::SaveToDB(uint32 guildId, CharacterDatabaseTransaction trans) const
 {
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_GUILD_EMBLEM_INFO);
     stmt->SetData(0, m_style);
@@ -709,7 +873,7 @@ void EmblemInfo::SaveToDB(uint32 guildId) const
     stmt->SetData(3, m_borderColor);
     stmt->SetData(4, m_backgroundColor);
     stmt->SetData(5, guildId);
-    CharacterDatabase.Execute(stmt);
+    CharacterDatabase.ExecuteOrAppend(trans, stmt);
 }
 
 // MoveItemData
@@ -779,6 +943,7 @@ bool Guild::PlayerMoveItemData::InitItem()
         }
         // Elite Warchest Bazaar Tokens are Realm Bound: the account must keep its reserve.
         else if (m_pItem->GetEntry() == AscensionBazaarTokenReserve::TOKEN_ITEM
+            && !m_pPlayer->GetAccountWalletState()
             && !AscensionBazaarTokenReserve::CanGiveAway(m_pPlayer, m_pItem->GetCount()))
         {
             AscensionBazaarTokenReserve::SendRefusal(m_pPlayer);
@@ -1337,6 +1502,22 @@ void Guild::HandleSetEmblem(WorldSession* session, EmblemInfo const& emblemInfo)
         SendSaveEmblemResult(session, ERR_GUILDEMBLEM_NOTENOUGHMONEY); // "You can't afford to do that."
     else
     {
+        if (player->GetAccountWalletState())
+        {
+            Area52::Wallet::Checkout checkout;
+            if (!_RecoverWalletBank() || !PrepareGuildWalletGold(*player, EMBLEM_PRICE, 0, checkout))
+                return;
+            auto transaction = CharacterDatabase.BeginTransaction();
+            if (!Area52::Wallet::AppendCheckout(transaction, checkout))
+                return;
+            emblemInfo.SaveToDB(m_id, transaction);
+            if (!_CommitWalletGuild(transaction, checkout, *player))
+                return;
+            m_emblemInfo = emblemInfo;
+            SendSaveEmblemResult(session, ERR_GUILDEMBLEM_SUCCESS);
+            HandleQuery(session);
+            return;
+        }
         player->ModifyMoney(-int32(EMBLEM_PRICE));
 
         m_emblemInfo = emblemInfo;
@@ -1469,6 +1650,22 @@ void Guild::HandleBuyBankTab(WorldSession* session, uint8 tabId)
     if (!player->HasEnoughMoney(tabCost))                   // Should not happen, this is checked by client
         return;
 
+    if (player->GetAccountWalletState())
+    {
+        Area52::Wallet::Checkout checkout;
+        if (!_RecoverWalletBank() || tabId != _GetPurchasedTabsSize() ||
+            !PrepareGuildWalletGold(*player, tabCost, 0, checkout))
+            return;
+        auto transaction = CharacterDatabase.BeginTransaction();
+        if (!Area52::Wallet::AppendCheckout(transaction, checkout))
+            return;
+        _CreateNewBankTab(transaction);
+        if (!_CommitWalletGuild(transaction, checkout, *player))
+            return;
+        _BroadcastEvent(GE_BANK_TAB_PURCHASED);
+        SendPermissions(session);
+        return;
+    }
     player->ModifyMoney(-int32(tabCost));
 
     HandleUnlockBankTab(session);
@@ -1719,6 +1916,8 @@ void Guild::HandleRemoveRank(WorldSession* session, uint8 rankId)
 void Guild::HandleMemberDepositMoney(WorldSession* session, uint32 amount)
 {
     Player* player = session->GetPlayer();
+    if (!_RecoverWalletBank() || player->RequiresWalletRecovery())
+        return;
 
     // Call script after validation and before money transfer.
     sScriptMgr->OnGuildMemberDepositMoney(this, player, amount);
@@ -1729,14 +1928,29 @@ void Guild::HandleMemberDepositMoney(WorldSession* session, uint32 amount)
         return;
     }
 
+    bool const shared = bool(player->GetAccountWalletState());
+    Area52::Wallet::Checkout checkout;
+    if (shared && !PrepareGuildWalletGold(*player, amount, 0, checkout))
+        return;
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    if (shared && !Area52::Wallet::AppendCheckout(trans, checkout))
+        return;
     _ModifyBankMoney(trans, amount, true);
 
-    player->ModifyMoney(-int32(amount));
-    player->SaveGoldToDB(trans);
+    if (!shared)
+    {
+        player->ModifyMoney(-int32(amount));
+        player->SaveGoldToDB(trans);
+    }
     _LogBankEvent(trans, GUILD_BANK_LOG_DEPOSIT_MONEY, uint8(0), player->GetGUID(), amount);
 
-    CharacterDatabase.CommitTransaction(trans);
+    if (shared)
+    {
+        if (!_CommitWalletGuild(trans, checkout, *player))
+            return;
+    }
+    else
+        CharacterDatabase.CommitTransaction(trans);
 
     if (session->HasPermission(rbac::RBAC_PERM_LOG_GM_TRADE))
     {
@@ -1754,6 +1968,8 @@ void Guild::HandleMemberDepositMoney(WorldSession* session, uint32 amount)
 
 bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool repair)
 {
+    if (!_RecoverWalletBank() || session->GetPlayer()->RequiresWalletRecovery())
+        return false;
     //clamp amount to MAX_MONEY_AMOUNT, Players can't hold more than that anyway
     amount = std::min(amount, uint32(MAX_MONEY_AMOUNT));
 
@@ -1775,12 +1991,18 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
     // Call script after validation and before money transfer.
     sScriptMgr->OnGuildMemberWitdrawMoney(this, player, amount, repair);
 
+    bool const shared = bool(player->GetAccountWalletState());
+    Area52::Wallet::Checkout checkout;
+    if (shared && !PrepareGuildWalletGold(*player, 0, repair ? 0 : amount, checkout))
+        return false;
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    if (shared && !Area52::Wallet::AppendCheckout(trans, checkout))
+        return false;
 
     if (!_ModifyBankMoney(trans, amount, false))
         return false;
 
-    if (!repair)
+    if (!repair && !shared)
     {
         if (!player->ModifyMoney(amount))
         {
@@ -1796,7 +2018,13 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
 
     // Log guild bank event
     _LogBankEvent(trans, repair ? GUILD_BANK_LOG_REPAIR_MONEY : GUILD_BANK_LOG_WITHDRAW_MONEY, uint8(0), player->GetGUID(), amount);
-    CharacterDatabase.CommitTransaction(trans);
+    if (shared)
+    {
+        if (!_CommitWalletGuild(trans, checkout, *player))
+            return false;
+    }
+    else
+        CharacterDatabase.CommitTransaction(trans);
 
     if (session->HasPermission(rbac::RBAC_PERM_LOG_GM_TRADE))
     {
@@ -2459,12 +2687,14 @@ void Guild::SetBankTabText(uint8 tabId, std::string_view text)
 }
 
 // Private methods
-void Guild::_CreateNewBankTab()
+void Guild::_CreateNewBankTab(CharacterDatabaseTransaction trans)
 {
     uint8 tabId = _GetPurchasedTabsSize();                      // Next free id
     m_bankTabs.emplace_back(m_id, tabId);
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    bool const ownTransaction = !trans;
+    if (ownTransaction)
+        trans = CharacterDatabase.BeginTransaction();
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GUILD_BANK_TAB);
     stmt->SetData(0, m_id);
@@ -2480,7 +2710,8 @@ void Guild::_CreateNewBankTab()
     for (auto& m_rank : m_ranks)
         m_rank.CreateMissingTabsIfNeeded(tabId, trans, false);
 
-    CharacterDatabase.CommitTransaction(trans);
+    if (ownTransaction)
+        CharacterDatabase.CommitTransaction(trans);
 }
 
 void Guild::_CreateDefaultGuildRanks(LocaleConstant loc)
@@ -2744,6 +2975,8 @@ inline void Guild::_RemoveItem(CharacterDatabaseTransaction trans, uint8 tabId, 
 
 void Guild::_MoveItems(MoveItemData* pSrc, MoveItemData* pDest, uint32 splitedAmount)
 {
+    if (!_RecoverWalletBank() || pSrc->GetPlayer()->RequiresWalletRecovery())
+        return;
     // 1. Initialize source item
     if (!pSrc->InitItem())
         return; // No source item
@@ -2775,6 +3008,8 @@ void Guild::_MoveItems(MoveItemData* pSrc, MoveItemData* pDest, uint32 splitedAm
         // 6.1. Try to merge items in destination (pDest->GetItem() == nullptr)
         if (!_DoItemsMove(pSrc, pDest, false)) // Item could not be merged
         {
+            if (pSrc->GetPlayer()->RequiresWalletRecovery())
+                return;
             // 6.2. Try to swap items
             // 6.2.1. Initialize destination item
             if (!pDest->InitItem())
@@ -2792,7 +3027,8 @@ void Guild::_MoveItems(MoveItemData* pSrc, MoveItemData* pDest, uint32 splitedAm
         }
     }
     // 7. Send changes
-    _SendBankContentUpdate(pSrc, pDest);
+    if (!pSrc->GetPlayer()->RequiresWalletRecovery())
+        _SendBankContentUpdate(pSrc, pDest);
 }
 
 bool Guild::_DoItemsMove(MoveItemData* pSrc, MoveItemData* pDest, bool sendError, uint32 splitedAmount)
@@ -2802,12 +3038,14 @@ bool Guild::_DoItemsMove(MoveItemData* pSrc, MoveItemData* pDest, bool sendError
 
     Item* pSrcItem = pSrc->GetItem(splitedAmount);
     // 1. Can store source item in destination
-    if (!pDest->CanStore(pSrcItem, swap, sendError))
+    if (!(!pDest->IsBank() && Area52::Wallet::UsesSharedCurrency(*pSrc->GetPlayer(), pSrcItem->GetEntry())) &&
+        !pDest->CanStore(pSrcItem, swap, sendError))
         return false;
 
     // 2. Can store destination item in source
     if (swap)
-        if (!pSrc->CanStore(pDestItem, true, true))
+        if (!(!pSrc->IsBank() && Area52::Wallet::UsesSharedCurrency(*pSrc->GetPlayer(), pDestItem->GetEntry())) &&
+            !pSrc->CanStore(pDestItem, true, true))
             return false;
 
     // GM LOG (TODO: move to scripts)
@@ -2815,7 +3053,45 @@ bool Guild::_DoItemsMove(MoveItemData* pSrc, MoveItemData* pDest, bool sendError
     if (swap)
         pSrc->LogAction(pDest);
 
+    Area52::Wallet::Checkout reserveCheckout;
+    bool reserveTransfer = false;
+    auto* walletPlayer = pSrc->GetPlayer();
+    auto convert = [&](MoveItemData* destination, Item* item)
+    {
+        return !destination->IsBank() && Area52::Wallet::UsesSharedCurrency(*walletPlayer, item->GetEntry());
+    };
+    std::vector<Item*> converted;
+    if (walletPlayer->GetAccountWalletState() && pSrc->IsBank() != pDest->IsBank())
+    {
+        uint64 outgoing = 0;
+        std::map<uint32, Area52::Wallet::Amount> credits;
+        auto collect = [&](MoveItemData* source, MoveItemData* destination, Item* item)
+        {
+            if (convert(destination, item))
+                credits[item->GetEntry()] += item->GetCount();
+            if (!source->IsBank() && item->GetEntry() == Area52::Wallet::BazaarToken)
+                outgoing += item->GetCount();
+        };
+        collect(pSrc, pDest, pSrcItem);
+        if (swap)
+            collect(pDest, pSrc, pDestItem);
+        if (outgoing || !credits.empty())
+        {
+            std::vector<Area52::Wallet::Mutation> changes;
+            for (auto const& [currency, amount] : credits)
+                changes.push_back({currency, 0, amount});
+            if (changes.empty())
+                changes.push_back({0, 0, 0});
+            if (Area52::Wallet::PrepareSettlement(realm.Id.Realm, walletPlayer->GetSession()->GetAccountId(),
+                changes, reserveCheckout, {Area52::Wallet::ReserveIntent::Transfer, 0, outgoing, 0}) !=
+                    Area52::Wallet::CheckoutResult::Ready)
+                return false;
+            reserveTransfer = true;
+        }
+    }
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    if (reserveTransfer && !Area52::Wallet::AppendCheckout(trans, reserveCheckout))
+        return false;
     // 3. Log bank events
     pDest->LogBankEvent(trans, pSrc, pSrcItem->GetCount());
     if (swap)
@@ -2828,19 +3104,51 @@ bool Guild::_DoItemsMove(MoveItemData* pSrc, MoveItemData* pDest, bool sendError
     if (swap)
         pDest->RemoveItem(trans, pSrc);
 
-    // 6. Store item in destination
-    pDest->StoreItem(trans, pSrcItem);
-
-    // 7. Store item in source
+    auto store = [&](MoveItemData* destination, Item* item)
+    {
+        if (reserveTransfer && convert(destination, item))
+        {
+            item->DeleteFromInventoryDB(trans);
+            Item::DeleteFromDB(trans, item->GetGUID().GetCounter());
+            converted.push_back(item);
+        }
+        else
+            destination->StoreItem(trans, item);
+    };
+    store(pDest, pSrcItem);
     if (swap)
-        pSrc->StoreItem(trans, pDestItem);
+        store(pSrc, pDestItem);
 
-    CharacterDatabase.CommitTransaction(trans);
+    if (reserveTransfer)
+    {
+        if (!Area52::Wallet::AppendPhysicalOwnershipGuard(trans, reserveCheckout) ||
+            Area52::Wallet::CommitSettlement(trans, reserveCheckout) != Area52::Wallet::SettlementResult::Committed)
+        {
+            walletPlayer->RequireWalletRecovery();
+            walletPlayer->GetSession()->KickPlayer("Wallet guild transfer requires inventory reload");
+            m_walletBankRecovery = true;
+            _RecoverWalletBank();
+            for (auto* item : converted)
+                delete item;
+            return false;
+        }
+        for (auto* item : converted)
+        {
+            walletPlayer->AddKnownCurrency(item->GetEntry());
+            walletPlayer->ItemAddedQuestCheck(item->GetEntry(), item->GetCount());
+            delete item;
+        }
+        Area52::Wallet::NotifyWalletChanged(*walletPlayer->GetSession());
+    }
+    else
+        CharacterDatabase.CommitTransaction(trans);
     return true;
 }
 
 void Guild::_SendBankContent(WorldSession* session, uint8 tabId, bool sendAllSlots) const
 {
+    if (m_walletBankRecovery)
+        return;
     ObjectGuid guid = session->GetPlayer()->GetGUID();
     if (!MemberHasTabRights(guid, tabId, GUILD_BANK_RIGHT_VIEW_TAB))
         return;

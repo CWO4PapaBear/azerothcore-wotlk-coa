@@ -1,0 +1,172 @@
+{
+  "schema": 1,
+  "name": "Area 52 wallet native refundable purchase",
+  "contract": "Two refundable items debit honor once and each returns only its paid share; native packets and relog qualify persisted refund metadata.",
+  "timeout_ms": 90000,
+  "players": [
+    {
+      "id": "buyer",
+      "name": "Walletrefund",
+      "race": 1,
+      "class": 10,
+      "level": 80,
+      "wallet_fixture_tokens": 1,
+      "wallet_fixture_gold": 1000,
+      "wallet_fixture_honor": 40000,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 40000,
+      "item": 43308
+    },
+    {
+      "action": "set_reputation",
+      "actor": "buyer",
+      "id": 69,
+      "value": 0
+    },
+    {
+      "action": "summon",
+      "actor": "buyer",
+      "as": "merchant",
+      "entry": 5191,
+      "distance": 2,
+      "unowned": true
+    },
+    {
+      "action": "buy_item",
+      "actor": "buyer",
+      "target": "merchant",
+      "item": 19032,
+      "extended_cost": 1003,
+      "count": 2
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 10000,
+      "item": 43308
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "equals": 2,
+      "item": 19032
+    },
+    {
+      "action": "relog",
+      "actor": "buyer"
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 10000,
+      "item": 43308
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "equals": 2,
+      "item": 19032
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 1204,
+      "consumed": false,
+      "fields": [
+        {
+          "item_guid": 19032
+        }
+      ]
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 25000,
+      "item": 43308
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "equals": 1,
+      "item": 19032
+    },
+    {
+      "action": "relog",
+      "actor": "buyer"
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 25000,
+      "item": 43308
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "equals": 1,
+      "item": 19032
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 1204,
+      "consumed": false,
+      "fields": [
+        {
+          "item_guid": 19032
+        }
+      ]
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 40000,
+      "item": 43308
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "equals": 0,
+      "item": 19032
+    },
+    {
+      "action": "relog",
+      "actor": "buyer"
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 40000,
+      "item": 43308
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "equals": 0,
+      "item": 19032
+    }
+  ]
+}

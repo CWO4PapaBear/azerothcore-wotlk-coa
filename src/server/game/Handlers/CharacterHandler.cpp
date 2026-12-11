@@ -1,3 +1,4 @@
+#include "../../coa/Area52WalletRuntime.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -15,6 +16,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "../../coa/AscensionFreePick.h"
+#include "../../coa/Area52WalletMigration.h"
+#include "../../coa/Area52WalletNewCharacter.h"
 #include "AccountMgr.h"
 #include "AreaDefines.h"
 #include "RBAC.h"
@@ -601,8 +605,23 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
             CharacterDatabaseTransaction characterTransaction = CharacterDatabase.BeginTransaction();
             LoginDatabaseTransaction trans = LoginDatabase.BeginTransaction();
 
+            Area52::Wallet::Checkout walletCreation;
+            auto const walletPreparation = Area52::Wallet::PrepareNewCharacter(*newChar, walletCreation);
+            if (walletPreparation != Area52::Wallet::CheckoutResult::Ready &&
+                walletPreparation != Area52::Wallet::CheckoutResult::Legacy)
+            {
+                SendCharCreate(CHAR_CREATE_ERROR);
+                return;
+            }
+            bool const sharedWallet = walletPreparation == Area52::Wallet::CheckoutResult::Ready;
+
             // Player created, save it now
             newChar->SaveToDB(characterTransaction, true, false);
+            if (sharedWallet && !Area52::Wallet::AppendCheckout(characterTransaction, walletCreation))
+            {
+                SendCharCreate(CHAR_CREATE_ERROR);
+                return;
+            }
             createInfo->CharCount++;
 
             LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_REP_REALM_CHARACTERS);
@@ -611,12 +630,19 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
             stmt->SetData(2, realm.Id.Realm);
             trans->Append(stmt);
 
-            LoginDatabase.CommitTransaction(trans);
+            if (!sharedWallet)
+                LoginDatabase.CommitTransaction(trans);
 
-            AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(characterTransaction)).AfterComplete([this, newChar = std::move(newChar)](bool success)
+            AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(characterTransaction)).AfterComplete(
+                [this, newChar = std::move(newChar), sharedWallet, walletCreation, loginTransaction = trans](bool success)
             {
+                if (sharedWallet)
+                    success = Area52::Wallet::ResolveSettlement(walletCreation, success) ==
+                        Area52::Wallet::SettlementResult::Committed;
                 if (success)
                 {
+                    if (sharedWallet)
+                        LoginDatabase.CommitTransaction(loginTransaction);
                     LOG_INFO("entities.player.character", "Account: {} (IP: {}) Create Character: {} {}", GetAccountId(), GetRemoteAddress(), newChar->GetName(), newChar->GetGUID().ToString());
                     sScriptMgr->OnPlayerCreate(newChar.get());
                     sCharacterCache->AddCharacterCacheEntry(newChar->GetGUID(), GetAccountId(), newChar->GetName(), newChar->getGender(), newChar->getRace(), newChar->getClass(), newChar->GetLevel());
@@ -811,15 +837,50 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
         }
     }
 
-    std::shared_ptr<LoginQueryHolder> holder = std::make_shared<LoginQueryHolder>(GetAccountId(), playerGuid);
-    if (!holder->Initialize())
-        return;
-
     m_playerLoading = true;
-    AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(holder)).AfterComplete([this](SQLQueryHolderBase const& holder)
+    auto load = [this, playerGuid](bool ready)
     {
-        HandlePlayerLoginFromDB(static_cast<LoginQueryHolder const&>(holder));
-    });
+        if (IsKicked() || GetPlayer() != nullptr)
+        {
+            m_playerLoading = false;
+            return;
+        }
+        if (!ready)
+        {
+            m_playerLoading = false;
+            SendCharLoginFailed(LoginFailureReason::NoWorld);
+            return;
+        }
+        auto holder = std::make_shared<LoginQueryHolder>(GetAccountId(), playerGuid);
+        if (!holder->Initialize())
+        {
+            m_playerLoading = false;
+            SendCharLoginFailed(LoginFailureReason::NoWorld);
+            return;
+        }
+        AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(holder)).AfterComplete(
+            [this](SQLQueryHolderBase const& result)
+            {
+                HandlePlayerLoginFromDB(static_cast<LoginQueryHolder const&>(result));
+            });
+    };
+    if (AscensionFreePick::Enabled() && !IsBot() && !Area52::Wallet::RuntimeReady())
+    {
+        load(false);
+        return;
+    }
+    if (AscensionFreePick::Enabled() && !IsBot() &&
+        Area52::Wallet::RuntimeEnabled())
+    {
+        if (sToCloud9Sidecar->ClusterModeEnabled())
+        {
+            load(false);
+            return;
+        }
+        Area52::Wallet::PrepareFirstLogin(*this, realm.Id.Realm, std::move(load));
+    }
+    else
+        load(true);
 }
 
 void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)

@@ -62,6 +62,8 @@ class Group;
 class Guild;
 class OutdoorPvP;
 class Pet;
+class Player;
+namespace Area52::Wallet { struct PendingState; bool HasGold(Player const& player, std::uint64_t amount); }
 class PlayerMenu;
 class PlayerSocial;
 class SpellCastTargets;
@@ -1271,6 +1273,7 @@ public:
     void SetSheath(SheathState sheathed) override;             // overwrite Unit version
     uint8 FindEquipSlot(ItemTemplate const* proto, uint32 slot, bool swap) const;
     uint32 GetItemCount(uint32 item, bool inBankAlso = false, Item* skipItem = nullptr) const;
+    uint32 GetPhysicalItemCount(uint32 item, bool inBankAlso = false, Item* skipItem = nullptr) const;
     uint32 GetItemCountWithLimitCategory(uint32 limitCategory, Item* skipItem = nullptr) const;
     [[nodiscard]] Item* GetItemByGuid(ObjectGuid guid) const;
     [[nodiscard]] Item* GetItemByEntry(uint32 entry) const;
@@ -1384,7 +1387,7 @@ public:
     void DestroyZoneLimitedItem(bool update, uint32 new_zone);
     void SplitItem(uint16 src, uint16 dst, uint32 count);
     void SwapItem(uint16 src, uint16 dst);
-    void AddItemToBuyBackSlot(Item* pItem, uint32 money);
+    void AddItemToBuyBackSlot(Item* pItem, uint32 money, CharacterDatabaseTransaction transaction = nullptr);
     Item* GetItemFromBuyBackSlot(uint32 slot);
     void RemoveItemFromBuyBackSlot(uint32 slot, bool del);
     [[nodiscard]] uint32 GetMaxKeyringSize() const { return KEYRING_SLOT_END - KEYRING_SLOT_START; }
@@ -1604,7 +1607,7 @@ public:
     void SaveToDB(CharacterDatabaseTransaction trans, bool create, bool logout);
     void SaveInventoryAndGoldToDB(CharacterDatabaseTransaction trans);                    // fast save function for item/money cheating preventing
     bool AppendInventoryAndGoldSnapshot(CharacterDatabaseTransaction trans);
-    void SaveGoldToDB(CharacterDatabaseTransaction trans);
+    void SaveGoldToDB(CharacterDatabaseTransaction trans, bool inventoryPersisted = false);
     void _SaveSkills(CharacterDatabaseTransaction trans);
 
     static void Customize(CharacterCustomizeInfo const* customizeInfo, CharacterDatabaseTransaction trans);
@@ -1629,13 +1632,23 @@ public:
     void setRegenTimerCount(uint32 time) {m_regenTimerCount = time;}
     void setWeaponChangeTimer(uint32 time) {m_weaponChangeTimer = time;}
 
+    void RequireWalletRecovery() { m_walletRecoveryRequired = true; }
+    [[nodiscard]] bool RequiresWalletRecovery() const { return m_walletRecoveryRequired; }
+private:
+    bool m_walletRecoveryRequired = false;
+    std::shared_ptr<Area52::Wallet::PendingState> m_accountWallet;
+public:
+    auto& GetAccountWalletState() { return m_accountWallet; }
+    auto const& GetAccountWalletState() const { return m_accountWallet; }
+    [[nodiscard]] uint32 GetPersistentMoney() const { return m_accountWallet ? 0 : GetMoney(); }
+    void AddKnownCurrency(uint32 itemId);
     [[nodiscard]] uint32 GetMoney() const { return GetUInt32Value(PLAYER_FIELD_COINAGE); }
     bool ModifyMoney(int32 amount, bool sendError = true);
-    [[nodiscard]] bool HasEnoughMoney(uint32 amount) const { return (GetMoney() >= amount); }
+    [[nodiscard]] bool HasEnoughMoney(uint32 amount) const { return Area52::Wallet::HasGold(*this, amount); }
     [[nodiscard]] bool HasEnoughMoney(int32 amount) const
     {
         if (amount > 0)
-            return (GetMoney() >= (uint32) amount);
+            return Area52::Wallet::HasGold(*this, uint32(amount));
         return true;
     }
 
@@ -3147,7 +3160,6 @@ private:
     void RefundItem(Item* item);
 
     // know currencies are not removed at any point (0 displayed)
-    void AddKnownCurrency(uint32 itemId);
 
     void AdjustQuestReqItemCount(Quest const* quest, QuestStatusData& questStatusData);
 

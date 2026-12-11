@@ -1,4 +1,7 @@
 #include "Area52CreationPreview.h"
+#include "Area52WalletSettlement.h"
+#include "Area52WalletPending.h"
+#include "Area52WalletSnapshot.h"
 /*
  * Copyright (C) 2016+ AzerothCore <www.azerothcore.org>, released under GNU
  * AGPL v3 license:
@@ -8703,7 +8706,7 @@ private:
   }
 
     void CollectItemAppearance(Player* player, PlayerCollectionState& state, uint32 itemId,
-        bool notifyClient, bool equipmentOnly = false)
+        bool notifyClient, bool equipmentOnly = false, bool persist = true)
     {
         auto const mapping = _itemAppearances.find(itemId);
         if (mapping == _itemAppearances.end())
@@ -8720,7 +8723,8 @@ private:
         if (!state.CollectedAppearances.insert(appearanceId).second)
             return;
 
-        CharacterDatabase.Execute(
+        if (persist)
+            CharacterDatabase.Execute(
             "INSERT IGNORE INTO `account_appearance_collection` (`account_id`, "
             "`appearance_id`, `source_item`) "
             "VALUES ({}, {}, {})",
@@ -8744,8 +8748,8 @@ private:
   }
 
   void CollectItem(Player *player, PlayerCollectionState &state, uint32 itemId,
-                   bool notifyClient, bool bound = false) {
-    CollectItemAppearance(player, state, itemId, notifyClient);
+                   bool notifyClient, bool bound = false, bool persist = true) {
+    CollectItemAppearance(player, state, itemId, notifyClient, false, persist);
 
     if (bound && _vanityItems.contains(itemId))
       sScriptMgr->OnPlayerCoAProgress(player, CoAProgressEvent::VanityCollected, itemId);
@@ -8765,7 +8769,10 @@ private:
       CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_ACCOUNT_VANITY_COLLECTION);
       stmt->SetData(0, state.AccountId);
       stmt->SetData(1, itemId);
-      CharacterDatabase.Execute(stmt);
+      if (persist)
+        CharacterDatabase.Execute(stmt);
+      else
+        delete stmt;
 
       if (notifyClient)
       {
@@ -8778,7 +8785,10 @@ private:
       CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_ACCOUNT_VANITY_COLLECTION);
       stmt->SetData(0, state.AccountId);
       stmt->SetData(1, itemId);
-      CharacterDatabase.Execute(stmt);
+      if (persist)
+        CharacterDatabase.Execute(stmt);
+      else
+        delete stmt;
 
       if (notifyClient)
       {
@@ -9221,6 +9231,64 @@ private:
         return !vanity.RaceMask || (raceIndex < 32 && (vanity.RaceMask & (1u << raceIndex)));
     }
 
+    bool PurchaseWalletVanity(Player* player, PlayerCollectionState* state, uint32 itemId,
+        uint32 cost, ItemPosCountVec* destinations)
+    {
+        if (player->RequiresWalletRecovery() || player->IsBeingTeleportedFar() ||
+            !Area52::Wallet::FlushPending(*player))
+            return false;
+        Area52::Wallet::Checkout checkout;
+        if (Area52::Wallet::PrepareSettlement(realm.Id.Realm, player->GetSession()->GetAccountId(),
+            {{VANITY_BAZAAR_TOKEN_ITEM, cost, 0}}, checkout) != Area52::Wallet::CheckoutResult::Ready)
+            return false;
+        auto transaction = CharacterDatabase.BeginTransaction();
+        if (!Area52::Wallet::AppendCheckout(transaction, checkout))
+            return false;
+        Item* bought = nullptr;
+        if (destinations)
+        {
+            bought = player->StoreNewItem(*destinations, itemId, true);
+            if (!bought)
+                return false;
+            bought->SetBinding(true);
+        }
+        else
+        {
+            auto mapping = _itemAppearances.find(itemId);
+            if (mapping != _itemAppearances.end() && _appearances.contains(mapping->second))
+                transaction->Append("INSERT IGNORE INTO `account_appearance_collection` "
+                    "(`account_id`,`appearance_id`,`source_item`) VALUES ({},{},{})",
+                    state->AccountId, mapping->second, itemId);
+            bool const area52 = AscensionFreePick::Applies(player);
+            bool const unlockAll = ascensionCompatConfig.GetConfigValue<bool>(AscensionCompatConfig::UNLOCK_ALL_VANITY);
+            bool const eligible = area52 ? (!unlockAll || Area52Master::Offers.contains(itemId)) :
+                (!unlockAll || std::binary_search(AscensionCollectibles::SigilVanityItems.begin(),
+                    AscensionCollectibles::SigilVanityItems.end(), itemId));
+            if ((eligible && _vanityItems.contains(itemId) && !IsConsumableVanityItem(_vanityItems.at(itemId)) &&
+                (area52 || IsVanityItemForPlayer(player, _vanityItems.at(itemId)))) || IsBankVanityItem(itemId))
+            {
+                auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_INS_ACCOUNT_VANITY_COLLECTION);
+                statement->SetData(0, state->AccountId);
+                statement->SetData(1, itemId);
+                transaction->Append(statement);
+            }
+        }
+        if (!player->AppendInventoryAndGoldSnapshot(transaction) || player->RequiresWalletRecovery() ||
+            Area52::Wallet::CommitSettlement(transaction, checkout) != Area52::Wallet::SettlementResult::Committed)
+        {
+            transaction->Invalidate();
+            player->RequireWalletRecovery();
+            player->GetSession()->KickPlayer("Wallet vanity purchase requires reload");
+            return false;
+        }
+        if (bought)
+            player->SendNewItem(bought, 1, true, false);
+        else
+            CollectItem(player, *state, itemId, true, true, false);
+        Area52::Wallet::NotifyWalletChanged(*player->GetSession());
+        return true;
+    }
+
     void PurchaseVanityItemWithBazaarTokens(Player* player, uint32 itemId)
     {
         std::shared_ptr<PlayerCollectionState> state = GetState(player);
@@ -9265,8 +9333,16 @@ private:
             return;
         }
 
-        player->DestroyItemCount(VANITY_BAZAAR_TOKEN_ITEM, cost, true);
-        CollectItem(player, *state, itemId, true, true);
+        if (Area52::Wallet::UsesSharedCurrency(*player, VANITY_BAZAAR_TOKEN_ITEM))
+        {
+            if (!PurchaseWalletVanity(player, state.get(), itemId, cost, nullptr))
+                return;
+        }
+        else
+        {
+            player->DestroyItemCount(VANITY_BAZAAR_TOKEN_ITEM, cost, true);
+            CollectItem(player, *state, itemId, true, true);
+        }
         LOG_INFO("coa", "{} bought vanity item {} for {} Bazaar Tokens", player->GetName(), itemId, cost);
     }
 
@@ -9293,6 +9369,11 @@ private:
             return;
         }
 
+        if (Area52::Wallet::UsesSharedCurrency(*player, VANITY_BAZAAR_TOKEN_ITEM))
+        {
+            PurchaseWalletVanity(player, nullptr, itemId, cost, &destinations);
+            return;
+        }
         player->DestroyItemCount(VANITY_BAZAAR_TOKEN_ITEM, cost, true);
         if (Item* bought = player->StoreNewItem(destinations, itemId, true))
         {

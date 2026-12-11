@@ -149,6 +149,28 @@ void MailDraft::deleteIncludedItems(CharacterDatabaseTransaction trans, bool inD
     m_items.clear();
 }
 
+bool MailDraft::StageReturnToSender(CharacterDatabaseTransaction trans, ObjectGuid::LowType sender,
+    ObjectGuid::LowType receiver, Optional<StagedMail>& output)
+{
+    auto* player = ObjectAccessor::FindPlayerByLowGUID(receiver);
+    if (!player && !sCharacterCache->GetCharacterAccountIdByGuid(ObjectGuid(HighGuid::Player, receiver)))
+    {
+        deleteIncludedItems(trans, true);
+        output = std::nullopt;
+        return true;
+    }
+    for (auto const& [guid, item] : m_items)
+    {
+        item->SaveToDB(trans);
+        auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_UPD_ITEM_OWNER);
+        statement->SetData(0, receiver);
+        statement->SetData(1, guid.GetCounter());
+        trans->Append(statement);
+    }
+    output = StageMailTo(trans, receiver, MailSender(MAIL_NORMAL, sender), MAIL_CHECK_MASK_RETURNED);
+    return bool(output);
+}
+
 void MailDraft::SendReturnToSender(uint32 /*sender_acc*/, ObjectGuid::LowType sender_guid, ObjectGuid::LowType receiver_guid, CharacterDatabaseTransaction trans)
 {
     Player* receiver = ObjectAccessor::FindPlayerByLowGUID(receiver_guid);
@@ -213,6 +235,19 @@ Optional<StagedMail> MailDraft::StageMailTo(CharacterDatabaseTransaction trans, 
         return std::nullopt;
 
     return AppendMailRows(trans, receiverGuidLow, sender, checked, deliver_delay, custom_expiration);
+}
+
+Optional<StagedMail> MailDraft::StagePlayerMailTo(CharacterDatabaseTransaction trans, MailReceiver const& receiver,
+    MailSender const& sender, MailCheckMask checked, uint32 deliver_delay)
+{
+    uint32 custom_expiration = 0;
+    bool deleteMailItemsFromDB = false;
+    bool sendMail = true;
+    sScriptMgr->OnBeforeMailDraftSendMailTo(this, receiver, sender, checked, deliver_delay,
+        custom_expiration, deleteMailItemsFromDB, sendMail);
+    if (deleteMailItemsFromDB || !sendMail || GetMailTemplateId())
+        return std::nullopt;
+    return AppendMailRows(trans, receiver.GetPlayerGUIDLow(), sender, checked, deliver_delay, custom_expiration);
 }
 
 StagedMail MailDraft::AppendMailRows(CharacterDatabaseTransaction trans, ObjectGuid::LowType receiverGuidLow, MailSender const& sender, MailCheckMask checked, uint32 deliver_delay, uint32 custom_expiration)

@@ -203,6 +203,9 @@ class spell_rog_cheat_death : public AuraScript
         bool const area52 = AscensionFreePick::Applies(target);
         if (area52 && (target->HasSpellCooldown(66233) || target->HasSpellCooldown(20711)))
             return;
+        uint32 const rescueAbsorb = std::min(dmgInfo.GetDamage(), target->CountPctFromMaxHealth(15));
+        if (area52 && dmgInfo.GetDamage() - rescueAbsorb >= target->GetHealth())
+            return;
         if (dmgInfo.GetDamage() < target->GetHealth() || target->HasSpellCooldown(SPELL_ROGUE_CHEAT_DEATH_COOLDOWN) || !roll_chance_i(absorbChance))
             return;
 
@@ -213,6 +216,17 @@ class spell_rog_cheat_death : public AuraScript
         if (area52)
             for (uint32 spell : {66233u, 20711u})
                 target->AddSpellCooldown(spell, 0, 2 * MINUTE * IN_MILLISECONDS);
+
+        if (area52 && GetId() == 31230)
+            for (auto const& spell : target->GetSpellMap())
+                if (target->HasSpell(spell.first) && target->MatchesSpellInteraction(spell.first, 1856))
+                    target->RemoveSpellCooldown(spell.first, true);
+
+        if (area52)
+        {
+            absorbAmount = rescueAbsorb;
+            return;
+        }
 
         uint32 health10 = target->CountPctFromMaxHealth(10);
 

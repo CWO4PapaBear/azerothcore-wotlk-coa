@@ -1,3 +1,4 @@
+#include "DatabaseEnvFwd.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -205,6 +206,7 @@ public:
 
     void UpdateArenaPointsHelper(std::map<ObjectGuid, uint32>& PlayerPoints);
 
+    bool AppendWeeklyReset(CharacterDatabaseTransaction const& transaction);
     bool FinishWeek(); // returns true if arena team played this week
     void FinishGame(int32 mod, Map const* bgMap);
 

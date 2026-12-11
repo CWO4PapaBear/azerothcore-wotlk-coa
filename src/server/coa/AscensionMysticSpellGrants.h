@@ -13,7 +13,10 @@ struct SpellGrant
     std::uint32_t Requires = 0;
     std::uint32_t Replaces = 0;
 };
-inline constexpr std::array<SpellGrant, 109> SpellGrants = {{
+inline constexpr std::array<SpellGrant, 112> SpellGrants = {{
+    {954044, 954052, 56641},
+    {954044, 984674, 3034},
+    {979113, 979114, 2842},
     {986162, 986163, 8921, 0},
     {986162, 986164, 139, 0},
     {986162, 986165, 5143, 0},

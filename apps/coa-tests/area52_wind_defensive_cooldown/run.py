@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import subprocess,tempfile,struct
 ROOT=Path(__file__).resolve().parents[3]
 def block(s,signature):
@@ -9,7 +10,7 @@ def main():
  source=(ROOT/'src/server/game/Entities/Player/Player.cpp').read_text().split('void Player::AddSpellAndCategoryCooldowns(',1)[1]
  policy=source[source.index('    bool const area52SharedDefensive'):source.index('    time_t catrecTime;')]
  dispatch=block(source,'    if (cat && catrec > 0)')
- b=Path('/data/dbc/Spell.dbc').read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b);rows={struct.unpack_from('<I',b,20+i*z)[0]:struct.unpack_from('<234I',b,20+i*z) for i in range(n)}
+ b=(Path(os.environ.get('AREA52_DBC_ROOT', '/data/dbc')) / 'Spell.dbc').read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',b);rows={struct.unpack_from('<I',b,20+i*z)[0]:struct.unpack_from('<234I',b,20+i*z) for i in range(n)}
  records=[]
  for id in [19263,31224,642,1022,45438,645438]:
   r=rows[id];records.append('{'+','.join(map(str,[id,r[208],r[1],r[29],r[30]]))+'}')

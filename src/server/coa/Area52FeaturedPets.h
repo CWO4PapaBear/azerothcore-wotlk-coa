@@ -1,6 +1,8 @@
 #ifndef AREA52_FEATURED_PETS_H
 #define AREA52_FEATURED_PETS_H
 #include <cstdint>
+#include <charconv>
+#include <string_view>
 namespace Area52Build
 {
 inline std::uint32_t FeaturedHunterPet(std::uint32_t selection, std::uint32_t archetype)
@@ -35,6 +37,25 @@ inline std::uint32_t FeaturedPetAppearance(std::uint32_t selection)
         case 80854: return 51230;
         default: return 0;
     }
+}
+inline bool ReadFeaturedCombatPet(std::string_view description, std::uint32_t legacy, bool explicitCosmetics,
+    std::uint32_t& selection)
+{
+    selection = explicitCosmetics ? 0 : legacy;
+    constexpr std::string_view marker = "###AREA52_FEATURED_COMBAT_PET\n";
+    auto const start = description.find(marker);
+    if (start == std::string_view::npos)
+        return description.find("###AREA52_FEATURED_COMBAT_PET") == std::string_view::npos;
+    if ((start && description[start - 1] != '\n') || description.find(marker, start + marker.size()) != std::string_view::npos)
+        return false;
+    auto value = description.substr(start + marker.size());
+    value = value.substr(0, value.find('\n'));
+    if (!value.starts_with("1:"))
+        return false;
+    value.remove_prefix(2);
+    auto const parsed = std::from_chars(value.data(), value.data() + value.size(), selection);
+    return parsed.ec == std::errc() && parsed.ptr == value.data() + value.size()
+        && (selection == 0 || selection == UINT32_MAX || FeaturedHunterPet(selection, 0));
 }
 inline bool ValidFeaturedPet(std::uint32_t selection)
 {

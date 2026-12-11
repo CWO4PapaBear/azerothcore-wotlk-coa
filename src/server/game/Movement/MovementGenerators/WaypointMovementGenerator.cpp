@@ -1,3 +1,4 @@
+#include "../../../coa/Area52WalletServicePayment.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -733,8 +734,13 @@ bool FlightPathMovementGenerator::DoUpdate(Player* player, uint32 /*diff*/)
                 player->m_taxi.NextTaxiDestination();
                 if (!_pointsForPathSwitch.empty())
                 {
+                    if (!Area52::Wallet::PrepareServicePayment(*player, _pointsForPathSwitch.front().Cost) ||
+                        !Area52::Wallet::CommitServicePayment(*player))
+                    {
+                        player->CleanupAfterTaxiFlight();
+                        return false;
+                    }
                     player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GOLD_SPENT_FOR_TRAVELLING, _pointsForPathSwitch.front().Cost);
-                    player->ModifyMoney(-_pointsForPathSwitch.front().Cost);
                 }
             }
 

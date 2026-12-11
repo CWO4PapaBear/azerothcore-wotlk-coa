@@ -1,4 +1,9 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
+#include "Area52WalletPending.h"
+#include "Area52WalletSnapshot.h"
+#include "DatabaseEnv.h"
+#include "Realm.h"
+#include "WorldSession.h"
 #include "Item.h"
 #include "ItemScript.h"
 #include "Player.h"
@@ -58,6 +63,30 @@ bool PayRunePouch(Player* player, Item* item)
     if (!amount)
         return false;
 
+    if (Area52::Wallet::UsesSharedCurrency(*player, RuneOfAscensionItem))
+    {
+        if (player->RequiresWalletRecovery() || player->IsBeingTeleportedFar())
+            return true;
+        Area52::Wallet::Checkout checkout;
+        if (Area52::Wallet::PrepareSettlement(realm.Id.Realm, player->GetSession()->GetAccountId(),
+            {{RuneOfAscensionItem, 0, amount}}, checkout) != Area52::Wallet::CheckoutResult::Ready)
+            return true;
+        auto transaction = CharacterDatabase.BeginTransaction();
+        if (!Area52::Wallet::AppendCheckout(transaction, checkout))
+            return true;
+        uint32 count = 1;
+        player->DestroyItemCount(item, count, true);
+        if (count || !player->AppendInventoryAndGoldSnapshot(transaction) || player->RequiresWalletRecovery() ||
+            Area52::Wallet::CommitSettlement(transaction, checkout) != Area52::Wallet::SettlementResult::Committed)
+        {
+            player->RequireWalletRecovery();
+            player->GetSession()->KickPlayer("Wallet rune pouch requires inventory reload");
+            return true;
+        }
+        player->SendEquipError(EQUIP_ERR_NONE, nullptr, nullptr);
+        Area52::Wallet::NotifyWalletChanged(*player->GetSession());
+        return true;
+    }
     player->SendEquipError(EQUIP_ERR_NONE, item, nullptr);
 
     ItemPosCountVec dest;

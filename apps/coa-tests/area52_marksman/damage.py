@@ -11,14 +11,17 @@ sql=(R/'data/sql/updates/pending_db_world/rev_20261028_50_archetype_verification
 assert '(954250, 0.864, 0, 0.864, 0,' in sql
 code=r'''
 #include <cassert>
-using int32=int;
+using int32=int;using uint32=unsigned;
+struct Damage;namespace AscensionFreePick{bool Applies(Damage*){return false;}float AgilityAttackPower(Damage*,bool){return 0;}}
+struct Manager{unsigned GetFirstSpellInChain(unsigned id){return id;}}manager;auto*sSpellMgr=&manager;
 using WeaponAttackType=int;
 constexpr int BASE_ATTACK=0,RANGED_ATTACK=2,SPELL_DAMAGE_CLASS_MELEE=2;
 constexpr int SPELL_AURA_MELEE_ATTACK_POWER_ATTACKER_BONUS=1,SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS=2;
-struct Info {bool UseRangedAttackPowerForDamage=false;int DmgClass=0;bool IsRangedWeaponSpell()const{return false;}};
+struct Info {unsigned Id=954250;bool UseRangedAttackPowerForDamage=false;int DmgClass=0;bool IsRangedWeaponSpell()const{return false;}};
 struct Bonus {float direct_damage=0.864f,ap_bonus=0.864f;};
 struct Victim {int GetTotalAuraModifier(int)const{return 0;}};
 struct Damage {
+ Damage*ToPlayer(){return this;}float*agilityDamage=nullptr;
  float attack=0;
  float GetTotalAttackPowerValue(int)const{return attack;}
  float GetSpellAttackPowerCoefficientFlatBonus(Info const*)const{return 0;}

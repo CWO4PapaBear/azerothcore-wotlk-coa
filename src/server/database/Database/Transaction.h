@@ -23,6 +23,8 @@
 #include "SQLOperation.h"
 #include "StringFormat.h"
 #include <functional>
+#include <future>
+#include <atomic>
 #include <mutex>
 #include <vector>
 
@@ -37,7 +39,17 @@ class AC_DATABASE_API TransactionBase
 
 public:
     TransactionBase()  = default;
-    virtual ~TransactionBase() { Cleanup(); }
+    virtual ~TransactionBase() { Complete(false); Cleanup(); }
+
+    std::shared_future<bool> ObserveCompletion() { return _completion; }
+    void Complete(bool success)
+    {
+        if (!_completed.exchange(true))
+            _completionPromise.set_value(success);
+    }
+
+    void Invalidate() { _valid.store(false); }
+    bool IsValid() const { return _valid.load(); }
 
     void Append(std::string_view sql);
 
@@ -55,6 +67,10 @@ protected:
     std::vector<SQLElementData> m_queries;
 
 private:
+    std::promise<bool> _completionPromise;
+    std::shared_future<bool> _completion = _completionPromise.get_future().share();
+    std::atomic<bool> _completed{false};
+    std::atomic<bool> _valid{true};
     bool _cleanedUp{false};
 };
 

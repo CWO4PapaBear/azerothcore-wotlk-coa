@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "Area 52 wallet fixture cold startup and ordinary synthetic login",
+  "contract": "A synthetic Hero logs in through the native session on the disconnected current-world fixture. This is infrastructure and first-login scheduling coverage only; it does not verify purchase, trade or auction semantics.",
+  "timeout_ms": 60000,
+  "players": [
+    {
+      "id": "buyer",
+      "race": 1,
+      "class": 10,
+      "level": 20,
+      "ascension_client": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "server_packets",
+      "opcode": 1421,
+      "min": 1
+    }
+  ]
+}

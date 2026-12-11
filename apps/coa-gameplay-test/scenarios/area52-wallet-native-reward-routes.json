@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "name": "Area 52 wallet reward methods and manual refund",
+  "contract": "Synthetic native Player honor/arena awards exceed legacy caps without truncating the wallet; native solo loot settlement consumes its in-memory source, generic capped token Give creates no item, and the administrative refund consumes exactly one physical item with honor credit; relog preserves totals. This invokes native methods directly, not loot packets or a GM command parser. It does not qualify quest turn-in.",
+  "timeout_ms": 90000,
+  "players": [
+    {
+      "id": "buyer",
+      "name": "Walletreward",
+      "race": 1,
+      "class": 10,
+      "level": 80,
+      "wallet_fixture_tokens": 100,
+      "wallet_fixture_gold": 1000,
+      "wallet_fixture_honor": 40000,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "wallet_currency_award",
+      "actor": "buyer",
+      "item": 43308,
+      "value": 40000
+    },
+    {
+      "action": "wallet_currency_award",
+      "actor": "buyer",
+      "item": 43307,
+      "value": 100000
+    },
+    {
+      "action": "wallet_loot_money",
+      "actor": "buyer",
+      "value": 125
+    },
+    {
+      "action": "wallet_token_award",
+      "actor": "buyer",
+      "count": 5,
+      "expected": 5
+    },
+    {
+      "action": "add_item",
+      "actor": "buyer",
+      "item": 19032,
+      "count": 1
+    },
+    {
+      "action": "wallet_admin_refund",
+      "actor": "buyer",
+      "item": 19032,
+      "extended_cost": 1003
+    },
+    {
+      "action": "wallet_admin_refund",
+      "actor": "buyer",
+      "item": 19032,
+      "extended_cost": 1003,
+      "refused": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 0,
+      "equals": 1125
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 43308,
+      "equals": 95000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 43307,
+      "equals": 100000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 105
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 975001,
+      "equals": 0
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 19032,
+      "equals": 0
+    },
+    {
+      "action": "relog",
+      "actor": "buyer"
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 0,
+      "equals": 1125
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 43308,
+      "equals": 95000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 43307,
+      "equals": 100000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 105
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 975001,
+      "equals": 0
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 19032,
+      "equals": 0
+    }
+  ]
+}

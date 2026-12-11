@@ -1,3 +1,4 @@
+#include "../../coa/Area52WalletAuction.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -112,18 +113,22 @@ uint32 AuctionHouseMgr::GetAuctionDeposit(AuctionHouseEntry const* entry, uint32
 }
 
 //does not clear ram
-void AuctionHouseMgr::SendAuctionWonMail(AuctionEntry* auction, CharacterDatabaseTransaction trans, bool sendNotification, bool updateAchievementCriteria, bool sendMail)
+void AuctionHouseMgr::SendAuctionWonMail(AuctionEntry* auction, CharacterDatabaseTransaction trans, bool sendNotification, bool updateAchievementCriteria, bool sendMail, Area52::Wallet::AuctionDelivery* delivery)
 {
     Item* pItem = GetAItem(auction->item_guid);
     if (!pItem)
+    {
+        if (delivery)
+            delivery->Fail();
         return;
+    }
 
     uint32 bidder_accId = 0;
     Player* bidder = ObjectAccessor::FindConnectedPlayer(auction->bidder);
     if (bidder)
         bidder_accId = bidder->GetSession()->GetAccountId();
     else
-        bidder_accId = sCharacterCache->GetCharacterAccountIdByGuid(auction->bidder);
+        bidder_accId = (delivery ? Area52::Wallet::AuctionOwnerAccount(auction->bidder) : sCharacterCache->GetCharacterAccountIdByGuid(auction->bidder));
 
     // receiver exist
     if (bidder || bidder_accId)
@@ -136,36 +141,45 @@ void AuctionHouseMgr::SendAuctionWonMail(AuctionEntry* auction, CharacterDatabas
         stmt->SetData(1, pItem->GetGUID().GetCounter());
         trans->Append(stmt);
 
-        if (bidder)
+        Area52::Wallet::AuctionAfterCommit(delivery, [=, snapshot = *auction]() mutable
         {
-            if (sendNotification) // can be changed in the hook
-                bidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id, auction->bidder, 0, 0, auction->item_template);
+            auto* auction = &snapshot;
+            if (bidder)
+            {
+                if (sendNotification) // can be changed in the hook
+                    bidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id, auction->bidder, 0, 0, auction->item_template);
 
-            if (updateAchievementCriteria) // can be changed in the hook
-                bidder->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WON_AUCTIONS, 1);
-        }
-        else if (updateAchievementCriteria)
-            sAchievementMgr->UpdateAchievementCriteriaForOfflinePlayer(auction->bidder.GetCounter(), ACHIEVEMENT_CRITERIA_TYPE_WON_AUCTIONS, 1);
+                if (updateAchievementCriteria) // can be changed in the hook
+                    bidder->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WON_AUCTIONS, 1);
+            }
+            else if (updateAchievementCriteria)
+                sAchievementMgr->UpdateAchievementCriteriaForOfflinePlayer(auction->bidder.GetCounter(), ACHIEVEMENT_CRITERIA_TYPE_WON_AUCTIONS, 1);
+        });
 
         if (sendMail) // can be changed in the hook
         {
-            MailDraft(auction->BuildAuctionMailSubject(AUCTION_WON), AuctionEntry::BuildAuctionMailBody(auction->owner, auction->bid, auction->buyout))
-                .AddItem(pItem)
-                .SendMailTo(trans, MailReceiver(bidder, auction->bidder.GetCounter()), auction, MAIL_CHECK_MASK_COPIED);
+            Area52::Wallet::SendAuctionDraft(trans, MailDraft(auction->BuildAuctionMailSubject(AUCTION_WON), AuctionEntry::BuildAuctionMailBody(auction->owner, auction->bid, auction->buyout))
+                .AddItem(pItem), MailReceiver(bidder, auction->bidder.GetCounter()), auction, MAIL_CHECK_MASK_COPIED, 0, delivery);
         }
 
-        LOG_INFO("entities.player.auctionhouse", "AuctionHouse: Auction #{} won: Bidder {} (GUID: {}), Item (Entry: {}) x{}, Bid: {} copper, Seller: {}",
-            auction->Id, bidder ? bidder->GetName() : "offline", auction->bidder.GetCounter(),
-            auction->item_template, auction->itemCount, auction->bid, auction->owner.GetCounter());
+        Area52::Wallet::AuctionAfterCommit(delivery, [=, snapshot = *auction]() mutable
+        {
+            auto* auction = &snapshot;
+            LOG_INFO("entities.player.auctionhouse", "AuctionHouse: Auction #{} won: Bidder {} (GUID: {}), Item (Entry: {}) x{}, Bid: {} copper, Seller: {}",
+                auction->Id, bidder ? bidder->GetName() : "offline", auction->bidder.GetCounter(),
+                auction->item_template, auction->itemCount, auction->bid, auction->owner.GetCounter());
+        });
     }
+    else if (delivery)
+        delivery->Fail();
     else
         RemoveAItem(auction->item_guid, true, &trans);
 }
 
-void AuctionHouseMgr::SendAuctionSalePendingMail(AuctionEntry* auction, CharacterDatabaseTransaction trans, bool sendMail)
+void AuctionHouseMgr::SendAuctionSalePendingMail(AuctionEntry* auction, CharacterDatabaseTransaction trans, bool sendMail, Area52::Wallet::AuctionDelivery* delivery)
 {
     Player* owner = ObjectAccessor::FindConnectedPlayer(auction->owner);
-    uint32 owner_accId = sCharacterCache->GetCharacterAccountIdByGuid(auction->owner);
+    uint32 owner_accId = (delivery ? Area52::Wallet::AuctionOwnerAccount(auction->owner) : sCharacterCache->GetCharacterAccountIdByGuid(auction->owner));
     // owner exist (online or offline)
     if (owner || owner_accId)
     {
@@ -177,136 +191,165 @@ void AuctionHouseMgr::SendAuctionSalePendingMail(AuctionEntry* auction, Characte
         timePacker.AppendPackedTime(GameTime::GetGameTime().count() + time_t(deliveryDelay));
 
         if (sendMail) // can be changed in the hook
-            MailDraft(auction->BuildAuctionMailSubject(AUCTION_SALE_PENDING),
-                AuctionEntry::BuildAuctionMailBody(auction->bidder, auction->bid, auction->buyout, auction->deposit, auction->GetAuctionCut(), deliveryDelay, timePacker.read<uint32>()))
-            .SendMailTo(trans, MailReceiver(owner, auction->owner.GetCounter()), auction, MAIL_CHECK_MASK_COPIED);
+            Area52::Wallet::SendAuctionDraft(trans, MailDraft(auction->BuildAuctionMailSubject(AUCTION_SALE_PENDING),
+                AuctionEntry::BuildAuctionMailBody(auction->bidder, auction->bid, auction->buyout, auction->deposit, auction->GetAuctionCut(), deliveryDelay, timePacker.read<uint32>())), MailReceiver(owner, auction->owner.GetCounter()), auction, MAIL_CHECK_MASK_COPIED, 0, delivery);
     }
 }
 
 //call this method to send mail to auction owner, when auction is successful, it does not clear ram
-void AuctionHouseMgr::SendAuctionSuccessfulMail(AuctionEntry* auction, CharacterDatabaseTransaction trans, bool sendNotification, bool updateAchievementCriteria, bool sendMail)
+void AuctionHouseMgr::SendAuctionSuccessfulMail(AuctionEntry* auction, CharacterDatabaseTransaction trans, bool sendNotification, bool updateAchievementCriteria, bool sendMail, Area52::Wallet::AuctionDelivery* delivery)
 {
     Player* owner = ObjectAccessor::FindConnectedPlayer(auction->owner);
-    uint32 owner_accId = sCharacterCache->GetCharacterAccountIdByGuid(auction->owner);
+    uint32 owner_accId = (delivery ? Area52::Wallet::AuctionOwnerAccount(auction->owner) : sCharacterCache->GetCharacterAccountIdByGuid(auction->owner));
     // owner exist
     if (owner || owner_accId)
     {
-        uint32 profit = auction->bid + auction->deposit - auction->GetAuctionCut();
+        uint64 const gross = uint64(auction->bid) + auction->deposit;
+        uint32 const cut = auction->GetAuctionCut();
+        if (delivery && (gross < cut || gross - cut > UINT32_MAX))
+        {
+            delivery->Fail();
+            return;
+        }
+        uint32 profit = uint32(gross - cut);
         sScriptMgr->OnBeforeAuctionHouseMgrSendAuctionSuccessfulMail(this, auction, owner, owner_accId, profit, sendNotification, updateAchievementCriteria, sendMail);
 
-        if (owner)
+        Area52::Wallet::AuctionAfterCommit(delivery, [=, snapshot = *auction]() mutable
         {
-            if (updateAchievementCriteria) // can be changed in the hook
+            auto* auction = &snapshot;
+            if (owner)
             {
-                owner->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GOLD_EARNED_BY_AUCTIONS, profit);
-                owner->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_AUCTION_SOLD, auction->bid);
-            }
+                if (updateAchievementCriteria) // can be changed in the hook
+                {
+                    owner->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GOLD_EARNED_BY_AUCTIONS, profit);
+                    owner->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_AUCTION_SOLD, auction->bid);
+                }
 
-            if (sendNotification) // can be changed in the hook
-                owner->GetSession()->SendAuctionOwnerNotification(auction);
-        }
-        else if (updateAchievementCriteria)
-        {
-            sAchievementMgr->UpdateAchievementCriteriaForOfflinePlayer(auction->owner.GetCounter(), ACHIEVEMENT_CRITERIA_TYPE_GOLD_EARNED_BY_AUCTIONS, profit);
-            sAchievementMgr->UpdateAchievementCriteriaForOfflinePlayer(auction->owner.GetCounter(), ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_AUCTION_SOLD, auction->bid);
-        }
+                if (sendNotification) // can be changed in the hook
+                    owner->GetSession()->SendAuctionOwnerNotification(auction);
+            }
+            else if (updateAchievementCriteria)
+            {
+                sAchievementMgr->UpdateAchievementCriteriaForOfflinePlayer(auction->owner.GetCounter(), ACHIEVEMENT_CRITERIA_TYPE_GOLD_EARNED_BY_AUCTIONS, profit);
+                sAchievementMgr->UpdateAchievementCriteriaForOfflinePlayer(auction->owner.GetCounter(), ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_AUCTION_SOLD, auction->bid);
+            }
+        });
 
         if (sendMail) // can be changed in the hook
-            MailDraft(auction->BuildAuctionMailSubject(AUCTION_SUCCESSFUL), AuctionEntry::BuildAuctionMailBody(auction->bidder, auction->bid, auction->buyout, auction->deposit, auction->GetAuctionCut()))
-            .AddMoney(profit)
-            .SendMailTo(trans, MailReceiver(owner, auction->owner.GetCounter()), auction, MAIL_CHECK_MASK_COPIED, sWorld->getIntConfig(CONFIG_MAIL_DELIVERY_DELAY));
+            Area52::Wallet::SendAuctionDraft(trans, MailDraft(auction->BuildAuctionMailSubject(AUCTION_SUCCESSFUL), AuctionEntry::BuildAuctionMailBody(auction->bidder, auction->bid, auction->buyout, auction->deposit, auction->GetAuctionCut()))
+            .AddMoney(profit), MailReceiver(owner, auction->owner.GetCounter()), auction, MAIL_CHECK_MASK_COPIED, sWorld->getIntConfig(CONFIG_MAIL_DELIVERY_DELAY), delivery);
 
-        CharacterCacheEntry const* sellerCache = sCharacterCache->GetCharacterCacheByGuid(auction->owner);
-        CharacterCacheEntry const* bidderCache = sCharacterCache->GetCharacterCacheByGuid(auction->bidder);
-        LOG_INFO("entities.player.auctionhouse", "AuctionHouse: Auction #{} sold: Seller {} (AccountID: {}, GUID: {}), Buyer: {} (AccountID: {}, GUID: {}), Item (Entry: {}) x{}, Sale Price: {} copper, Profit: {} copper (cut: {} copper)",
-            auction->Id, sellerCache ? sellerCache->Name : (owner ? owner->GetName() : "offline"), sellerCache ? sellerCache->AccountId : owner_accId, auction->owner.GetCounter(),
-            bidderCache ? bidderCache->Name : "unknown", bidderCache ? bidderCache->AccountId : 0, auction->bidder.GetCounter(), auction->item_template, auction->itemCount,
-            auction->bid, profit, auction->GetAuctionCut());
+        Area52::Wallet::AuctionAfterCommit(delivery, [=, snapshot = *auction]() mutable
+        {
+            auto* auction = &snapshot;
+            CharacterCacheEntry const* sellerCache = sCharacterCache->GetCharacterCacheByGuid(auction->owner);
+            CharacterCacheEntry const* bidderCache = sCharacterCache->GetCharacterCacheByGuid(auction->bidder);
+            LOG_INFO("entities.player.auctionhouse", "AuctionHouse: Auction #{} sold: Seller {} (AccountID: {}, GUID: {}), Buyer: {} (AccountID: {}, GUID: {}), Item (Entry: {}) x{}, Sale Price: {} copper, Profit: {} copper (cut: {} copper)",
+                auction->Id, sellerCache ? sellerCache->Name : (owner ? owner->GetName() : "offline"), sellerCache ? sellerCache->AccountId : owner_accId, auction->owner.GetCounter(),
+                bidderCache ? bidderCache->Name : "unknown", bidderCache ? bidderCache->AccountId : 0, auction->bidder.GetCounter(), auction->item_template, auction->itemCount,
+                auction->bid, profit, auction->GetAuctionCut());
 
-        if (auction->bid >= 500 * GOLD)
-            if (CharacterCacheEntry const* gpd = sCharacterCache->GetCharacterCacheByGuid(auction->bidder))
-            {
-                Player* bidder = ObjectAccessor::FindConnectedPlayer(auction->bidder);
-                std::string owner_name = "";
-                uint8 owner_level = 0;
-                if (CharacterCacheEntry const* gpd_owner = sCharacterCache->GetCharacterCacheByGuid(auction->owner))
+            if (auction->bid >= 500 * GOLD)
+                if (CharacterCacheEntry const* gpd = sCharacterCache->GetCharacterCacheByGuid(auction->bidder))
                 {
-                    owner_name = gpd_owner->Name;
-                    owner_level = gpd_owner->Level;
+                    Player* bidder = ObjectAccessor::FindConnectedPlayer(auction->bidder);
+                    std::string owner_name = "";
+                    uint8 owner_level = 0;
+                    if (CharacterCacheEntry const* gpd_owner = sCharacterCache->GetCharacterCacheByGuid(auction->owner))
+                    {
+                        owner_name = gpd_owner->Name;
+                        owner_level = gpd_owner->Level;
+                    }
+                    CharacterDatabase.Execute("INSERT INTO log_money VALUES({}, {}, \"{}\", \"{}\", {}, \"{}\", {}, \"profit: {}g, bidder: {} {} lvl (guid: {}), seller: {} {} lvl (guid: {}), item {} ({})\", NOW(), {})",
+                        gpd->AccountId, auction->bidder.GetCounter(), gpd->Name, bidder ? bidder->GetSession()->GetRemoteAddress() : "", owner_accId, owner_name, auction->bid, (profit / GOLD), gpd->Name, gpd->Level, auction->bidder.GetCounter(), owner_name, owner_level, auction->owner.GetCounter(), auction->item_template, auction->itemCount, 2);
                 }
-                CharacterDatabase.Execute("INSERT INTO log_money VALUES({}, {}, \"{}\", \"{}\", {}, \"{}\", {}, \"profit: {}g, bidder: {} {} lvl (guid: {}), seller: {} {} lvl (guid: {}), item {} ({})\", NOW(), {})",
-                    gpd->AccountId, auction->bidder.GetCounter(), gpd->Name, bidder ? bidder->GetSession()->GetRemoteAddress() : "", owner_accId, owner_name, auction->bid, (profit / GOLD), gpd->Name, gpd->Level, auction->bidder.GetCounter(), owner_name, owner_level, auction->owner.GetCounter(), auction->item_template, auction->itemCount, 2);
-            }
+        });
     }
 }
 
 //does not clear ram
-void AuctionHouseMgr::SendAuctionExpiredMail(AuctionEntry* auction, CharacterDatabaseTransaction trans, bool sendNotification, bool sendMail)
+void AuctionHouseMgr::SendAuctionExpiredMail(AuctionEntry* auction, CharacterDatabaseTransaction trans, bool sendNotification, bool sendMail, Area52::Wallet::AuctionDelivery* delivery)
 {
     //return an item in auction to its owner by mail
     Item* pItem = GetAItem(auction->item_guid);
     if (!pItem)
+    {
+        if (delivery)
+            delivery->Fail();
         return;
+    }
 
     Player* owner = ObjectAccessor::FindConnectedPlayer(auction->owner);
-    uint32 owner_accId = sCharacterCache->GetCharacterAccountIdByGuid(auction->owner);
+    uint32 owner_accId = (delivery ? Area52::Wallet::AuctionOwnerAccount(auction->owner) : sCharacterCache->GetCharacterAccountIdByGuid(auction->owner));
 
     // owner exist
     if (owner || owner_accId)
     {
         sScriptMgr->OnBeforeAuctionHouseMgrSendAuctionExpiredMail(this, auction, owner, owner_accId, sendNotification, sendMail);
 
-        if (owner && sendNotification) // can be changed in the hook
-            owner->GetSession()->SendAuctionOwnerNotification(auction);
+        Area52::Wallet::AuctionAfterCommit(delivery, [=, snapshot = *auction]() mutable
+        {
+            auto* auction = &snapshot;
+            if (owner && sendNotification) // can be changed in the hook
+                owner->GetSession()->SendAuctionOwnerNotification(auction);
+        });
 
         if (sendMail) // can be changed in the hook
         {
-            MailDraft(auction->BuildAuctionMailSubject(AUCTION_EXPIRED), AuctionEntry::BuildAuctionMailBody(ObjectGuid::Empty, 0, auction->buyout, auction->deposit))
-                .AddItem(pItem)
-                .SendMailTo(trans, MailReceiver(owner, auction->owner.GetCounter()), auction, MAIL_CHECK_MASK_COPIED, 0);
+            Area52::Wallet::SendAuctionDraft(trans, MailDraft(auction->BuildAuctionMailSubject(AUCTION_EXPIRED), AuctionEntry::BuildAuctionMailBody(ObjectGuid::Empty, 0, auction->buyout, auction->deposit))
+                .AddItem(pItem), MailReceiver(owner, auction->owner.GetCounter()), auction, MAIL_CHECK_MASK_COPIED, 0, delivery);
         }
 
-        LOG_INFO("entities.player.auctionhouse", "AuctionHouse: Auction #{} expired: Seller {} (GUID: {}), Item (Entry: {}) x{}, Buyout was: {} copper",
-            auction->Id, owner ? owner->GetName() : "offline", auction->owner.GetCounter(),
-            auction->item_template, auction->itemCount, auction->buyout);
+        Area52::Wallet::AuctionAfterCommit(delivery, [=, snapshot = *auction]() mutable
+        {
+            auto* auction = &snapshot;
+            LOG_INFO("entities.player.auctionhouse", "AuctionHouse: Auction #{} expired: Seller {} (GUID: {}), Item (Entry: {}) x{}, Buyout was: {} copper",
+                auction->Id, owner ? owner->GetName() : "offline", auction->owner.GetCounter(),
+                auction->item_template, auction->itemCount, auction->buyout);
+        });
     }
+    else if (delivery)
+        delivery->Fail();
     else
         RemoveAItem(auction->item_guid, true, &trans);
 }
 
 //this function sends mail to old bidder
-void AuctionHouseMgr::SendAuctionOutbiddedMail(AuctionEntry* auction, uint32 newPrice, Player* newBidder, CharacterDatabaseTransaction trans, bool sendNotification, bool sendMail)
+void AuctionHouseMgr::SendAuctionOutbiddedMail(AuctionEntry* auction, uint32 newPrice, Player* newBidder, CharacterDatabaseTransaction trans, bool sendNotification, bool sendMail, Area52::Wallet::AuctionDelivery* delivery)
 {
     Player* oldBidder = ObjectAccessor::FindConnectedPlayer(auction->bidder);
 
     uint32 oldBidder_accId = 0;
     if (!oldBidder)
-        oldBidder_accId = sCharacterCache->GetCharacterAccountIdByGuid(auction->bidder);
+        oldBidder_accId = (delivery ? Area52::Wallet::AuctionOwnerAccount(auction->bidder) : sCharacterCache->GetCharacterAccountIdByGuid(auction->bidder));
 
     // old bidder exist
     if (oldBidder || oldBidder_accId)
     {
         sScriptMgr->OnBeforeAuctionHouseMgrSendAuctionOutbiddedMail(this, auction, oldBidder, oldBidder_accId, newBidder, newPrice, sendNotification, sendMail);
 
-        if (oldBidder && newBidder && sendNotification) // can be changed in the hook
-            oldBidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id, newBidder->GetGUID(), newPrice, AuctionEntry::CalculateAuctionOutBid(auction->bid), auction->item_template);
+        Area52::Wallet::AuctionAfterCommit(delivery, [=, snapshot = *auction]() mutable
+        {
+            auto* auction = &snapshot;
+            if (oldBidder && newBidder && sendNotification) // can be changed in the hook
+                oldBidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id, newBidder->GetGUID(), newPrice, AuctionEntry::CalculateAuctionOutBid(auction->bid), auction->item_template);
+        });
 
         if (sendMail) // can be changed in the hook
-            MailDraft(auction->BuildAuctionMailSubject(AUCTION_OUTBIDDED), AuctionEntry::BuildAuctionMailBody(auction->owner, auction->bid, auction->buyout, auction->deposit, auction->GetAuctionCut()))
-            .AddMoney(auction->bid)
-            .SendMailTo(trans, MailReceiver(oldBidder, auction->bidder.GetCounter()), auction, MAIL_CHECK_MASK_COPIED);
+            Area52::Wallet::SendAuctionDraft(trans, MailDraft(auction->BuildAuctionMailSubject(AUCTION_OUTBIDDED), AuctionEntry::BuildAuctionMailBody(auction->owner, auction->bid, auction->buyout, auction->deposit, auction->GetAuctionCut()))
+            .AddMoney(auction->bid), MailReceiver(oldBidder, auction->bidder.GetCounter()), auction, MAIL_CHECK_MASK_COPIED, 0, delivery);
     }
 }
 
 //this function sends mail, when auction is cancelled to old bidder
-void AuctionHouseMgr::SendAuctionCancelledToBidderMail(AuctionEntry* auction, CharacterDatabaseTransaction trans, bool sendMail)
+void AuctionHouseMgr::SendAuctionCancelledToBidderMail(AuctionEntry* auction, CharacterDatabaseTransaction trans, bool sendMail, Area52::Wallet::AuctionDelivery* delivery)
 {
     Player* bidder = ObjectAccessor::FindConnectedPlayer(auction->bidder);
 
     uint32 bidder_accId = 0;
     if (!bidder)
     {
-        bidder_accId = sCharacterCache->GetCharacterAccountIdByGuid(auction->bidder);
+        bidder_accId = (delivery ? Area52::Wallet::AuctionOwnerAccount(auction->bidder) : sCharacterCache->GetCharacterAccountIdByGuid(auction->bidder));
     }
 
     // bidder exist
@@ -314,9 +357,8 @@ void AuctionHouseMgr::SendAuctionCancelledToBidderMail(AuctionEntry* auction, Ch
     {
         sScriptMgr->OnBeforeAuctionHouseMgrSendAuctionCancelledToBidderMail(this, auction, bidder, bidder_accId, sendMail);
         if (sendMail) // can be changed in the hook
-            MailDraft(auction->BuildAuctionMailSubject(AUCTION_CANCELLED_TO_BIDDER), AuctionEntry::BuildAuctionMailBody(auction->owner, auction->bid, auction->buyout, auction->deposit))
-            .AddMoney(auction->bid)
-            .SendMailTo(trans, MailReceiver(bidder, auction->bidder.GetCounter()), auction, MAIL_CHECK_MASK_COPIED);
+            Area52::Wallet::SendAuctionDraft(trans, MailDraft(auction->BuildAuctionMailSubject(AUCTION_CANCELLED_TO_BIDDER), AuctionEntry::BuildAuctionMailBody(auction->owner, auction->bid, auction->buyout, auction->deposit))
+            .AddMoney(auction->bid), MailReceiver(bidder, auction->bidder.GetCounter()), auction, MAIL_CHECK_MASK_COPIED, 0, delivery);
     }
 }
 
@@ -530,8 +572,13 @@ void AuctionHouseObject::Update()
     {
         itr = iter++;
         AuctionEntry* auction = (*itr).second;
+        if (Area52::Wallet::AuctionQuarantined(auction->Id))
+            continue;
 
         if (auction->expire_time > checkTime)
+            continue;
+
+        if (Area52::Wallet::HandleWalletAuctionExpiry(*this, *auction))
             continue;
 
         ///- Either cancel the auction if there was no bidder

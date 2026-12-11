@@ -1,0 +1,516 @@
+{
+  "schema": 1,
+  "name": "Area 52 wallet native login, purchase, mail and item/gold trade",
+  "contract": "Synthetic saved funds migrate through real login; native Vanity payment, outgoing mail, money/currency claims and item-plus-gold trade preserve balances and ownership across relog. This does not cover auction or generic reward routes.",
+  "timeout_ms": 120000,
+  "players": [
+    {
+      "id": "buyer",
+      "name": "Walletbuyer",
+      "race": 1,
+      "class": 10,
+      "level": 20,
+      "ascension_client": true,
+      "wallet_fixture_tokens": 100,
+      "wallet_fixture_gold": 12345,
+      "daily_login_claimed": true
+    },
+    {
+      "id": "receiver",
+      "name": "Walletrecv",
+      "race": 1,
+      "class": 10,
+      "level": 20,
+      "wallet_fixture_tokens": 1,
+      "wallet_fixture_gold": 0,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 100,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 12345,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "item": 975001,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_vanity_purchase",
+      "actor": "buyer",
+      "item": 4604,
+      "value": 25,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 75,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 4604,
+      "equals": 1,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "relog",
+      "actor": "buyer",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 75,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 4604,
+      "equals": 1,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_vanity_purchase",
+      "actor": "buyer",
+      "item": 4604,
+      "value": 76,
+      "refused": true,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "item": 975001,
+      "equals": 75,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 4604,
+      "equals": 1,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "summon_gameobject",
+      "actor": "buyer",
+      "entry": 142119,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "summon_gameobject",
+      "actor": "receiver",
+      "entry": 142119,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "add_item",
+      "actor": "buyer",
+      "item": 2447,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 568,
+      "consumed": false,
+      "fields": [
+        {
+          "gameobject_guid": 142119
+        },
+        {
+          "string": "Walletrecv"
+        },
+        {
+          "string": "Wallet fixture transfer"
+        },
+        {
+          "string": "Synthetic only"
+        },
+        {
+          "u32": 41
+        },
+        {
+          "u32": 0
+        },
+        {
+          "u8": 1
+        },
+        {
+          "u8": 0
+        },
+        {
+          "item_guid": 2447
+        },
+        {
+          "u32": 100
+        },
+        {
+          "u32": 0
+        },
+        {
+          "u64": 0
+        },
+        {
+          "u8": 0
+        }
+      ],
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "server_packet_u32",
+      "opcode": 569,
+      "index": 2,
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 12215,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "wallet_balance",
+      "equals": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "mail_has_item",
+      "item": 2447,
+      "equals": 1,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "client_packet",
+      "actor": "receiver",
+      "opcode": 581,
+      "consumed": false,
+      "fields": [
+        {
+          "gameobject_guid": 142119
+        },
+        {
+          "mail_id": 2447
+        },
+        {
+          "u32": 100
+        }
+      ],
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "wallet_balance",
+      "equals": 100,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "client_packet",
+      "actor": "receiver",
+      "opcode": 581,
+      "consumed": false,
+      "fields": [
+        {
+          "gameobject_guid": 142119
+        },
+        {
+          "mail_id": 2447
+        },
+        {
+          "u32": 100
+        }
+      ],
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "wallet_balance",
+      "equals": 100,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "relog",
+      "actor": "buyer",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "relog",
+      "actor": "receiver",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "summon_gameobject",
+      "actor": "buyer",
+      "entry": 142119,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 12215,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "wallet_balance",
+      "equals": 100,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "system_mail",
+      "actor": "buyer",
+      "kind": "server",
+      "item": 975001,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 75,
+      "item": 975001,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 582,
+      "consumed": false,
+      "fields": [
+        {
+          "gameobject_guid": 142119
+        },
+        {
+          "mail_id": 975001
+        },
+        {
+          "mail_item_guid": 975001
+        }
+      ],
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 76,
+      "item": 975001,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "equals": 0,
+      "item": 975001,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "mail_has_item",
+      "equals": 0,
+      "item": 975001,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 278,
+      "consumed": false,
+      "fields": [
+        {
+          "actor_guid": "receiver"
+        }
+      ],
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "client_packet",
+      "actor": "receiver",
+      "opcode": 279,
+      "consumed": false,
+      "fields": [],
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 285,
+      "consumed": false,
+      "fields": [
+        {
+          "u8": 0
+        },
+        {
+          "item_bag": 4604
+        },
+        {
+          "item_slot": 4604
+        }
+      ],
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 287,
+      "consumed": false,
+      "fields": [
+        {
+          "u32": 10
+        }
+      ],
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 282,
+      "consumed": false,
+      "fields": [
+        {
+          "u32": 0
+        }
+      ],
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "client_packet",
+      "actor": "receiver",
+      "opcode": 282,
+      "consumed": false,
+      "fields": [
+        {
+          "u32": 0
+        }
+      ],
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 12205,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "wallet_balance",
+      "equals": 110,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "equals": 0,
+      "item": 4604,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "item_count",
+      "equals": 1,
+      "item": 4604,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "relog",
+      "actor": "buyer",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "relog",
+      "actor": "receiver",
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 12205,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "wallet_balance",
+      "equals": 110,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 76,
+      "item": 975001,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "equals": 0,
+      "item": 4604,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "item_count",
+      "equals": 1,
+      "item": 4604,
+      "wallet_diagnostics": true
+    }
+  ]
+}

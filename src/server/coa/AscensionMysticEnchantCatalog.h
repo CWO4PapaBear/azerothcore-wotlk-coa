@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -60,6 +61,26 @@ void ConsumeGlacialLightFingersForCast(Spell* spell);
 bool GrantsActive(Player const* player, std::uint32_t enchant);
 void SetGrantedSpell(Player* player, std::uint32_t enchant, std::uint32_t spell, bool enabled, bool announce = true);
 using Slots = std::array<std::uint32_t, 17>;
+
+struct BuildEnchantQuote
+{
+    Slots Before{};
+    Slots After{};
+    std::set<std::uint32_t> Missing;
+    std::set<std::uint32_t> Deferred;
+    std::uint64_t Money = 0;
+    std::uint32_t Marks = 0;
+    std::uint32_t Level = 0;
+    std::uint32_t Spec = 0;
+    std::uint32_t Preset = 0;
+    bool Altar = false;
+    bool operator==(BuildEnchantQuote const&) const = default;
+};
+std::optional<BuildEnchantQuote> QuoteBuildEnchants(Player* player,
+    std::vector<Area52Build::Enchant> const& enchants);
+bool ApplyBuildEnchants(Player* player, std::vector<Area52Build::Enchant> const& enchants,
+    BuildEnchantQuote const& expected);
+
 bool ArrangeSlots(Catalog const& catalog, Slots& slots);
 bool IsRemovalOnly(Slots const& before, Slots const& wanted);
 bool ValidateSlots(Catalog const& catalog, Slots const& slots, std::uint32_t level,

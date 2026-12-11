@@ -26,6 +26,7 @@
 #include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
+#include "../../coa/Area52WalletPending.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "SpellInfo.h"
@@ -668,8 +669,20 @@ void WorldSession::HandleBuyStableSlot(WorldPacket& recvData)
         StableSlotPricesEntry const* SlotPrice = sStableSlotPricesStore.LookupEntry(petStable.MaxStabledPets + 1);
         if (_player->HasEnoughMoney(SlotPrice->Price))
         {
+            if (_player->GetAccountWalletState() && !Area52::Wallet::FlushPending(*_player))
+                return;
+            if (!_player->ModifyMoney(-int32(SlotPrice->Price)))
+                return;
+            if (_player->GetAccountWalletState() &&
+                Area52::Wallet::QueueCurrencies(*_player, {{0, 0, 0}}) != Area52::Wallet::QueueResult::Queued)
+            {
+                _player->RequireWalletRecovery();
+                KickPlayer("Wallet stable slot requires reload");
+                return;
+            }
             ++petStable.MaxStabledPets;
-            _player->ModifyMoney(-int32(SlotPrice->Price));
+            if (_player->GetAccountWalletState() && !Area52::Wallet::FlushPending(*_player))
+                return;
             SendStableResult(STABLE_SUCCESS_BUY_SLOT);
         }
         else

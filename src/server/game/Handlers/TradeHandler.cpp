@@ -1,3 +1,7 @@
+#include "../../coa/Area52WalletBoundReserveDatabase.h"
+#include "../../coa/Area52WalletPending.h"
+#include "../../coa/Area52WalletTrade.h"
+#include "../../coa/Area52WalletSnapshot.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -262,8 +266,23 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
         return;
     }
 
+    Area52::Wallet::TradeWalletPlan walletPlan;
+    auto walletStatus = Area52::Wallet::PrepareTradeWallet(*_player, *trader,
+        my_trade->GetMoney(), his_trade->GetMoney(), false, walletPlan);
+    if ((walletStatus != Area52::Wallet::CheckoutResult::Ready &&
+         walletStatus != Area52::Wallet::CheckoutResult::Legacy) ||
+        (walletStatus == Area52::Wallet::CheckoutResult::Ready && sToCloud9Sidecar->IsCrossrealm()))
+    {
+        info.Status = TRADE_STATUS_CLOSE_WINDOW;
+        info.Result = EQUIP_ERR_NOT_ENOUGH_MONEY;
+        SendTradeStatus(info);
+        my_trade->SetAccepted(false, true);
+        return;
+    }
+    bool const sharedWallet = walletStatus == Area52::Wallet::CheckoutResult::Ready;
+
     // not accept case incorrect money amount
-    if (!_player->HasEnoughMoney(my_trade->GetMoney()))
+    if (!walletPlan.FirstShared && !_player->HasEnoughMoney(my_trade->GetMoney()))
     {
         info.Status = TRADE_STATUS_CLOSE_WINDOW;
         info.Result = EQUIP_ERR_NOT_ENOUGH_MONEY;
@@ -273,7 +292,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
     }
 
     // not accept case incorrect money amount
-    if (!trader->HasEnoughMoney(his_trade->GetMoney()))
+    if (!walletPlan.SecondShared && !trader->HasEnoughMoney(his_trade->GetMoney()))
     {
         info.Status = TRADE_STATUS_CLOSE_WINDOW;
         info.Result = EQUIP_ERR_NOT_ENOUGH_MONEY;
@@ -282,7 +301,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
         return;
     }
 
-    if (_player->GetMoney() >= MAX_MONEY_AMOUNT - his_trade->GetMoney())
+    if (!walletPlan.FirstShared && _player->GetMoney() >= MAX_MONEY_AMOUNT - his_trade->GetMoney())
     {
         info.Status = TRADE_STATUS_CLOSE_WINDOW;
         info.Result = EQUIP_ERR_TOO_MUCH_GOLD;
@@ -291,7 +310,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
         return;
     }
 
-    if (trader->GetMoney() >= MAX_MONEY_AMOUNT - my_trade->GetMoney())
+    if (!walletPlan.SecondShared && trader->GetMoney() >= MAX_MONEY_AMOUNT - my_trade->GetMoney())
     {
         info.Status = TRADE_STATUS_CLOSE_WINDOW;
         info.Result = EQUIP_ERR_TOO_MUCH_GOLD;
@@ -308,7 +327,8 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                 if (item->GetEntry() == AscensionBazaarTokenReserve::TOKEN_ITEM)
                     tokens += item->GetCount();
 
-        if (!AscensionBazaarTokenReserve::CanGiveAway(_player, tokens))
+        if (GetAccountId() != my_trade->GetTrader()->GetSession()->GetAccountId() &&
+            !AscensionBazaarTokenReserve::CanGiveAway(_player, tokens))
         {
             AscensionBazaarTokenReserve::SendRefusal(_player);
             info.Status = TRADE_STATUS_TRADE_CANCELED;
@@ -443,8 +463,17 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
 
         // test if item will fit in each inventory
         TradeStatusInfo myCanCompleteInfo, hisCanCompleteInfo;
-        hisCanCompleteInfo.Result = trader->CanStoreItems(myItems, TRADE_SLOT_TRADED_COUNT, &hisCanCompleteInfo.ItemLimitedByLimitCategory);
-        myCanCompleteInfo.Result = _player->CanStoreItems(hisItems, TRADE_SLOT_TRADED_COUNT, &myCanCompleteInfo.ItemLimitedByLimitCategory);
+        Item* myPhysicalItems[TRADE_SLOT_TRADED_COUNT];
+        Item* hisPhysicalItems[TRADE_SLOT_TRADED_COUNT];
+        for (uint8 index = 0; index < TRADE_SLOT_TRADED_COUNT; ++index)
+        {
+            myPhysicalItems[index] = myItems[index] &&
+                Area52::Wallet::UsesSharedCurrency(*trader, myItems[index]->GetEntry()) ? nullptr : myItems[index];
+            hisPhysicalItems[index] = hisItems[index] &&
+                Area52::Wallet::UsesSharedCurrency(*_player, hisItems[index]->GetEntry()) ? nullptr : hisItems[index];
+        }
+        hisCanCompleteInfo.Result = trader->CanStoreItems(myPhysicalItems, TRADE_SLOT_TRADED_COUNT, &hisCanCompleteInfo.ItemLimitedByLimitCategory);
+        myCanCompleteInfo.Result = _player->CanStoreItems(hisPhysicalItems, TRADE_SLOT_TRADED_COUNT, &myCanCompleteInfo.ItemLimitedByLimitCategory);
 
         clearAcceptTradeMode(myItems, hisItems);
 
@@ -507,6 +536,17 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                 hisItemsInfo[i].count = hisItems[i]->GetCount();
                 hisItemsStr += Acore::StringFormat("{} (Entry:{}) x{}, ", hisItemsInfo[i].name, hisItemsInfo[i].entry, hisItemsInfo[i].count);
             }
+        }
+
+        if (sharedWallet && Area52::Wallet::PrepareTradeWallet(*_player, *trader,
+            my_trade->GetMoney(), his_trade->GetMoney(), true, walletPlan) != Area52::Wallet::CheckoutResult::Ready)
+        {
+            clearAcceptTradeMode(my_trade, his_trade);
+            delete my_spell;
+            delete his_spell;
+            my_trade->SetAccepted(false, true);
+            his_trade->SetAccepted(false, true);
+            return;
         }
 
         // execute trade: 1. remove
@@ -598,6 +638,21 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
         }
 
         // execute trade: 2. store
+        std::vector<std::pair<Player*, std::unique_ptr<Item>>> convertedCurrency;
+        if (sharedWallet)
+            for (uint8 index = 0; index < TRADE_SLOT_TRADED_COUNT; ++index)
+            {
+                if (myItems[index] && Area52::Wallet::UsesSharedCurrency(*trader, myItems[index]->GetEntry()))
+                {
+                    convertedCurrency.emplace_back(trader, std::unique_ptr<Item>(myItems[index]));
+                    myItems[index] = nullptr;
+                }
+                if (hisItems[index] && Area52::Wallet::UsesSharedCurrency(*_player, hisItems[index]->GetEntry()))
+                {
+                    convertedCurrency.emplace_back(_player, std::unique_ptr<Item>(hisItems[index]));
+                    hisItems[index] = nullptr;
+                }
+            }
         moveItems(myItems, hisItems);
 
         // logging money
@@ -613,10 +668,53 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
         }
 
         // update money
-        _player->ModifyMoney(-int32(my_trade->GetMoney()));
-        _player->ModifyMoney(his_trade->GetMoney());
-        trader->ModifyMoney(-int32(his_trade->GetMoney()));
-        trader->ModifyMoney(my_trade->GetMoney());
+        if (!walletPlan.FirstShared)
+        {
+            _player->ModifyMoney(-int32(my_trade->GetMoney()));
+            _player->ModifyMoney(his_trade->GetMoney());
+        }
+        if (!walletPlan.SecondShared)
+        {
+            trader->ModifyMoney(-int32(his_trade->GetMoney()));
+            trader->ModifyMoney(my_trade->GetMoney());
+        }
+        if (sharedWallet)
+        {
+            clearAcceptTradeMode(my_trade, his_trade);
+            auto transaction = CharacterDatabase.BeginTransaction();
+            bool prepared = Area52::Wallet::AppendSettlements(transaction, walletPlan.Checkouts);
+            for (auto const& [recipient, item] : convertedCurrency)
+            {
+                item->DeleteFromInventoryDB(transaction);
+                Item::DeleteFromDB(transaction, item->GetGUID().GetCounter());
+            }
+            prepared = prepared && _player->AppendInventoryAndGoldSnapshot(transaction) &&
+                trader->AppendInventoryAndGoldSnapshot(transaction);
+            for (auto const& checkout : walletPlan.Checkouts)
+                prepared = prepared && Area52::Wallet::AppendPhysicalOwnershipGuard(transaction, checkout);
+            auto result = prepared ? Area52::Wallet::CommitSettlements(transaction, walletPlan.Checkouts) :
+                Area52::Wallet::SettlementResult::Rejected;
+            if (result != Area52::Wallet::SettlementResult::Committed)
+            {
+                _player->RequireWalletRecovery();
+                trader->RequireWalletRecovery();
+                delete my_spell;
+                delete his_spell;
+                _player->TradeCancel(true);
+                _player->GetSession()->KickPlayer("Wallet trade requires database readback");
+                trader->GetSession()->KickPlayer("Wallet trade requires database readback");
+                return;
+            }
+            for (auto const& [recipient, item] : convertedCurrency)
+            {
+                recipient->AddKnownCurrency(item->GetEntry());
+                recipient->ItemAddedQuestCheck(item->GetEntry(), item->GetCount());
+            }
+            if (walletPlan.FirstShared)
+                Area52::Wallet::NotifyWalletChanged(*_player->GetSession());
+            if (walletPlan.SecondShared)
+                Area52::Wallet::NotifyWalletChanged(*trader->GetSession());
+        }
 
         if (HasPermission(rbac::RBAC_PERM_LOG_GM_TRADE))
         {
@@ -678,7 +776,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
             trader->SaveInventoryAndGoldToDB(trans);
             CharacterDatabase.CommitTransaction(trans);
         }
-        else
+        else if (!sharedWallet)
         {
             // desynchronized with the other saves here (SaveInventoryAndGoldToDB() not have own transaction guards)
             CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
@@ -949,7 +1047,8 @@ void WorldSession::HandleSetTradeItemOpcode(WorldPacket& recvPacket)
                 if (i != tradeSlot && traded->GetEntry() == AscensionBazaarTokenReserve::TOKEN_ITEM)
                     tokens += traded->GetCount();
 
-        if (!AscensionBazaarTokenReserve::CanGiveAway(_player, tokens))
+        if (GetAccountId() != my_trade->GetTrader()->GetSession()->GetAccountId() &&
+            !AscensionBazaarTokenReserve::CanGiveAway(_player, tokens))
         {
             AscensionBazaarTokenReserve::SendRefusal(_player);
             info.Status = TRADE_STATUS_TRADE_CANCELED;

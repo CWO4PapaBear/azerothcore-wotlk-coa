@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "name": "Area 52 wallet native vendor purchase",
+  "contract": "Synthetic funds migrate through real login, then the native merchant handler delivers catalog goods and debits shared gold atomically; relog preserves both. Failure and refund cases remain separate.",
+  "timeout_ms": 90000,
+  "players": [
+    {
+      "id": "buyer",
+      "name": "Walletvendor",
+      "race": 1,
+      "class": 10,
+      "level": 20,
+      "wallet_fixture_tokens": 1,
+      "wallet_fixture_gold": 1000,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 1000
+    },
+    {
+      "action": "set_reputation",
+      "actor": "buyer",
+      "id": 69,
+      "value": 0
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "reputation",
+      "id": 69,
+      "equals": 0
+    },
+    {
+      "action": "summon",
+      "actor": "buyer",
+      "as": "merchant",
+      "entry": 2803,
+      "distance": 2,
+      "unowned": true
+    },
+    {
+      "action": "buy_item",
+      "actor": "buyer",
+      "target": "merchant",
+      "item": 4604
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 975
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 4604,
+      "equals": 5
+    },
+    {
+      "action": "relog",
+      "actor": "buyer"
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 975
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "item_count",
+      "item": 4604,
+      "equals": 5
+    }
+  ]
+}

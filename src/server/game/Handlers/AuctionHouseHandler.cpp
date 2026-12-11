@@ -1,3 +1,4 @@
+#include "../../coa/Area52WalletAuction.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -16,6 +17,7 @@
  */
 
 #include "AscensionBazaarTokenReserve.h"
+#include "../../coa/AscensionFreePick.h"
 #include "AuctionHouseMgr.h"
 #include "AuctionHouseSearcher.h"
 #include "Chat.h"
@@ -272,13 +274,11 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
         AuctionHouseObject* auctionHouse = sAuctionMgr->GetAuctionsMap(creature->GetFaction());
 
         uint32 deposit = sAuctionMgr->GetAuctionDeposit(auctionHouseEntry, etime, item, finalCount);
-        if (!_player->HasEnoughMoney(deposit))
+        if (!AscensionFreePick::Applies(_player) && !_player->HasEnoughMoney(deposit))
         {
             SendAuctionCommandResult(0, AUCTION_SELL_ITEM, ERR_AUCTION_NOT_ENOUGHT_MONEY);
             return;
         }
-
-        _player->ModifyMoney(-int32(deposit));
 
         AuctionEntry* AH = new AuctionEntry;
         AH->Id = sObjectMgr->GenerateAuctionID();
@@ -306,6 +306,28 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
             AuctionHouseEntry const* AHEntry = sAuctionMgr->GetAuctionHouseEntryFromFactionTemplate(auctioneerInfo->faction);
             AH->houseId = AuctionHouseId(AHEntry->houseId);
         }
+
+        AH->owner = _player->GetGUID();
+        AH->startbid = bid;
+        AH->bidder = ObjectGuid::Empty;
+        AH->bid = 0;
+        AH->buyout = buyout;
+        AH->expire_time = GameTime::GetGameTime().count() + auctionTime;
+        AH->deposit = deposit;
+        AH->auctionHouseEntry = auctionHouseEntry;
+        if (Area52::Wallet::HandleWalletAuctionSell(*_player, *auctionHouse, *AH,
+            items, count, itemsCount, finalCount))
+        {
+            delete AH;
+            return;
+        }
+        if (!_player->HasEnoughMoney(deposit))
+        {
+            delete AH;
+            SendAuctionCommandResult(0, AUCTION_SELL_ITEM, ERR_AUCTION_NOT_ENOUGHT_MONEY);
+            return;
+        }
+        _player->ModifyMoney(-int32(deposit));
 
         // Required stack size of auction matches to current item stack size, just move item to auctionhouse
         if (itemsCount == 1 && item->GetCount() == count[i])
@@ -493,6 +515,11 @@ void WorldSession::HandleAuctionPlaceBid(WorldPacket& recvData)
         return;
     }
 
+    if (Area52::Wallet::AuctionQuarantined(auction->Id))
+        return;
+    if (Area52::Wallet::HandleWalletAuctionBid(*player, *auctionHouse, *auction, price))
+        return;
+
     // cheating
     if (price <= auction->bid || price < auction->startbid)
         return;
@@ -632,6 +659,11 @@ void WorldSession::HandleAuctionRemoveItem(WorldPacket& recvData)
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     if (auction && auction->owner == player->GetGUID())
     {
+        if (Area52::Wallet::AuctionQuarantined(auction->Id))
+            return;
+        if (Area52::Wallet::HandleWalletAuctionCancel(*player, *auctionHouse, *auction))
+            return;
+
         Item* pItem = sAuctionMgr->GetAItem(auction->item_guid);
         if (!pItem)
             return;

@@ -1,3 +1,4 @@
+#include "../../coa/Area52WalletNativeCurrency.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -236,7 +237,7 @@ void ArenaTeamMgr::LoadArenaTeams()
     LOG_INFO("server.loading", " ");
 }
 
-void ArenaTeamMgr::DistributeArenaPoints()
+bool ArenaTeamMgr::DistributeArenaPoints()
 {
     // Used to distribute arena points based on last week's stats
     ChatHandler(nullptr).SendWorldText(LANG_DIST_ARENA_POINTS_START);
@@ -254,6 +255,21 @@ void ArenaTeamMgr::DistributeArenaPoints()
             sScriptMgr->OnBeforeUpdateArenaPoints(at, PlayerPoints);
         }
 
+    auto walletAward = Area52::Wallet::AwardWeeklyArenaPoints(PlayerPoints,
+        [&](CharacterDatabaseTransaction const& transaction)
+        {
+            for (auto team = GetArenaTeamMapBegin(); team != GetArenaTeamMapEnd(); ++team)
+                if (team->second && !team->second->AppendWeeklyReset(transaction))
+                    return false;
+            return true;
+        });
+    if (walletAward == Area52::Wallet::QueueResult::Rejected)
+    {
+        LOG_ERROR("coa", "Weekly arena distribution stopped before team reset: wallet award was not resolved");
+        return false;
+    }
+    if (walletAward == Area52::Wallet::QueueResult::Legacy)
+    {
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
 
     CharacterDatabasePreparedStatement* stmt;
@@ -275,6 +291,8 @@ void ArenaTeamMgr::DistributeArenaPoints()
 
     CharacterDatabase.CommitTransaction(trans);
 
+    }
+
     PlayerPoints.clear();
 
     ChatHandler(nullptr).SendWorldText(LANG_DIST_ARENA_POINTS_ONLINE_END);
@@ -284,7 +302,7 @@ void ArenaTeamMgr::DistributeArenaPoints()
     {
         if (ArenaTeam* at = titr->second)
         {
-            if (at->FinishWeek())
+            if (at->FinishWeek() && walletAward == Area52::Wallet::QueueResult::Legacy)
                 at->SaveToDB(true);
 
             at->NotifyStatsChanged();
@@ -294,4 +312,5 @@ void ArenaTeamMgr::DistributeArenaPoints()
     ChatHandler(nullptr).SendWorldText(LANG_DIST_ARENA_POINTS_TEAM_END);
 
     ChatHandler(nullptr).SendWorldText(LANG_DIST_ARENA_POINTS_END);
+    return true;
 }

@@ -57,7 +57,7 @@ int main(){
  Player p;auto& lease=p.CustomData.lease;uint32 number=0,entry=0;
  assert(Area52DraftPetRewardReady(&p,4,8,number,entry) && !number && !entry);
  lease.Build=0;lease.Revision=0;assert(SelectArea52DraftBeast(&p,24747) && ActiveArea52DraftBeast(&p)==24747);assert(SelectArea52DraftBeast(&p,0) && !ActiveArea52DraftBeast(&p));lease.Build=4;lease.Revision=8;assert(SelectArea52DraftBeast(&p,24747));
- assert(!Area52DraftPetRewardReady(&p,4,8,number,entry));
+ assert(Area52DraftPetRewardReady(&p,4,8,number,entry) && !number && entry==24747);
  lease.Number=123;lease.Entry=24747;
  assert(Area52DraftPetRewardReady(&p,4,8,number,entry) && number==123 && entry==24747);
  assert(SelectArea52DraftBeast(&p,35189));
@@ -80,6 +80,6 @@ int main(){
  lease.Revoked=false;assert(Area52DraftPetRewardReady(&p,4,8,number,entry) && !number && !entry);
  lease.Loaded=false;assert(!Area52DraftPetRewardReady(&p,4,8,number,entry));
  lease.Loaded=true;p.context.ExplicitCosmetics=false;p.context.Archetype=84;p.context.Pet=UINT32_MAX;
- assert(!Area52DraftPetRewardReady(&p,4,8,number,entry));
+ assert(Area52DraftPetRewardReady(&p,4,8,number,entry) && !number && entry==24747);
  lease.Number=21;lease.Entry=24747;assert(Area52DraftPetRewardReady(&p,4,8,number,entry));
 }

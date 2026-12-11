@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "../../coa/Area52WalletPending.h"
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
 #include "Guild.h"
@@ -184,10 +185,27 @@ void WorldSession::HandlePetitionBuyOpcode(WorldPacket& recvData)
         return;
     }
 
-    _player->ModifyMoney(-(int32)cost);
+    bool const wallet = bool(_player->GetAccountWalletState());
+    if (wallet && (_player->IsBeingTeleportedFar() || !Area52::Wallet::FlushPending(*_player)))
+        return;
+    if (!_player->ModifyMoney(-(int32)cost))
+        return;
+    if (wallet && Area52::Wallet::QueueCurrencies(*_player, {{0, 0, 0}}) != Area52::Wallet::QueueResult::Queued)
+    {
+        _player->RequireWalletRecovery();
+        KickPlayer("Wallet petition payment requires reload");
+        return;
+    }
     Item* charter = _player->StoreNewItem(dest, charterid, true);
     if (!charter)
+    {
+        if (wallet)
+        {
+            _player->RequireWalletRecovery();
+            KickPlayer("Wallet petition delivery requires reload");
+        }
         return;
+    }
 
     // Use a 31-bit safe petition id instead of the raw item guid
     uint32 petitionId = sPetitionMgr->GeneratePetitionId();
@@ -195,7 +213,8 @@ void WorldSession::HandlePetitionBuyOpcode(WorldPacket& recvData)
     // ITEM_FIELD_ENCHANTMENT_1_1 is guild/arenateam id
     // ITEM_FIELD_ENCHANTMENT_1_1+1 is current signatures count (showed on item)
     charter->SetState(ITEM_CHANGED, _player);
-    _player->SendNewItem(charter, 1, true, false);
+    if (!wallet)
+        _player->SendNewItem(charter, 1, true, false);
 
     // a petition is invalid, if both the owner and the type matches
     // we checked above, if this player is in an arenateam, so this must be
@@ -205,6 +224,7 @@ void WorldSession::HandlePetitionBuyOpcode(WorldPacket& recvData)
     CharacterDatabase.EscapeString(name);
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
 
+    ObjectGuid const previousPetition = petition ? petition->petitionGuid : ObjectGuid::Empty;
     if (petition)
     {
         LOG_DEBUG("network", "Invalid petition: {}", petition->petitionGuid.ToString());
@@ -213,7 +233,8 @@ void WorldSession::HandlePetitionBuyOpcode(WorldPacket& recvData)
         trans->Append("DELETE FROM petition_sign WHERE petitionguid = {}", petition->petitionGuid.GetCounter());
 
         // xinef: clear petition store
-        sPetitionMgr->RemovePetition(petition->petitionGuid);
+        if (!wallet)
+            sPetitionMgr->RemovePetition(petition->petitionGuid);
     }
 
     // xinef: petition pointer is invalid from now on
@@ -227,7 +248,25 @@ void WorldSession::HandlePetitionBuyOpcode(WorldPacket& recvData)
     stmt->SetData(4, uint8(type));
     trans->Append(stmt);
 
-    CharacterDatabase.CommitTransaction(trans);
+    if (wallet)
+    {
+        _player->SaveToDB(trans, false, false);
+        if (_player->RequiresWalletRecovery() ||
+            _player->GetAccountWalletState()->TransactionRef.lock() != trans)
+        {
+            _player->RequireWalletRecovery();
+            KickPlayer("Wallet petition save requires reload");
+            return;
+        }
+        CharacterDatabase.AsyncCommitTransaction(trans).m_future.get();
+        if (!Area52::Wallet::ResolvePending(*_player, true))
+            return;
+        if (previousPetition)
+            sPetitionMgr->RemovePetition(previousPetition);
+        _player->SendNewItem(charter, 1, true, false);
+    }
+    else
+        CharacterDatabase.CommitTransaction(trans);
 
     // xinef: fill petition store (include petitionId)
     sPetitionMgr->AddPetition(charter->GetGUID(), _player->GetGUID(), name, uint8(type), petitionId);

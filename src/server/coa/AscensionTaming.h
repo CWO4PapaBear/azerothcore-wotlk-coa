@@ -6,9 +6,14 @@
 #include <cstdint>
 
 class Player;
+class Unit;
 
 namespace AscensionTaming
 {
+bool IsArea52Domination(Unit const* caster, std::uint32_t spell);
+bool HasDominationAttention(Unit const* caster, Unit const* target, std::uint32_t spell);
+std::uint32_t DominationPeriod(Unit const* caster, std::uint32_t spell, std::uint8_t effect, std::uint32_t period);
+void BeginDomination(Unit* caster, Unit* target, std::uint32_t spell);
 char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t entry, bool creatureName = false);
 }
 

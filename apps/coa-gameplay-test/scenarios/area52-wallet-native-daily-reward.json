@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "name": "Area 52 wallet daily login reward claim",
+  "contract": "The real daily login reward remains physical mail escrow until claimed; claiming credits exactly once and relog does not repeat the daily award.",
+  "timeout_ms": 120000,
+  "players": [
+    {
+      "id": "buyer",
+      "name": "Walletdaily",
+      "race": 1,
+      "class": 10,
+      "level": 20,
+      "wallet_fixture_tokens": 1,
+      "wallet_fixture_gold": 1000,
+      "daily_login_claimed": false
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 10000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 1,
+      "item": 975001
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "equals": 0,
+      "item": 975001
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "mail_has_item",
+      "equals": 1,
+      "item": 975001
+    },
+    {
+      "action": "summon_gameobject",
+      "actor": "buyer",
+      "entry": 142119
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 582,
+      "consumed": false,
+      "fields": [
+        {
+          "gameobject_guid": 142119
+        },
+        {
+          "mail_id": 975001
+        },
+        {
+          "mail_item_guid": 975001
+        }
+      ]
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 201,
+      "item": 975001
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "equals": 0,
+      "item": 975001
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "mail_has_item",
+      "equals": 0,
+      "item": 975001
+    },
+    {
+      "action": "relog",
+      "actor": "buyer"
+    },
+    {
+      "action": "wait",
+      "ms": 10000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 201,
+      "item": 975001
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "physical_item_count",
+      "equals": 0,
+      "item": 975001
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "mail_has_item",
+      "equals": 0,
+      "item": 975001
+    }
+  ]
+}

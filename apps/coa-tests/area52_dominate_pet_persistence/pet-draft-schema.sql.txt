@@ -1,0 +1,10 @@
+CREATE TABLE `area52_draft_pet` (
+  `guid` int unsigned NOT NULL,
+  `pet_number` int unsigned DEFAULT NULL,
+  `previous_pet` int unsigned NOT NULL DEFAULT '0',
+  `build_id` bigint unsigned NOT NULL,
+  `revision` int unsigned NOT NULL,
+  `permanent` tinyint unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`guid`),
+  UNIQUE KEY `draft_pet_number` (`pet_number`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

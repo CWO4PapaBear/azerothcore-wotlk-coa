@@ -1,4 +1,5 @@
 #include "ExactItemRecovery.h"
+#include "../../../src/server/coa/Area52WalletPending.h"
 #include "AscensionItemRecovery.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
@@ -192,7 +193,7 @@ char const* Restore(Player* player, uint64 id, bool deleted)
     uint32 const count = fields[2].Get<uint32>();
     uint32 const price = fields[3].Get<uint32>();
     ItemTemplate const* proto = sObjectMgr->GetItemTemplate(entry);
-    if (!proto || !count || count > proto->GetMaxStackSize())
+    if (!proto || !count || count > proto->GetMaxStackSize() || price > MAX_MONEY_AMOUNT)
         return "BAD_ITEM";
     if (!player->HasEnoughMoney(price))
         return "NOT_ENOUGH_MONEY";
@@ -215,6 +216,9 @@ char const* Restore(Player* player, uint64 id, bool deleted)
     ItemPosCountVec destinations;
     if (player->CanStoreItem(NULL_BAG, NULL_SLOT, destinations, item.get(), false) != EQUIP_ERR_OK)
         return "NOT_ENOUGH_SPACE";
+    bool const shared = Area52::Wallet::UsesSharedCurrency(*player, 0);
+    if (shared && !Area52::Wallet::FlushPending(*player))
+        return "UNKNOWN";
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     MailDraft draft("Recovered item", "Your recovered item is enclosed.");
     item->SaveToDB(trans);
@@ -234,13 +238,44 @@ char const* Restore(Player* player, uint64 id, bool deleted)
     remove->SetData(0, id);
     remove->SetData(1, player->GetGUID().GetCounter());
     trans->Append(remove);
-    player->ModifyMoney(-int32(price));
-    player->SaveGoldToDB(trans);
-    if (!CharacterDatabase.AsyncCommitTransaction(trans).m_future.get())
+    if (shared)
     {
-        player->ModifyMoney(price);
-        draft.DiscardItems();
-        return "UNKNOWN";
+        if (!player->ModifyMoney(-int32(price)) ||
+            Area52::Wallet::QueueCurrency(*player, 0, 0, 0) !=
+                Area52::Wallet::QueueResult::Queued)
+        {
+            player->RequireWalletRecovery();
+            player->GetSession()->KickPlayer("Item recovery wallet payment requires reload");
+            draft.DiscardItems();
+            return "UNKNOWN";
+        }
+        player->SaveGoldToDB(trans);
+        auto state = player->GetAccountWalletState();
+        if (!trans->IsValid() || !state || state->TransactionRef.lock() != trans)
+        {
+            trans->Invalidate();
+            player->RequireWalletRecovery();
+            player->GetSession()->KickPlayer("Item recovery wallet save requires reload");
+            draft.DiscardItems();
+            return "UNKNOWN";
+        }
+        CharacterDatabase.AsyncCommitTransaction(trans).m_future.get();
+        if (!Area52::Wallet::ResolvePending(*player, true))
+        {
+            draft.DiscardItems();
+            return "UNKNOWN";
+        }
+    }
+    else
+    {
+        player->ModifyMoney(-int32(price));
+        player->SaveGoldToDB(trans);
+        if (!CharacterDatabase.AsyncCommitTransaction(trans).m_future.get())
+        {
+            player->ModifyMoney(price);
+            draft.DiscardItems();
+            return "UNKNOWN";
+        }
     }
     draft.PublishStagedMail(*staged, player);
     return "OK";

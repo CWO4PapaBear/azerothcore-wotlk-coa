@@ -1,3 +1,5 @@
+#include "../../coa/Area52WalletLoot.h"
+#include "../../coa/Area52WalletPending.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -202,6 +204,13 @@ void WorldSession::HandleLootMoneyOpcode(WorldPacket& /*recvData*/)
             return;
         }
 
+        auto const walletMoney = Area52::Wallet::ClaimLootMoney(*player, *loot, shareMoney);
+        if (walletMoney != Area52::Wallet::LootResult::Legacy)
+        {
+            if (walletMoney == Area52::Wallet::LootResult::Committed && loot->isLooted() && guid.IsItem())
+                DoLootRelease(guid);
+            return;
+        }
         sScriptMgr->OnPlayerBeforeLootMoney(player, loot);
         loot->NotifyMoneyRemoved();
         if (shareMoney && player->GetGroup())      //item, pickpocket and players can be looted only single player
@@ -557,7 +566,8 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
     LootItem& item = slotid >= loot->items.size() ? loot->quest_items[slotid - loot->items.size()] : loot->items[slotid];
 
     ItemPosCountVec dest;
-    InventoryResult msg = target->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item.itemid, item.count);
+    InventoryResult msg = Area52::Wallet::UsesSharedCurrency(*target, item.itemid) ? EQUIP_ERR_OK :
+        target->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item.itemid, item.count);
     if (!item.AllowedForPlayer(target, loot->sourceWorldObjectGUID))
         msg = EQUIP_ERR_YOU_CAN_NEVER_USE_THAT_ITEM;
     if (msg != EQUIP_ERR_OK)
@@ -572,6 +582,21 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
         return;
     }
 
+    auto const walletItem = Area52::Wallet::ClaimLootCurrency(*target, *loot, item, false);
+    if (walletItem == Area52::Wallet::LootResult::Rejected)
+        return;
+    if (walletItem == Area52::Wallet::LootResult::Committed)
+    {
+        target->UpdateLootAchievements(&item, loot);
+        uint32 const consumed = item.count;
+        item.count = 0;
+        item.is_looted = true;
+        loot->NotifyItemRemoved(slotid);
+        --loot->unlootedCount;
+        if (loot->containerGUID)
+            sLootItemStorage->ForgetStoredLootRemoval(loot->containerGUID, item.itemid, consumed, item.itemIndex, *loot);
+        return;
+    }
     // list of players allowed to receive this item in trade
     AllowedLooterSet looters = item.GetAllowedLooters();
 

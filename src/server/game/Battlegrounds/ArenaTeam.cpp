@@ -985,6 +985,32 @@ void ArenaTeam::SaveToDB(bool forceMemberSave)
     CharacterDatabase.CommitTransaction(trans);
 }
 
+bool ArenaTeam::AppendWeeklyReset(CharacterDatabaseTransaction const& transaction)
+{
+    if (!Stats.WeekGames)
+        return true;
+    if (!transaction || !sScriptMgr->CanSaveToDB(this))
+        return false;
+    transaction->Append("UPDATE arena_team SET weekGames=0,weekWins=0 "
+        "WHERE arenaTeamId={} AND weekGames={} AND weekWins={}", GetId(), Stats.WeekGames, Stats.WeekWins);
+    transaction->Append("INSERT INTO area52_account_wallet_source_guard(source_type,source_id,matched_rows) "
+        "VALUES(1,{},ROW_COUNT())", GetId());
+    transaction->Append("DELETE FROM area52_account_wallet_source_guard WHERE source_type=1 AND source_id={}", GetId());
+    for (auto const& member : Members)
+    {
+        if (!member.WeekGames && !member.WeekWins)
+            continue;
+        transaction->Append("UPDATE arena_team_member SET weekGames=0,weekWins=0 "
+            "WHERE arenaTeamId={} AND guid={} AND weekGames={} AND weekWins={}", GetId(),
+            member.Guid.GetCounter(), member.WeekGames, member.WeekWins);
+        transaction->Append("INSERT INTO area52_account_wallet_source_guard(source_type,source_id,matched_rows) "
+            "VALUES(2,{},ROW_COUNT())", member.Guid.GetCounter());
+        transaction->Append("DELETE FROM area52_account_wallet_source_guard WHERE source_type=2 AND source_id={}",
+            member.Guid.GetCounter());
+    }
+    return true;
+}
+
 bool ArenaTeam::FinishWeek()
 {
     // No need to go further than this

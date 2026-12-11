@@ -1,4 +1,7 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
+#include "Area52WalletPending.h"
+#include "Area52WalletSnapshot.h"
+#include <limits>
 #include "Area52CallboardCategoryPolicy.h"
 #include "Area52MysticRealm.h"
 #include "AscensionCallboardContractsPolicy.h"
@@ -95,6 +98,27 @@ Settings settings;
 PendingRequests pendingRequests;
 thread_local bool activating = false;
 thread_local CharacterDatabaseTransaction rewardTransaction;
+thread_local std::vector<std::pair<std::unique_ptr<MailDraft>, StagedMail>> walletRewardMail;
+thread_local std::vector<std::pair<Item*, uint32>> walletRewardItems;
+thread_local std::vector<std::string> walletRewardMessages;
+
+bool RejectWalletContract(Player* player)
+{
+    if (rewardTransaction)
+        rewardTransaction->Invalidate();
+    player->RequireWalletRecovery();
+    player->GetSession()->KickPlayer("Wallet contract requires authoritative reload");
+    return false;
+}
+
+void DiscardWalletContractMail()
+{
+    for (auto& [draft, staged] : walletRewardMail)
+        draft->DiscardItems();
+    walletRewardMail.clear();
+    walletRewardItems.clear();
+    walletRewardMessages.clear();
+}
 
 std::shared_ptr<Catalogue const> CurrentCatalogue()
 {
@@ -476,25 +500,55 @@ bool PrepareRewardItems(Player* player, Quest const* quest, RewardItems& items)
     return true;
 }
 
-void GrantRewards(Player* player, Quest const* quest, RewardItems& items)
+bool GrantRewards(Player* player, Quest const* quest, RewardItems& items)
 {
     for (auto& prepared : items)
     {
         ItemPosCountVec dest;
         uint32 const count = prepared->GetCount();
+        if (Area52::Wallet::UsesSharedCurrency(*player, prepared->GetEntry()))
+        {
+            if (Area52::Wallet::QueueCurrency(*player, prepared->GetEntry(), 0, count) !=
+                Area52::Wallet::QueueResult::Queued)
+                return RejectWalletContract(player);
+            sScriptMgr->OnPlayerQuestRewardItem(player, prepared.get(), count);
+            continue;
+        }
         if (player->CanStoreItem(NULL_BAG, NULL_SLOT, dest, prepared.get(), false) == EQUIP_ERR_OK)
         {
             Item* item = player->StoreItem(dest, prepared.release(), true);
-            player->SendNewItem(item, count, true, false, false, false);
+            if (!item)
+                return player->GetAccountWalletState() ? RejectWalletContract(player) : false;
+            if (player->GetAccountWalletState())
+                walletRewardItems.emplace_back(item, count);
+            else
+                player->SendNewItem(item, count, true, false, false, false);
             sScriptMgr->OnPlayerQuestRewardItem(player, item, count);
         }
         else
         {
             prepared->SaveToDB(rewardTransaction);
-            MailDraft draft("Temporal Contract Reward", "Your completed contract reward is enclosed.");
-            draft.AddItem(prepared.release());
-            draft.SendMailTo(rewardTransaction, MailReceiver(player, player->GetGUID().GetCounter()),
-                MailSender(MAIL_CREATURE, 34337));
+            if (player->GetAccountWalletState())
+            {
+                auto draft = std::make_unique<MailDraft>("Temporal Contract Reward", "Your completed contract reward is enclosed.");
+                draft->AddItem(prepared.release());
+                auto staged = draft->StagePlayerMailTo(rewardTransaction,
+                    MailReceiver(player, player->GetGUID().GetCounter()), MailSender(MAIL_CREATURE, 34337),
+                    MAIL_CHECK_MASK_NONE, 0);
+                if (!staged)
+                {
+                    draft->DiscardItems();
+                    return RejectWalletContract(player);
+                }
+                walletRewardMail.emplace_back(std::move(draft), *staged);
+            }
+            else
+            {
+                MailDraft draft("Temporal Contract Reward", "Your completed contract reward is enclosed.");
+                draft.AddItem(prepared.release());
+                draft.SendMailTo(rewardTransaction, MailReceiver(player, player->GetGUID().GetCounter()),
+                    MailSender(MAIL_CREATURE, 34337));
+            }
         }
     }
 
@@ -521,7 +575,8 @@ void GrantRewards(Player* player, Quest const* quest, RewardItems& items)
 
     if (money > 0)
     {
-        player->ModifyMoney(money);
+        if (!player->ModifyMoney(money) && player->GetAccountWalletState())
+            return RejectWalletContract(player);
         player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_MONEY_FROM_QUEST_REWARD, uint32(money));
     }
 
@@ -539,10 +594,31 @@ void GrantRewards(Player* player, Quest const* quest, RewardItems& items)
     player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_QUEST, quest->GetQuestId());
 
     sScriptMgr->OnPlayerCompleteQuest(player, quest);
+    return !player->RequiresWalletRecovery();
 }
 
 bool Charge(Player* player, uint32 price, bool payWithGold)
 {
+    if (player->GetAccountWalletState())
+    {
+        if (player->RequiresWalletRecovery())
+            return false;
+        if (payWithGold)
+        {
+            if (price > uint32(std::numeric_limits<int32>::max()))
+                return false;
+            int32 charged = -int32(price);
+            if (price)
+                sScriptMgr->OnPlayerMoneyChanged(player, charged);
+            if (charged > 0 || charged == std::numeric_limits<int32>::min())
+                return false;
+            return Area52::Wallet::QueueCurrencies(*player, {{0, uint32(-charged), 0}}) ==
+                Area52::Wallet::QueueResult::Queued;
+        }
+        return Area52::Wallet::QueueCurrencies(*player,
+            price ? std::vector<Area52::Wallet::Mutation>{{BazaarToken, price, 0}} :
+                std::vector<Area52::Wallet::Mutation>{{0, 0, 0}}) == Area52::Wallet::QueueResult::Queued;
+    }
     if (payWithGold)
         return player->HasEnoughMoney(price) && player->ModifyMoney(-int32(price));
 
@@ -602,12 +678,18 @@ uint32 Activate(Player* player, Catalogue const& contracts, Settings const& curr
                 : "You do not have enough Bazaar Tokens to complete {}.", name);
             break;
         }
-        GrantRewards(player, quest, items);
+        if (!GrantRewards(player, quest, items))
+            break;
     }
     activating = false;
 
     if (completed)
-        chat.PSendSysMessage("Temporal Contract complete: {} x{}.", name, completed);
+    {
+        if (player->GetAccountWalletState())
+            walletRewardMessages.push_back(Acore::StringFormat("Temporal Contract complete: {} x{}.", name, completed));
+        else
+            chat.PSendSysMessage("Temporal Contract complete: {} x{}.", name, completed);
+    }
     return completed;
 }
 
@@ -632,17 +714,58 @@ void ProcessRequests(Player* player)
     {
         std::shared_ptr<Catalogue const> const contracts = CurrentCatalogue();
         Settings const current = CurrentSettings();
+        bool const shared = bool(player->GetAccountWalletState());
+        if (shared && !Area52::Wallet::FlushPending(*player))
+            return;
+        DiscardWalletContractMail();
         rewardTransaction = CharacterDatabase.BeginTransaction();
         uint32 completed = 0;
         for (Activation const& activation : requests.activations)
+        {
             completed += Activate(player, *contracts, current, activation);
+            if (player->RequiresWalletRecovery())
+                break;
+        }
+        if (shared && player->RequiresWalletRecovery())
+        {
+            rewardTransaction->Invalidate();
+            DiscardWalletContractMail();
+            rewardTransaction.reset();
+            return;
+        }
 
         if (completed)
         {
             player->SaveToDB(rewardTransaction, false, false);
-            CharacterDatabase.CommitTransaction(rewardTransaction);
+            if (shared)
+            {
+                if (player->RequiresWalletRecovery() || !rewardTransaction->IsValid() ||
+                    player->GetAccountWalletState()->TransactionRef.lock() != rewardTransaction)
+                {
+                    RejectWalletContract(player);
+                    DiscardWalletContractMail();
+                    rewardTransaction.reset();
+                    return;
+                }
+                CharacterDatabase.AsyncCommitTransaction(rewardTransaction).m_future.get();
+                if (!Area52::Wallet::ResolvePending(*player, true))
+                {
+                    DiscardWalletContractMail();
+                    rewardTransaction.reset();
+                    return;
+                }
+                for (auto& [draft, staged] : walletRewardMail)
+                    draft->PublishStagedMail(staged, player);
+                for (auto const& [item, count] : walletRewardItems)
+                    player->SendNewItem(item, count, true, false, false, false);
+                for (auto const& message : walletRewardMessages)
+                    ChatHandler(player->GetSession()).SendSysMessage(message);
+            }
+            else
+                CharacterDatabase.CommitTransaction(rewardTransaction);
         }
         rewardTransaction.reset();
+        DiscardWalletContractMail();
         send = true;
     }
 

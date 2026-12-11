@@ -1,3 +1,4 @@
+#include "../../coa/Area52WalletAdminRefund.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -189,6 +190,19 @@ public:
         {
             handler->SendErrorMessage(LANG_COMMAND_ITEMIDINVALID, itemId);
             return false;
+        }
+
+        auto walletRefund = Area52::Wallet::RefundAdministrativeItem(player.GetConnectedPlayer(),
+            player.GetGUID(), itemId, *iece);
+        if (walletRefund != Area52::Wallet::AdminRefundResult::Legacy)
+        {
+            if (walletRefund == Area52::Wallet::AdminRefundResult::MissingBoundMetadata)
+                handler->SendSysMessage("This Bazaar Token refund has no matching paid-bound record. The item was kept; an explicit administrative adjustment is required.");
+            else if (walletRefund == Area52::Wallet::AdminRefundResult::Rejected)
+                handler->SendSysMessage("The wallet refund could not be confirmed. Reload the character before retrying.");
+            else
+                handler->SendSysMessage("The item refund was saved to the account wallet. Physical returns were delivered normally.");
+            return walletRefund == Area52::Wallet::AdminRefundResult::Committed;
         }
 
         if (Player* target = player.GetConnectedPlayer())

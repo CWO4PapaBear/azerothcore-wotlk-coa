@@ -1,0 +1,12 @@
+START TRANSACTION;
+CREATE TEMPORARY TABLE `locust_rollback_guard` (`ok` INT NOT NULL CHECK (`ok` = 1));
+INSERT INTO `locust_rollback_guard` (`ok`)
+SELECT
+  (SELECT COUNT(*) FROM `spell_ranks` WHERE `first_spell_id` = 954052 OR `spell_id` IN (954052,954475,954476,954477,954478,954479,954480,954481)) = 8
+  AND (SELECT COUNT(*) FROM `spell_ranks` WHERE `first_spell_id` = 954052 AND (`spell_id`,`rank`) IN ((954052,1),(954475,2),(954476,3),(954477,4),(954478,5),(954479,6),(954480,7),(954481,8))) = 8
+  AND (SELECT COUNT(*) FROM `spell_script_names` WHERE `spell_id` IN (979114,979115,965958,853254,984674) AND `ScriptName` IN ('spell_area52_poison_bomb','aura_area52_poison_bomb','aura_area52_cobra_venom','spell_area52_locust_swarm','spell_area52_toxic_surge')) = 6
+  AND (SELECT COUNT(*) FROM `spell_script_names` WHERE (`spell_id`,`ScriptName`) IN ((979114,'spell_area52_poison_bomb'),(979114,'aura_area52_poison_bomb'),(979115,'spell_area52_poison_bomb'),(965958,'aura_area52_cobra_venom'),(853254,'spell_area52_locust_swarm'),(984674,'spell_area52_toxic_surge'))) = 6 AS `expected_candidate_rows`;
+DELETE FROM `spell_script_names` WHERE (`spell_id`,`ScriptName`) IN ((979114,'spell_area52_poison_bomb'),(979114,'aura_area52_poison_bomb'),(979115,'spell_area52_poison_bomb'),(965958,'aura_area52_cobra_venom'),(853254,'spell_area52_locust_swarm'),(984674,'spell_area52_toxic_surge'));
+DELETE FROM `spell_ranks` WHERE `first_spell_id` = 954052 AND (`spell_id`,`rank`) IN ((954052,1),(954475,2),(954476,3),(954477,4),(954478,5),(954479,6),(954480,7),(954481,8));
+DROP TEMPORARY TABLE `locust_rollback_guard`;
+COMMIT;

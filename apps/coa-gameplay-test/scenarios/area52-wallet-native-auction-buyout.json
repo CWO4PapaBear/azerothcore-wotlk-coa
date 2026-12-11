@@ -1,0 +1,227 @@
+{
+  "schema": 1,
+  "name": "Wallet native whole-stack auction and rebid buyout delta",
+  "contract": "Native auction packets and persisted wallet escrow. Fixture verified AllowTwoSide.Interaction.Auction=1, Rate.Auction.Deposit=1, Rate.Auction.Cut=1, MailDeliveryDelay=0. AuctionHouse.dbc house7 depositPercent8 and cutPercent5; linen SellPrice9. Deposit=max(100,8*0.03*9*count)=100 for count5/10. Cancel cut=300*0.05=15; buyout proceeds=900+100-45=955. Expected amounts are independently derived.",
+  "timeout_ms": 120000,
+  "players": [
+    {
+      "id": "seller",
+      "name": "Aucseller",
+      "race": 1,
+      "class": 10,
+      "level": 80,
+      "wallet_fixture_tokens": 1,
+      "wallet_fixture_gold": 1000,
+      "daily_login_claimed": true
+    },
+    {
+      "id": "buyer",
+      "name": "Aucbuyer",
+      "race": 1,
+      "class": 10,
+      "level": 80,
+      "wallet_fixture_tokens": 1,
+      "wallet_fixture_gold": 1000,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "summon",
+      "actor": "seller",
+      "as": "auctioneer_seller",
+      "entry": 15659,
+      "distance": 2,
+      "unowned": true
+    },
+    {
+      "action": "summon_gameobject",
+      "actor": "seller",
+      "entry": 142119
+    },
+    {
+      "action": "summon",
+      "actor": "buyer",
+      "as": "auctioneer_buyer",
+      "entry": 15659,
+      "distance": 2,
+      "unowned": true
+    },
+    {
+      "action": "summon_gameobject",
+      "actor": "buyer",
+      "entry": 142119
+    },
+    {
+      "action": "add_item",
+      "actor": "seller",
+      "item": 2589,
+      "count": 10
+    },
+    {
+      "action": "client_packet",
+      "actor": "seller",
+      "opcode": 598,
+      "consumed": false,
+      "fields": [
+        {
+          "actor_guid": "auctioneer_seller"
+        },
+        {
+          "u32": 1
+        },
+        {
+          "item_guid": 2589
+        },
+        {
+          "u32": 10
+        },
+        {
+          "u32": 100
+        },
+        {
+          "u32": 900
+        },
+        {
+          "u32": 720
+        }
+      ]
+    },
+    {
+      "action": "assert",
+      "actor": "seller",
+      "metric": "wallet_balance",
+      "equals": 900
+    },
+    {
+      "action": "assert",
+      "actor": "seller",
+      "metric": "item_count",
+      "equals": 0,
+      "item": 2589
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 602,
+      "consumed": false,
+      "fields": [
+        {
+          "actor_guid": "auctioneer_buyer"
+        },
+        {
+          "auction_id": "seller"
+        },
+        {
+          "u32": 200
+        }
+      ]
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 602,
+      "consumed": false,
+      "fields": [
+        {
+          "actor_guid": "auctioneer_buyer"
+        },
+        {
+          "auction_id": "seller"
+        },
+        {
+          "u32": 250
+        }
+      ]
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 750
+    },
+    {
+      "action": "client_packet",
+      "actor": "buyer",
+      "opcode": 602,
+      "consumed": false,
+      "fields": [
+        {
+          "actor_guid": "auctioneer_buyer"
+        },
+        {
+          "auction_id": "seller"
+        },
+        {
+          "u32": 900
+        }
+      ]
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 100
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "mail_has_item",
+      "equals": 1,
+      "item": 2589
+    },
+    {
+      "action": "assert",
+      "actor": "seller",
+      "metric": "wallet_balance",
+      "equals": 900
+    },
+    {
+      "action": "client_packet",
+      "actor": "seller",
+      "opcode": 581,
+      "consumed": false,
+      "fields": [
+        {
+          "gameobject_guid": 142119
+        },
+        {
+          "auction_money_mail": 955
+        },
+        {
+          "u32": 955
+        }
+      ]
+    },
+    {
+      "action": "assert",
+      "actor": "seller",
+      "metric": "wallet_balance",
+      "equals": 1855
+    },
+    {
+      "action": "relog",
+      "actor": "seller"
+    },
+    {
+      "action": "assert",
+      "actor": "seller",
+      "metric": "wallet_balance",
+      "equals": 1855
+    },
+    {
+      "action": "relog",
+      "actor": "buyer"
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_balance",
+      "equals": 100
+    }
+  ]
+}

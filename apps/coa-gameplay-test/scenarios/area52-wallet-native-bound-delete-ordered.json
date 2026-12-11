@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "name": "Area 52 bound foreign COD character deletion ordering",
+  "contract": "Native hard deletion of an offline synthetic character must treat foreign COD returns as transfers before destroyed tokens consume reserve; wallet balance remains unchanged. Deletion is refused if foreign return would move bound collateral.",
+  "timeout_ms": 120000,
+  "players": [
+    {
+      "id": "buyer",
+      "name": "Walletdelb",
+      "race": 1,
+      "class": 10,
+      "level": 20,
+      "wallet_fixture_tokens": 20,
+      "wallet_fixture_bound_tokens": 20,
+      "wallet_fixture_gold": 1000,
+      "daily_login_claimed": true
+    },
+    {
+      "id": "receiver",
+      "name": "Walletdels",
+      "race": 1,
+      "class": 10,
+      "level": 20,
+      "wallet_fixture_tokens": 1,
+      "wallet_fixture_bound_tokens": 0,
+      "wallet_fixture_gold": 1000,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_reserve",
+      "equals": 20,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_fixture_physical_tokens",
+      "actor": "buyer",
+      "count": 5,
+      "bound": 0,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_fixture_mail_tokens",
+      "actor": "buyer",
+      "target": "receiver",
+      "count": 5,
+      "bound": 0,
+      "cod": 1,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "buyer",
+      "metric": "wallet_reserve",
+      "equals": 20,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "wallet_hard_delete",
+      "actor": "buyer",
+      "expected": 15,
+      "value": 20,
+      "refused": false,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "mail_has_item",
+      "equals": 1,
+      "item": 975001,
+      "wallet_diagnostics": true
+    },
+    {
+      "action": "assert",
+      "actor": "receiver",
+      "metric": "wallet_balance",
+      "equals": 1,
+      "item": 975001,
+      "wallet_diagnostics": true
+    }
+  ]
+}

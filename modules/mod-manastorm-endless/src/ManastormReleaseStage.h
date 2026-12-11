@@ -3,6 +3,7 @@
 
 #include "AscensionRaidReleasePolicy.h"
 #include "Define.h"
+#include "ManastormArea52CacheProfile.h"
 
 #include <array>
 
@@ -34,6 +35,7 @@ namespace ManastormReleaseStage
 
     constexpr uint32 RequiredStage(uint32 cacheItemEntry)
     {
+        cacheItemEntry = ManastormArea52CacheProfile::Original(cacheItemEntry);
         if (cacheItemEntry == 1278051)
             return RaidRelease::StageHeroicDungeons;
         if (cacheItemEntry == 1278054 || cacheItemEntry == 1278059 || cacheItemEntry == 1278064 ||

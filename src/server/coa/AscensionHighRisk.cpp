@@ -3,6 +3,12 @@
 #include "AscensionFelCommutation.h"
 #include "AscensionFelCommutationPolicy.h"
 #include "AscensionHighRisk.h"
+#include "Area52WalletPending.h"
+#include "Area52WalletSnapshot.h"
+#include "Area52WalletBoundReserveDatabase.h"
+#include "Realm.h"
+#include "World.h"
+#include <limits>
 #include "AscensionHighRiskPolicy.h"
 #include "AscensionBloodforging.h"
 #include "AscensionRulesets.h"
@@ -52,6 +58,7 @@ struct Chest
     uint32 phase = 1;
     Position position;
     uint32 gold = 0;
+    bool goldQuarantined = false;
     ObjectGuid object;
     std::map<uint8, StoredItem> items;
 
@@ -159,6 +166,91 @@ void Commit(CharacterDatabaseTransaction transaction)
         ABORT("High Risk inventory transaction failed; refusing to continue");
 }
 
+void RecoverWalletActor(Player* player)
+{
+    if (!player->RequiresWalletRecovery())
+    {
+        player->RequireWalletRecovery();
+        player->GetSession()->KickPlayer("High Risk wallet transaction requires recovery");
+    }
+}
+
+bool PrepareWalletGold(Player* player, uint32 amount, bool debit, Area52::Wallet::Checkout& checkout,
+    Area52::Wallet::ReserveRequest reserve = {})
+{
+    using namespace Area52::Wallet;
+    if (!FlushPending(*player) || amount > uint32(std::numeric_limits<int32>::max()))
+    {
+        RecoverWalletActor(player);
+        return false;
+    }
+    auto prepare = [&](uint32 value)
+    {
+        return PrepareSettlement(realm.Id.Realm, player->GetSession()->GetAccountId(),
+            {{0, debit ? value : 0, debit ? 0 : value}}, checkout, reserve) == CheckoutResult::Ready;
+    };
+    if (!prepare(amount))
+    {
+        RecoverWalletActor(player);
+        return false;
+    }
+    int32 changed = debit ? -int32(amount) : int32(amount);
+    if (amount)
+        sScriptMgr->OnPlayerMoneyChanged(player, changed);
+    if ((debit && changed > 0) || (!debit && changed < 0) || changed == std::numeric_limits<int32>::min())
+    {
+        RecoverWalletActor(player);
+        return false;
+    }
+    uint32 const value = debit ? uint32(-changed) : uint32(changed);
+    if (!debit && player->GetSession()->IsTrialAccount())
+    {
+        auto held = ReadAvailableCurrency(*player, 0);
+        auto const cap = sWorld->getIntConfig(CONFIG_TRIAL_MONEY_CAP);
+        if (!held || (cap && (*held > cap || value > cap - *held)))
+            return false;
+    }
+    if (!prepare(value))
+    {
+        RecoverWalletActor(player);
+        return false;
+    }
+    return true;
+}
+
+void BeginWalletGuard(CharacterDatabaseTransaction const& transaction)
+{
+    transaction->Append("DROP TEMPORARY TABLE IF EXISTS area52_wallet_highrisk_guard");
+    transaction->Append("CREATE TEMPORARY TABLE area52_wallet_highrisk_guard (ok TINYINT NOT NULL CHECK(ok=1)) ENGINE=InnoDB");
+}
+
+void WalletOneRow(CharacterDatabaseTransaction const& transaction)
+{
+    transaction->Append("INSERT INTO area52_wallet_highrisk_guard VALUES(IF(ROW_COUNT()=1,1,0))");
+}
+
+Area52::Wallet::SettlementResult CommitWalletGold(Player* player, CharacterDatabaseTransaction const& transaction,
+    Area52::Wallet::Checkout const& checkout)
+{
+    using namespace Area52::Wallet;
+    if (!AppendCheckout(transaction, checkout))
+    {
+        RecoverWalletActor(player);
+        return SettlementResult::Rejected;
+    }
+    transaction->Append("DROP TEMPORARY TABLE area52_wallet_highrisk_guard");
+    auto const result = CommitSettlement(transaction, checkout);
+    if (result != SettlementResult::Committed)
+        RecoverWalletActor(player);
+    else
+    {
+        if (!RefreshGoldProjection(*player))
+            RecoverWalletActor(player);
+        NotifyWalletChanged(*player->GetSession());
+    }
+    return result;
+}
+
 bool Transferable(Item const* item)
 {
     if (!item || item->IsBag() || item->IsSoulBound() || item->IsBoundAccountWide()
@@ -253,7 +345,7 @@ Chest* Find(GameObject const* object)
 
 bool Access(Player* player, GameObject* object)
 {
-    return player && object && player->IsAlive() && OpenWorld(player)
+    return player && !player->RequiresWalletRecovery() && object && player->IsAlive() && OpenWorld(player)
         && player->InSamePhase(object) && object->IsWithinDistInMap(player, INTERACTION_DISTANCE)
         && !player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME)
         && !player->GetSession()->IsBot() && player->GetLevel() >= MinimumLevel && InHighRisk(player);
@@ -379,27 +471,50 @@ void ClaimGold(Player* player, GameObject* object)
     }
     std::lock_guard<std::mutex> lock(mutex);
     Chest* chest = Find(object);
-    if (!chest || !chest->gold)
+    if (!chest || !chest->gold || chest->goldQuarantined)
         return;
     if (!LootAllowed(player, *chest))
     {
         Close(player, object);
         return;
     }
-    if (uint64(player->GetMoney()) + chest->gold > MAX_MONEY_AMOUNT)
+    bool const wallet = bool(player->GetAccountWalletState());
+    if (!wallet && uint64(player->GetMoney()) + chest->gold > MAX_MONEY_AMOUNT)
     {
         ChatHandler(player->GetSession()).SendSysMessage("You cannot carry any more gold.");
         return;
     }
 
     uint32 gold = chest->gold;
+    Area52::Wallet::Checkout checkout;
+    if (wallet && !PrepareWalletGold(player, gold, false, checkout))
+        return;
     auto transaction = CharacterDatabase.BeginTransaction();
-    player->ModifyMoney(gold);
-    player->SaveInventoryAndGoldToDB(transaction);
+    if (wallet)
+        BeginWalletGuard(transaction);
+    else
+    {
+        if (!player->ModifyMoney(gold))
+            return;
+        player->SaveInventoryAndGoldToDB(transaction);
+    }
     transaction->Append(
-        "UPDATE highrisk_chest SET gold=0,gold_claimant={},gold_claimed_at=CURRENT_TIMESTAMP WHERE id={} AND gold>0",
-        player->GetGUID().GetCounter(), chest->id);
-    Commit(transaction);
+        "UPDATE highrisk_chest SET gold=0,gold_claimant={},gold_claimed_at=CURRENT_TIMESTAMP "
+        "WHERE id={} AND owner={} AND gold={}", player->GetGUID().GetCounter(), chest->id, chest->owner, gold);
+    if (wallet)
+    {
+        WalletOneRow(transaction);
+        auto const result = CommitWalletGold(player, transaction, checkout);
+        if (result != Area52::Wallet::SettlementResult::Committed)
+        {
+            chest->goldQuarantined = result == Area52::Wallet::SettlementResult::Unresolved;
+            LOG_ERROR("server.worldserver", "High Risk chest {} gold requires recovery for wallet operation {}",
+                chest->id, checkout.Operation);
+            return;
+        }
+    }
+    else
+        Commit(transaction);
     chest->gold = 0;
     object->loot.gold = 0;
     object->loot.NotifyMoneyRemoved();
@@ -421,6 +536,12 @@ void Drop(Player* player)
     if (!Eligible(player->GetLevel(), InHighRisk(player), !OpenWorld(player), player->GetSession()->IsBot()))
         return;
 
+    bool const wallet = bool(player->GetAccountWalletState());
+    if (player->RequiresWalletRecovery() || (wallet && !Area52::Wallet::FlushPending(*player)))
+    {
+        RecoverWalletActor(player);
+        return;
+    }
     std::vector<Item*> gear;
     std::vector<Item*> resources;
     std::vector<Item*> insurable;
@@ -494,7 +615,6 @@ void Drop(Player* player)
         return;
     }
 
-    FelCommutation::ReportLoss(player, insuranceFee, gold);
     std::lock_guard<std::mutex> lock(mutex);
     Chest chest;
     chest.id = ++nextId;
@@ -503,7 +623,34 @@ void Drop(Player* player)
     chest.phase = player->GetPhaseMask();
     chest.position.Relocate(player);
     chest.gold = gold + insuranceFee;
+    Area52::Wallet::Checkout checkout;
+    Area52::Wallet::Amount physical = 0;
+    for (auto* item : losses)
+        if (item->GetEntry() == Area52::Wallet::BazaarToken)
+            physical += item->GetCount();
+    if (wallet && !PrepareWalletGold(player, chest.gold, true, checkout,
+        {Area52::Wallet::ReserveIntent::Transfer, 0, physical, 0}))
+        return;
     auto transaction = CharacterDatabase.BeginTransaction();
+    if (wallet)
+    {
+        if (!player->AppendInventoryAndGoldSnapshot(transaction))
+        {
+            RecoverWalletActor(player);
+            return;
+        }
+        BeginWalletGuard(transaction);
+        for (auto* item : losses)
+        {
+            transaction->Append("INSERT INTO area52_wallet_highrisk_guard SELECT IF(owner_guid={} AND count={} "
+                "AND itemEntry={},1,0) FROM item_instance WHERE guid={} FOR UPDATE", chest.owner,
+                item->GetCount(), item->GetEntry(), item->GetGUID().GetCounter());
+            WalletOneRow(transaction);
+            transaction->Append("INSERT INTO area52_wallet_highrisk_guard SELECT IF(guid={},1,0) "
+                "FROM character_inventory WHERE item={} FOR UPDATE", chest.owner, item->GetGUID().GetCounter());
+            WalletOneRow(transaction);
+        }
+    }
     transaction->Append(
         "INSERT INTO highrisk_chest (id,owner,map,phase,x,y,z,o,gold,original_gold) "
         "VALUES ({},{},{},{},{},{},{},{},{},{})", chest.id, chest.owner, chest.map, chest.phase,
@@ -527,9 +674,32 @@ void Drop(Player* player)
             chest.id, uint32(slot), stored.guid, stored.entry, stored.count);
         chest.items.emplace(slot++, stored);
     }
-    player->ModifyMoney(-int32(chest.gold));
-    player->SaveInventoryAndGoldToDB(transaction);
-    Commit(transaction);
+    if (wallet)
+    {
+        if ((physical && !Area52::Wallet::AppendPhysicalOwnershipGuard(transaction, checkout)) ||
+            CommitWalletGold(player, transaction, checkout) != Area52::Wallet::SettlementResult::Committed)
+        {
+            RecoverWalletActor(player);
+            for (auto* item : losses)
+                delete item;
+            LOG_ERROR("server.worldserver", "High Risk drop {} requires recovery for wallet operation {}",
+                chest.id, checkout.Operation);
+            return;
+        }
+    }
+    else
+    {
+        if (!player->ModifyMoney(-int32(chest.gold)))
+        {
+            RecoverWalletActor(player);
+            for (auto* item : losses)
+                delete item;
+            return;
+        }
+        player->SaveInventoryAndGoldToDB(transaction);
+        Commit(transaction);
+    }
+    FelCommutation::ReportLoss(player, insuranceFee, gold);
     for (Item* item : losses)
         delete item;
     auto [found, inserted] = chests.emplace(chest.id, std::move(chest));

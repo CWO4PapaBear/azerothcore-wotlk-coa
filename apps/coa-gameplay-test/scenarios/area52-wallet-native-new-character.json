@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "name": "Area 52 wallet new character on migrated account",
+  "contract": "The real character-create handler credits configured starting money to an existing wallet in the character-save transaction; login and repeated relog cannot duplicate it.",
+  "timeout_ms": 90000,
+  "players": [
+    {
+      "id": "newcomer",
+      "name": "Walletnew",
+      "race": 1,
+      "class": 10,
+      "level": 1,
+      "wallet_fixture_migrated_account": true,
+      "daily_login_claimed": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "assert",
+      "actor": "newcomer",
+      "metric": "wallet_balance",
+      "equals": 1777
+    },
+    {
+      "action": "assert",
+      "actor": "newcomer",
+      "metric": "carried_money",
+      "equals": 1777
+    },
+    {
+      "action": "assert",
+      "actor": "newcomer",
+      "metric": "stored_money",
+      "equals": 0
+    },
+    {
+      "action": "relog",
+      "actor": "newcomer"
+    },
+    {
+      "action": "assert",
+      "actor": "newcomer",
+      "metric": "wallet_balance",
+      "equals": 1777
+    },
+    {
+      "action": "assert",
+      "actor": "newcomer",
+      "metric": "carried_money",
+      "equals": 1777
+    },
+    {
+      "action": "assert",
+      "actor": "newcomer",
+      "metric": "stored_money",
+      "equals": 0
+    },
+    {
+      "action": "relog",
+      "actor": "newcomer"
+    },
+    {
+      "action": "assert",
+      "actor": "newcomer",
+      "metric": "wallet_balance",
+      "equals": 1777
+    },
+    {
+      "action": "assert",
+      "actor": "newcomer",
+      "metric": "carried_money",
+      "equals": 1777
+    },
+    {
+      "action": "assert",
+      "actor": "newcomer",
+      "metric": "stored_money",
+      "equals": 0
+    }
+  ]
+}

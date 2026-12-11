@@ -1,0 +1,53 @@
+CREATE TABLE `character_pet` (
+  `id` int unsigned NOT NULL DEFAULT '0',
+  `entry` int unsigned NOT NULL DEFAULT '0',
+  `owner` int unsigned NOT NULL DEFAULT '0',
+  `modelid` int unsigned DEFAULT '0',
+  `CreatedBySpell` int unsigned DEFAULT '0',
+  `PetType` tinyint unsigned NOT NULL DEFAULT '0',
+  `level` smallint unsigned NOT NULL DEFAULT '1',
+  `exp` int unsigned NOT NULL DEFAULT '0',
+  `Reactstate` tinyint unsigned NOT NULL DEFAULT '0',
+  `name` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Pet',
+  `renamed` tinyint unsigned NOT NULL DEFAULT '0',
+  `slot` tinyint unsigned NOT NULL DEFAULT '0',
+  `curhealth` int unsigned NOT NULL DEFAULT '1',
+  `curmana` int unsigned NOT NULL DEFAULT '0',
+  `curhappiness` int unsigned NOT NULL DEFAULT '0',
+  `savetime` int unsigned NOT NULL DEFAULT '0',
+  `abdata` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  PRIMARY KEY (`id`),
+  KEY `owner` (`owner`),
+  KEY `idx_slot` (`slot`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Pet System';
+CREATE TABLE `pet_spell` (
+  `guid` int unsigned NOT NULL DEFAULT '0' COMMENT 'Global Unique Identifier',
+  `spell` int unsigned NOT NULL DEFAULT '0' COMMENT 'Spell Identifier',
+  `active` tinyint unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`guid`,`spell`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Pet System';
+CREATE TABLE `pet_aura` (
+  `guid` int unsigned NOT NULL DEFAULT '0' COMMENT 'Global Unique Identifier',
+  `casterGuid` bigint unsigned NOT NULL DEFAULT '0' COMMENT 'Full Global Unique Identifier',
+  `spell` int unsigned NOT NULL DEFAULT '0',
+  `effectMask` tinyint unsigned NOT NULL DEFAULT '0',
+  `recalculateMask` tinyint unsigned NOT NULL DEFAULT '0',
+  `stackCount` tinyint unsigned NOT NULL DEFAULT '1',
+  `amount0` int DEFAULT NULL,
+  `amount1` int DEFAULT NULL,
+  `amount2` int DEFAULT NULL,
+  `base_amount0` int DEFAULT NULL,
+  `base_amount1` int DEFAULT NULL,
+  `base_amount2` int DEFAULT NULL,
+  `maxDuration` int NOT NULL DEFAULT '0',
+  `remainTime` int NOT NULL DEFAULT '0',
+  `remainCharges` tinyint unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`guid`,`casterGuid`,`spell`,`effectMask`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Pet System';
+CREATE TABLE `pet_spell_cooldown` (
+  `guid` int unsigned NOT NULL DEFAULT '0' COMMENT 'Global Unique Identifier, Low part',
+  `spell` int unsigned NOT NULL DEFAULT '0' COMMENT 'Spell Identifier',
+  `category` int unsigned DEFAULT '0',
+  `time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`guid`,`spell`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

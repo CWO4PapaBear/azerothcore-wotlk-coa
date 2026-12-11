@@ -1,0 +1,15 @@
+{
+  "client-candidate/CurrencyPanel.lua": "fffc16edb6e61b19153d7c5d43a3c8ec14860686812a7612d7496f13700eb137",
+  "client-candidate/VanityStore.lua": "1a8bfbf21bd5a3cd2c0d3a7951de7d0f28311e32d9f682f7e936da3e7195e2c9",
+  "client-dependencies/patch-B_Interface_FrameXML_FrameXML.toc": "5e1127ea97770920529505e96a4995b6b4246ad68796c9a5f948a787f883aaeb",
+  "client-dependencies/patch-B_Interface_SharedXML_Scroll_ScrollList.xml": "e64c0da8ba281bc2a602ec60614527d840d1a0658e5477788bb66e5c69b85281",
+  "client-dependencies/patch-B_Interface_SharedXML_Util_Mixin.lua": "1e3049811f8f2970a3184e6b900e07822b4770b9f2b0e8f49f57800c13cc6d77",
+  "client-dependencies/patch-B_Interface_SharedXML_Scroll_ScrollListItemBase.lua": "db1420b4ec09551df662c9f69e5a9574b0221569c98a50c0ba0420dfee3df4fb",
+  "client-candidate/CallBoardWidgets.lua": "9854b1cc4acfc56907c17ad195c37967f050c5817acc65797e3da3b6c86fd6cd",
+  "client-candidate/CharacterAdvancementCostUtil.lua": "d5ae88c95e7a40726fc19cf16d68b8869e31bb5c19e644466faf782bf9ccfb46",
+  "client-candidate/CharacterAdvancementUtil.lua": "6202673dceafcea029975271617b0df91d7b5b8a948c3a6dadbc44832e995065",
+  "client-candidate/EnchantCollection.lua": "4bf97c5f6eb95cc401599efba0d94a45c859830fb99122c5300bd43e22fc05d4",
+  "client-candidate/EnchantCollectionUtil.lua": "2ddc6564f253940c74a267db821c940ecc165ceb1f5d8bf320416951215d742b",
+  "client-candidate/Lottery.lua": "e53a6d52589e917f4707a9d5df40b3cd56a704a3fd951bd7bea38924c9bc114e",
+  "client-candidate/MysticEnchantUtil.lua": "88ac0051e76e6948a924eeff8d672ffab21219c333535e5421fb8c0bb65dff89"
+}

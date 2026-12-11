@@ -1,3 +1,4 @@
+#include "../../../coa/Area52WalletTrade.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -95,7 +96,9 @@ void TradeData::SetMoney(uint32 money)
     if (_money == money)
         return;
 
-    if (!_player->HasEnoughMoney(money))
+    auto wallet = Area52::Wallet::CheckTradeGold(*_player, money);
+    if ((wallet == Area52::Wallet::CheckoutResult::Legacy && !_player->HasEnoughMoney(money)) ||
+        (wallet != Area52::Wallet::CheckoutResult::Legacy && wallet != Area52::Wallet::CheckoutResult::Ready))
     {
         TradeStatusInfo info;
         info.Status = TRADE_STATUS_CLOSE_WINDOW;

@@ -1,6 +1,7 @@
 #include "ManastormClientBridge.h"
 
 #include "DatabaseEnv.h"
+#include "Chat.h"
 #include "AscensionCoAConfig.h"
 #include "Group.h"
 #include "GroupScript.h"
@@ -199,94 +200,99 @@ namespace
         }
     }
 
+    void WarnEntryGroup(Player* player, std::string const& name, char const* reason)
+    {
+        std::string const message = "Manastorm cannot start: " + name + " " + reason;
+        WorldPacket warning;
+        ChatHandler::BuildChatPacket(warning, CHAT_MSG_RAID_WARNING, LANG_UNIVERSAL, player, nullptr, message);
+        auto send = [&warning](Player* recipient)
+        {
+            if (recipient && recipient->GetSession())
+                recipient->GetSession()->SendPacket(&warning);
+        };
+        if (Group* group = player->GetGroup())
+        {
+            for (auto const& slot : group->GetMemberSlots())
+                send(ObjectAccessor::FindConnectedPlayer(slot.guid));
+        }
+        else
+            send(player);
+    }
+
     char const* ValidateEnter(Player* player, uint32 depth)
     {
+        auto reject = [player](char const* code, std::string const& name, char const* reason)
+        {
+            WarnEntryGroup(player, name, reason);
+            return code;
+        };
         if (!depth)
-            return "ENTER_MANASTORM_BAD_LEVEL";
+            return reject("ENTER_MANASTORM_BAD_LEVEL", player->GetName(), "selected an invalid depth.");
         if (ManastormMgr::Instance().GetRunFor(player))
-            return "ENTER_MANASTORM_ALREADY_ACTIVE";
+            return reject("ENTER_MANASTORM_ALREADY_ACTIVE", player->GetName(), "is already in a Manastorm.");
         Group* group = player->GetGroup();
         if (group && !group->IsLeader(player->GetGUID()))
-            return "ENTER_MANASTORM_NOT_GROUP_LEADER";
+            return reject("ENTER_MANASTORM_NOT_GROUP_LEADER", player->GetName(), "is not the group leader.");
         if (group && group->GetMembersCount() > ManastormLimits::MaxMembers)
-            return "ENTER_MANASTORM_BAD_GROUP_SIZE";
+            return reject("ENTER_MANASTORM_BAD_GROUP_SIZE", "The group", "exceeds the 15-player limit.");
 
-        uint32 const endgameLevel =
-            std::max(
-                60u,
-                sWorld->getIntConfig(
-                    CONFIG_MAX_PLAYER_LEVEL));
-
-        bool runEndgame =
-            player->GetLevel() >=
-                endgameLevel;
-
+        uint32 const endgameLevel = std::max(60u, sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
+        bool runEndgame = player->GetLevel() >= endgameLevel;
         if (group)
-        {
-            for (auto const& memberSlot :
-                group->GetMemberSlots())
-            {
-                if (Player* member =
-                    ObjectAccessor::FindConnectedPlayer(
-                        memberSlot.guid))
-                {
-                    runEndgame =
-                        runEndgame ||
-                        member->GetLevel() >=
-                            endgameLevel;
-                }
-            }
-        }
+            for (auto const& slot : group->GetMemberSlots())
+                if (Player* member = ObjectAccessor::FindConnectedPlayer(slot.guid))
+                    runEndgame = runEndgame || member->GetLevel() >= endgameLevel;
 
-        auto check = [player, depth, group, runEndgame](Player* member) -> char const*
+        auto check = [player, depth, group, runEndgame, &reject](Player* member,
+            std::string const& name) -> char const*
         {
-            if (!member || !member->IsInWorld() || !member->FindMap() || !member->IsAlive()
-                || member->IsBeingTeleported())
-                return "ENTER_MANASTORM_UNKNOWN";
+            if (!member)
+                return reject("ENTER_MANASTORM_UNKNOWN", name, "is offline.");
+            if (!member->IsInWorld() || !member->FindMap())
+                return reject("ENTER_MANASTORM_UNKNOWN", name, "has not finished loading.");
+            if (!member->IsAlive())
+                return reject("ENTER_MANASTORM_UNKNOWN", name, "is dead and must be resurrected.");
+            if (member->IsBeingTeleported())
+                return reject("ENTER_MANASTORM_UNKNOWN", name, "is teleporting.");
             bool const other = member != player;
             if (other && ManastormMgr::Instance().GetRunFor(member))
-                return "ENTER_MANASTORM_BAD_GROUP_SIZE";
+                return reject("ENTER_MANASTORM_BAD_GROUP_SIZE", name, "is already in another Manastorm.");
             if (member->GetLevel() < 10)
-                return other ? "ENTER_MANASTORM_GROUP_TOO_LOW_PLAYER_LEVEL" : "ENTER_MANASTORM_TOO_LOW_PLAYER_LEVEL";
+                return reject(other ? "ENTER_MANASTORM_GROUP_TOO_LOW_PLAYER_LEVEL" : "ENTER_MANASTORM_TOO_LOW_PLAYER_LEVEL",
+                    name, "must reach level 10.");
             if (member->IsInFlight())
-                return other ? "ENTER_MANASTORM_GROUP_ON_FLIGHT_PATH" : "ENTER_MANASTORM_ON_FLIGHT_PATH";
+                return reject(other ? "ENTER_MANASTORM_GROUP_ON_FLIGHT_PATH" : "ENTER_MANASTORM_ON_FLIGHT_PATH",
+                    name, "is on a flight path.");
             if (member->InBattleground() || member->InArena())
-                return other ? "ENTER_MANASTORM_GROUP_IN_BATTLEGROUND_OR_ARENA" : "ENTER_MANASTORM_IN_BATTLEGROUND_OR_ARENA";
+                return reject(other ? "ENTER_MANASTORM_GROUP_IN_BATTLEGROUND_OR_ARENA" : "ENTER_MANASTORM_IN_BATTLEGROUND_OR_ARENA",
+                    name, "is in a battleground or arena.");
             if (member->duel)
-                return other ? "ENTER_MANASTORM_GROUP_DUELING" : "ENTER_MANASTORM_DUELING";
+                return reject(other ? "ENTER_MANASTORM_GROUP_DUELING" : "ENTER_MANASTORM_DUELING", name, "is dueling.");
             if (member->IsInCombat())
-                return "ENTER_MANASTORM_UNKNOWN";
+                return reject("ENTER_MANASTORM_UNKNOWN", name, "is in combat.");
+            if (member->HasAura(26013) || member->HasAura(71041))
+                return reject("ENTER_MANASTORM_UNKNOWN", name, "has Deserter and must wait for it to expire.");
             if (member->HasAura(93310))
-                return other ? "ENTER_MANASTORM_GROUP_COOLDOWN" : "ENTER_MANASTORM_COOLDOWN";
+                return reject(other ? "ENTER_MANASTORM_GROUP_COOLDOWN" : "ENTER_MANASTORM_COOLDOWN",
+                    name, "has an active Manastorm cooldown.");
             if (!sScriptMgr->OnPlayerCanEnterManastorm(member))
-                return other ? "ENTER_MANASTORM_GROUP_NO_MANASTORM_CHALLENGE" : "ENTER_MANASTORM_NO_MANASTORM_CHALLENGE";
+                return reject(other ? "ENTER_MANASTORM_GROUP_NO_MANASTORM_CHALLENGE" : "ENTER_MANASTORM_NO_MANASTORM_CHALLENGE",
+                    name, "has a challenge that forbids Manastorms.");
             ManastormProgressionSnapshot snapshot;
             std::string error;
-            auto const mode =
-                ManastormModeForMemberCount(
-                    group
-                    ? group->GetMembersCount()
-                    : 1);
-
-            if (!ManastormProgression::LoadSnapshot(
-                member->GetGUID().GetCounter(),
-                mode,
-                runEndgame,
-                snapshot,
-                error))
-            {
-                return "ENTER_MANASTORM_UNKNOWN";
-            }
+            auto const mode = ManastormModeForMemberCount(group ? group->GetMembersCount() : 1);
+            if (!ManastormProgression::LoadSnapshot(member->GetGUID().GetCounter(), mode, runEndgame, snapshot, error))
+                return reject("ENTER_MANASTORM_UNKNOWN", name, "could not have their progression loaded. Please try again.");
             if (!ManastormProgression::IsDepthEnterable(snapshot, depth))
-                return "ENTER_MANASTORM_TOO_LOW_COMPLETED_LEVEL";
+                return reject("ENTER_MANASTORM_TOO_LOW_COMPLETED_LEVEL", name, "has not unlocked the selected checkpoint.");
             return nullptr;
         };
-        if (char const* error = check(player))
+        if (char const* error = check(player, player->GetName()))
             return error;
         if (group)
-            for (auto const& member : group->GetMemberSlots())
-                if (member.guid != player->GetGUID())
-                    if (char const* error = check(ObjectAccessor::FindConnectedPlayer(member.guid)))
+            for (auto const& slot : group->GetMemberSlots())
+                if (slot.guid != player->GetGUID())
+                    if (char const* error = check(ObjectAccessor::FindConnectedPlayer(slot.guid), slot.name))
                         return error;
         return nullptr;
     }

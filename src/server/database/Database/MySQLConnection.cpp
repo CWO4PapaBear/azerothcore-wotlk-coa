@@ -436,6 +436,8 @@ void MySQLConnection::CommitTransaction()
 
 int MySQLConnection::ExecuteTransaction(std::shared_ptr<TransactionBase> transaction)
 {
+    if (!transaction || !transaction->IsValid())
+        return -1;
     std::vector<SQLElementData> const& queries = transaction->m_queries;
     if (queries.empty())
         return -1;
@@ -444,6 +446,11 @@ int MySQLConnection::ExecuteTransaction(std::shared_ptr<TransactionBase> transac
 
     for (auto const& data : queries)
     {
+        if (!transaction->IsValid())
+        {
+            RollbackTransaction();
+            return -1;
+        }
         switch (data.type)
         {
             case SQL_ELEMENT_PREPARED:
@@ -504,6 +511,11 @@ int MySQLConnection::ExecuteTransaction(std::shared_ptr<TransactionBase> transac
     // This is done in calling functions DatabaseWorkerPool<T>::DirectCommitTransaction and TransactionTask::Execute,
     // and not while iterating over every element.
 
+    if (!transaction->IsValid())
+    {
+        RollbackTransaction();
+        return -1;
+    }
     CommitTransaction();
     return 0;
 }

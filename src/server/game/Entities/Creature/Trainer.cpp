@@ -1,3 +1,4 @@
+#include "../../../coa/Area52WalletServicePayment.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -29,6 +30,7 @@
 #include "WorldSession.h"
 
 #include <limits>
+#include <cmath>
 #include <optional>
 
 namespace
@@ -228,33 +230,52 @@ namespace Trainer
         }
 
         float reputationDiscount = player->GetReputationPriceDiscount(npc);
-        int32 moneyCost = int32(trainerSpell->MoneyCost * reputationDiscount);
+        float const quotedCost = trainerSpell->MoneyCost * reputationDiscount;
+        if (!std::isfinite(quotedCost) || quotedCost < 0 || double(quotedCost) > std::numeric_limits<int32>::max())
+        {
+            SendTeachFailure(npc, player, spellId, FailReason::Unavailable);
+            return;
+        }
+        int32 const moneyCost = int32(quotedCost);
         if (!player->HasEnoughMoney(moneyCost))
         {
             SendTeachFailure(npc, player, spellId, FailReason::NotEnoughMoney);
             return;
         }
 
-        player->ModifyMoney(-moneyCost);
-
-        npc->SendPlaySpellVisual(179); // 53 SpellCastDirected
-        npc->SendPlaySpellImpact(player->GetGUID(), 362); // 113 EmoteSalute
+        if (!Area52::Wallet::PrepareServicePayment(*player, uint32(moneyCost)))
+        {
+            SendTeachFailure(npc, player, spellId, FailReason::NotEnoughMoney);
+            return;
+        }
 
         // learn explicitly or cast explicitly
         if (companionLesson)
         {
             if (!AscensionFreePick::LearnCompanion(player, spellId))
             {
-                player->ModifyMoney(moneyCost);
+                if (player->GetAccountWalletState())
+                    Area52::Wallet::AbortServicePayment(*player);
+                else
+                    player->ModifyMoney(moneyCost);
                 SendTeachFailure(npc, player, spellId, FailReason::Unavailable);
                 return;
             }
-            player->SaveToDB(false, false);
+            if (!player->GetAccountWalletState())
+                player->SaveToDB(false, false);
         }
         else if (trainerSpell->IsCastable())
             player->CastSpell(player, trainerSpell->SpellId, true);
         else
             player->learnSpell(trainerSpell->SpellId, false);
+
+        if (!Area52::Wallet::CommitServicePayment(*player))
+        {
+            SendTeachFailure(npc, player, spellId, FailReason::Unavailable);
+            return;
+        }
+        npc->SendPlaySpellVisual(179); // 53 SpellCastDirected
+        npc->SendPlaySpellImpact(player->GetGUID(), 362); // 113 EmoteSalute
 
         SendTeachSucceeded(npc, player, spellId);
         sScriptMgr->OnPlayerLearnTrainerSpell(player, npc, spellId);

@@ -1,3 +1,7 @@
+#include "../../coa/Area52WalletSettlement.h"
+#include "../../coa/Area52WalletBoundReserveDatabase.h"
+#include "Realm.h"
+#include "World.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -79,6 +83,54 @@ void MailMgr::DeleteEmptyExpiredMail(uint32 mailId, ObjectGuid::LowType receiver
     OnMailDeleted(receiverLow);
 }
 
+namespace
+{
+Area52::Wallet::CheckoutResult PrepareExpiredCollateral(Mail const& mail, bool returning,
+    MailItemInfoVec const& cachedItems, bool hasItems, Area52::Wallet::Checkout& checkout)
+{
+    auto result = CharacterDatabase.Query(
+        "SELECT COALESCE((SELECT IF(c.`account`<>0,c.`account`,c.`deleteInfos_Account`) "
+        "FROM `characters` c WHERE c.`guid`={}),0),"
+        "COALESCE((SELECT IF(c.`account`<>0,c.`account`,c.`deleteInfos_Account`) "
+        "FROM `characters` c WHERE c.`guid`={}),0),"
+        "COALESCE((SELECT SUM(ii.`count`) FROM `mail_items` mi JOIN `item_instance` ii "
+        "ON ii.`guid`=mi.`item_guid` WHERE mi.`mail_id`={} AND ii.`itemEntry`=975001),0),"
+        "(SELECT COUNT(*) FROM `mail_items` WHERE `mail_id`={}),"
+        "COALESCE((SELECT GROUP_CONCAT(CONCAT(mi.`item_guid`,':',ii.`itemEntry`) "
+        "ORDER BY mi.`item_guid` SEPARATOR ',') FROM `mail_items` mi JOIN `item_instance` ii "
+        "ON ii.`guid`=mi.`item_guid` WHERE mi.`mail_id`={}), '')",
+        mail.receiver, mail.sender, mail.messageID, mail.messageID, mail.messageID);
+    if (!result)
+        return Area52::Wallet::CheckoutResult::Unavailable;
+    auto* fields = result->Fetch();
+    auto const account = fields[0].Get<uint32>();
+    auto const target = fields[1].Get<uint32>();
+    auto const tokens = fields[2].Get<Area52::Wallet::Amount>();
+    if ((!hasItems && !cachedItems.empty()) || fields[3].Get<uint32>() != cachedItems.size())
+        return Area52::Wallet::CheckoutResult::Unavailable;
+    std::map<uint32, uint32> identities;
+    for (auto const& item : cachedItems)
+        if (!identities.emplace(item.item_guid, item.item_template).second)
+            return Area52::Wallet::CheckoutResult::Unavailable;
+    std::string expected;
+    for (auto const& [guid, entry] : identities)
+    {
+        if (!expected.empty())
+            expected += ',';
+        expected += std::to_string(guid) + ':' + std::to_string(entry);
+    }
+    if (fields[4].Get<std::string>() != expected)
+        return Area52::Wallet::CheckoutResult::Unavailable;
+    if (!account || !tokens)
+        return Area52::Wallet::CheckoutResult::Legacy;
+    Area52::Wallet::ReserveRequest request;
+    if (!returning || target != account)
+        request = {returning ? Area52::Wallet::ReserveIntent::Transfer : Area52::Wallet::ReserveIntent::Deletion,
+            0, tokens, 0};
+    return Area52::Wallet::PrepareSettlement(realm.Id.Realm, account, {{0, 0, 0}}, checkout, request);
+}
+}
+
 void MailMgr::ReturnOrDeleteOldMails(bool serverUp)
 {
     uint32 oldMSTime = getMSTime();
@@ -137,6 +189,33 @@ void MailMgr::ReturnOrDeleteOldMails(bool serverUp)
         // Keep each mail's correlated writes atomic
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
 
+        bool const returning = has_items && m->IsSentByPlayer() && !m->IsSentByGM() &&
+            !m->IsCODPayment() && !m->IsReturnedMail();
+        Area52::Wallet::Checkout checkout;
+        auto const prepared = PrepareExpiredCollateral(*m, returning, itemsCache[m->messageID], has_items, checkout);
+        bool const wallet = prepared == Area52::Wallet::CheckoutResult::Ready;
+        if ((prepared != Area52::Wallet::CheckoutResult::Legacy && !wallet) ||
+            (wallet && !Area52::Wallet::AppendCheckout(trans, checkout)))
+        {
+            trans->Invalidate();
+            delete m;
+            continue;
+        }
+        auto commit = [&]()
+        {
+            if (!wallet)
+            {
+                CharacterDatabase.CommitTransaction(trans);
+                return true;
+            }
+            if (!Area52::Wallet::AppendPhysicalOwnershipGuard(trans, checkout))
+            {
+                trans->Invalidate();
+                return false;
+            }
+            return Area52::Wallet::CommitSettlement(trans, checkout) == Area52::Wallet::SettlementResult::Committed;
+        };
+
         // Delete or return mail
         if (has_items)
         {
@@ -182,7 +261,11 @@ void MailMgr::ReturnOrDeleteOldMails(bool serverUp)
                     trans->Append(stmt);
                 }
 
-                CharacterDatabase.CommitTransaction(trans);
+                if (!commit())
+                {
+                    delete m;
+                    continue;
+                }
 
                 OnMailReturned(m->receiver, m->sender);
 
@@ -196,7 +279,11 @@ void MailMgr::ReturnOrDeleteOldMails(bool serverUp)
         stmt->SetData(0, m->messageID);
         trans->Append(stmt);
 
-        CharacterDatabase.CommitTransaction(trans);
+        if (!commit())
+        {
+            delete m;
+            continue;
+        }
 
         OnMailDeleted(m->receiver);
 
