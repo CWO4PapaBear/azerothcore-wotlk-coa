@@ -14,7 +14,7 @@ Reviewed catch-up head: `f0ed1d10d44de6bea3e9e7022e7c21fa9420ecc4`.
 | #128 bot travel guard | Runtime guard retained; restore its omitted source patch receipt. Superseded after #136 merges. |
 | #131 Exorcist prerequisites | Retain newer eligibility and portable server tests. Superseded after #136 merges. |
 | #132 combined Cloud | Restore 19 omitted Camping module files, exactly matching this PR and deployed runtime source. Superseded after #136 merges. |
-| #136 combined catch-up | Sole integration candidate. Keep draft until class-conformance gate below passes. |
+| #136 combined catch-up | Sole integration candidate for the owner fork; see verification scope below. |
 
 Do not sequentially merge the five historical branches. Qualify and merge #136 first, then close the five superseded PRs. No PR is closed or merged by this review. Historical conflicting branch tips remain intact; conflict resolution is consolidated into the catch-up candidate rather than choosing stale whole-file versions.
 
@@ -36,8 +36,12 @@ Evidence root: workspace `server-pr-review-20261211/`.
 - Independent preservation review confirmed restored blobs and no weakened behavior assertions.
 - Exorcist runner qualifies server behavior only; it does not rerun historical private-client Lua checks.
 
-## Remaining merge gate
+## Verification scope and owner clarification
 
-Full upstream Necromancer and Templar conformance (including Templar stack generation), native runs, compare and diff against their counts of record remain unqualified. The stock generator expects `/srv/coa/server-data/dbc/Spell.dbc`; that CoA fixture is absent in the isolated checkout environment. Area 52 harness passes and the production-source comparison do not substitute for this gate. Do not remove this gate or claim merge readiness. Establish the appropriate disconnected CoA fixture and record its DBC/build identity and all three comparisons before merging.
+The owner clarified on December 11 that this is consolidation of existing PRs into the CWO4PapaBear fork only, not an upstream submission or new CoA class-certification project. The Area 52 preservation, build/unit, source and scoped regression checks above qualify that consolidation. No new gameplay implementation was introduced by this review.
+
+Full upstream Necromancer/Templar conformance runs were not performed. An attempted generator run found its separate `/srv/coa/server-data/dbc/Spell.dbc` setup absent. This limitation is recorded, not represented as a passing check, and is not expanded into an additional upstream certification project for this owner-scoped catch-up. Any future upstream submission needs its own scoped review and applicable conformance evidence.
+
+No merge is executed: the owner's explicit hold remains in force. Recheck main/head and GitHub mergeability immediately before any later authorized merge.
 
 No gameplay production source was modified by these review repairs. Six checkout-only CRLF artifacts under src are excluded from the commit. No client archives, binaries, credentials, database exports or private player records belong in this PR.
