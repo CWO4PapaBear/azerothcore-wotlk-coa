@@ -7,6 +7,7 @@
 #include "GridNotifiersImpl.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "Random.h"
 #include "ScriptMgr.h"
@@ -14,11 +15,14 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
+#include "Timer.h"
+#include "WorldPacket.h"
 #include <algorithm>
 #include <memory>
 #include <mutex>
 #include <tuple>
 #include <unordered_map>
+#include <vector>
 namespace AscensionSunCleric
 {
 namespace
@@ -27,6 +31,23 @@ constexpr uint32 Fortuitous = 561328;
 constexpr uint32 FortuitousHelper = 561396;
 std::unordered_map<ObjectGuid, std::unique_ptr<SunClericState>> states;
 std::mutex stateMutex;
+uint32 RemainingCooldown(Player const* player, uint32 id)
+{
+    uint32 const now = getMSTime();
+    SpellCooldowns const& cooldowns = player->GetSpellCooldownMap();
+    auto const cooldown = cooldowns.find(id);
+    return cooldown != cooldowns.end() && cooldown->second.end > now ? cooldown->second.end - now : 0;
+}
+void ResyncClientCooldown(Player* player, uint32 id)
+{
+    player->SendClearCooldown(id, player);
+    if (uint32 const remaining = RemainingCooldown(player, id))
+    {
+        WorldPacket data;
+        player->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, id, remaining);
+        player->SendDirectMessage(&data);
+    }
+}
 }
 Player* Owner(Unit const* unit)
 {
@@ -101,14 +122,39 @@ uint32 Highest(Player* player, uint32 root)
 }
 void Reduce(Player* player, uint32 root, int32 milliseconds)
 {
+    std::vector<uint32> cleared;
     for (auto const& pair : player->GetSpellMap())
         if (player->HasSpell(pair.first) && Named(sSpellMgr->GetSpellInfo(pair.first), root))
         {
             if (milliseconds == INT32_MAX)
+            {
                 player->RemoveSpellCooldown(pair.first, true);
+                cleared.push_back(pair.first);
+            }
             else
                 player->ModifySpellCooldown(pair.first, -milliseconds);
         }
+    if (cleared.empty())
+        return;
+    ObjectGuid const owner = player->GetGUID();
+    player->m_Events.AddEventAtOffset([owner, cleared = std::move(cleared)]()
+    {
+        Player* target = ObjectAccessor::FindPlayer(owner);
+        if (!target)
+            return;
+        for (uint32 spellId : cleared)
+        {
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId);
+            if (!info || !target->HasActiveSpell(spellId) || target->HasSpellCooldown(spellId))
+                continue;
+            if (uint32 remaining = target->GetGlobalCooldownMgr().GetGlobalCooldown(info))
+            {
+                WorldPacket data;
+                target->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, spellId, remaining);
+                target->SendDirectMessage(&data);
+            }
+        }
+    }, 0ms);
 }
 void SetHelper(Player* player, uint32 id, bool enabled)
 {
@@ -224,12 +270,17 @@ void Extend(Player* player, uint32 id, int32 milliseconds)
         Cast(player, player, id);
         if (!wasOnCooldown)
             player->RemoveSpellCooldown(id, true);
+        else
+            ResyncClientCooldown(player, id);
         aura = player->GetAura(id);
         if (aura)
             aura->SetDuration(milliseconds);
     }
     else
+    {
         aura->SetDuration(int32(std::min<int64>(INT32_MAX, int64(aura->GetDuration()) + milliseconds)));
+        aura->SetMaxDuration(int32(std::min<int64>(INT32_MAX, int64(aura->GetMaxDuration()) + milliseconds)));
+    }
     if (aura)
         aura->SetMaxDuration(std::max(aura->GetMaxDuration(), aura->GetDuration()));
 }
@@ -278,17 +329,16 @@ void ActivateDawn(Player* player)
         for (uint32 root : {800054, 520024, 805629})
             ReducePercent(player, root, std::abs(Amount(712380)));
     if (player->HasSpell(520639) || player->HasAura(520639))
-        for (auto [spec, helper] : {std::pair(92137u, 520641u), std::pair(500207u, 520644u),
-                                    std::pair(500209u, 520645u), std::pair(680627u, 520646u)})
+        for (auto [spec, helper] : {std::pair(92137u, 520641u), std::pair(92135u, 520644u),
+                                    std::pair(92136u, 520645u), std::pair(707072u, 520646u)})
             if (player->HasSpell(spec) || player->HasAura(spec))
                 Cast(player, player, helper);
     Refresh(player);
 }
-void Fulfill(Player* player, Spell* spell, Spell* guard, Unit* target)
+namespace
 {
-    if (!spell || !guard || !spell->GetScriptValue(Dawn) || guard->GetScriptValue(807441))
-        return;
-    guard->SetScriptValue(807441, 1);
+void ApplyFulfillmentRewards(Player* player, Unit* target)
+{
     if (player->HasAura(805581))
         Reduce(player, 500154, std::abs(Amount(807445)));
     if (player->HasAura(680622))
@@ -296,10 +346,31 @@ void Fulfill(Player* player, Spell* spell, Spell* guard, Unit* target)
     if (player->HasAura(704562))
         Cast(player, player, 680672);
     if (player->HasSpell(92136) || player->HasAura(92136))
-        for (Unit* ally : Allies(player,player,Radius(704911),sSpellMgr->GetSpellInfo(704911)->MaxAffectedTargets))
+        for (Unit* ally : Allies(player, player, Radius(704911), sSpellMgr->GetSpellInfo(704911)->MaxAffectedTargets))
             Cast(player, ally, 704911);
     if (player->HasAura(707081) && target && player->IsValidAttackTarget(target))
         Cast(player, target, 657125);
+}
+}
+void Fulfill(Player* player, Spell* spell, Spell* guard, Unit* target)
+{
+    if (!spell || !guard || !spell->GetScriptValue(Dawn) || guard->GetScriptValue(807441))
+        return;
+    guard->SetScriptValue(807441, 1);
+    ApplyFulfillmentRewards(player, target);
+}
+void FulfillTaken(Player* player, Unit* target)
+{
+    if (!player)
+        return;
+    ApplyFulfillmentRewards(player, target);
+}
+static bool IsBoss(Unit const* target)
+{
+    Creature const* creature = target->ToCreature();
+    return creature && !creature->GetOwnerGUID().IsPlayer() && (creature->IsDungeonBoss() ||
+        creature->isWorldBoss() || sObjectMgr->IsRaidEncounterKillCredit(creature->GetEntry()) ||
+        creature->GetCreatureTemplate()->rank == CREATURE_ELITE_WORLDBOSS);
 }
 void Eclipse(Player* player, Unit* target, uint32 amount)
 {
@@ -309,8 +380,17 @@ void Eclipse(Player* player, Unit* target, uint32 amount)
         effect->SetAmount(int32(std::min<uint64>(INT32_MAX, uint64(std::max(0, effect->GetAmount())) + amount)));
     else
         Copy(player, target, 505340, amount);
-    if (player->HasAura(704579) && (!target->ToCreature() || !target->ToCreature()->IsDungeonBoss()))
+    if (player->HasAura(704579) && !IsBoss(target))
         Cast(player, target, 505342);
+}
+void EclipseHeal(Player* player, Unit* target, uint32 amount)
+{
+    if (!amount || !target || !player->IsValidAssistTarget(target))
+        return;
+    if (AuraEffect* effect = target->GetAuraEffect(505370, EFFECT_0, player->GetGUID()))
+        effect->SetAmount(int32(std::min<uint64>(INT32_MAX, uint64(std::max(0, effect->GetAmount())) + amount)));
+    else
+        Copy(player, target, 505370, amount);
 }
 bool Daytime()
 {
@@ -381,20 +461,24 @@ void Refresh(Player* player)
     SetHelper(player, 300364, day && extraHaste);
     SetAmount(player, 300364, 0, extraHaste);
     SetHelper(player, 301006, player->HasAura(300334));
-    SetAmount(player, 301006, 0, int32(player->GetArmor() * 3.0f / 125));
+    SetAmount(player, 301006, 0, int32(player->GetArmorWithoutBattlegroundLift() * 3.0f / 125));
     SetHelper(player, 707776, player->HasAura(704935));
     SetAmount(player, 707776, 0, int32(player->GetStat(STAT_INTELLECT)));
     SetAmount(player, 561023, 2, int32(player->GetItemArmorBySubclass(ITEM_SUBCLASS_ARMOR_SHIELD)));
     SetAmount(player, 680639, 1, int32(5 * player->GetStat(STAT_INTELLECT)));
     for (uint32 id : {803500, 803492, 807750, 807751, 807752, 807446, 805481, 805491, 681471})
         player->RemoveAurasDueToSpell(id);
-    bool replacement = player->IsAlive() && player->HasAura(803238) && player->HasSpell(Highest(player, 800231));
+    uint32 sunflare = Highest(player, 800231);
+    bool replacement = player->IsAlive() && player->HasAura(803238) && player->HasSpell(sunflare);
     if (replacement && !player->HasSpell(504764))
         player->learnSpellWithoutAnnouncement(504764);
     for (auto const& pair : player->GetSpellMap())
-        if (player->HasSpell(pair.first) && Named(sSpellMgr->GetSpellInfo(pair.first), 800231))
-            player->SetTemporarySpellReplacement(pair.first, replacement ? 504764 : 0);
-    if (!replacement)
+        if (player->HasSpell(pair.first) && Named(sSpellMgr->GetSpellInfo(pair.first), 800231) &&
+            (!replacement || pair.first != sunflare))
+            player->SetTemporarySpellReplacement(pair.first, 0);
+    if (replacement)
+        player->SetTemporarySpellReplacement(sunflare, 504764);
+    if (!replacement && !player->HasAura(807059))
         player->removeSpell(504764, SPEC_MASK_ALL, true);
     bool conversion = player->IsAlive() && player->HasAura(Dawn) && player->HasSpell(DawnCast);
     bool const converted = player->HasSpell(RadiantConversion);
@@ -415,8 +499,6 @@ void Refresh(Player* player)
         if (converted)
             player->removeSpell(RadiantConversion, SPEC_MASK_ALL, true);
     }
-    if (!player->IsInCombat())
-        state.firstAttacks.clear();
     state.refreshing = false;
 }
 }

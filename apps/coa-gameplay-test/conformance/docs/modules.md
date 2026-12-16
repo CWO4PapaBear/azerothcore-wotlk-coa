@@ -11,11 +11,19 @@
 - `streamed.py`: `streamed_texts()` replays the `coa_client_spell_description` rows of the world SQL updates and
   `streamed_field(spell, name)` gives the `Description[enUS]` or non-empty `ToolTip[enUS]` the server streams
   (ADR 0192).
+- `bonus_data.py`: `bonus_table()` replays `spell_bonus_data` as the world updater builds it: the world baseline
+  package (or the base dump), then every `updates_include` directory and module `data/sql/*world*` directory in the
+  updater's order, skipping files the package records as applied; a statement other than a keyed DELETE or an INSERT,
+  or a module file naming the table, makes it unreadable. `bonus_terms` gives the modelled AP/SP terms (ADR 0679);
+  `client_first_ranks` reads the `SpellRank.dbc` chains as `SpellMgr::LoadClientSpellRankChains` keeps them, and
+  `bonus_row` falls back to the first rank's row for a rank without its own (ADR 0688).
 - `profile.py`: the reference character of a class file and `base_steps(class_file)`, the steps every scenario starts
   with; `spell_dbc_sha256(dbc_dir)` hashes a set's `Spell.dbc` and `server_dbc_dir(dbc_dir)` /
   `require_server_sha(sha, source)` raise `DbcSetMismatch` for a set other than the server's (`load_class_file`
   applies it to a class file's `dbc_dir`); `load_fixture_class_file` reads the frozen copies of `fixtures/classes/`
-  that the tool tests use (ADR 0580). Its name shadows the standard library `profile`: run the package from its own directory.
+  that the tool tests use (ADR 0580). Both parse each class file once per process while its text is unchanged and
+  return a fresh copy on every call (ADR 1691). Its name shadows the standard library `profile`: run the package
+  from its own directory.
 - `kinds/`: one module per behaviour kind that is not built into `behaviours.py`, found at run time
   (`kinds.kind_modules()`); see [Behaviour kind modules](behaviour-scenarios.md#behaviour-kind-modules) (ADR 0581).
 - `metric_delta_options/`: one module per `metric_delta` option that is not a `MetricDeltaSpec` field
@@ -78,7 +86,10 @@
   runs `coverage.clause_coverage` on the ledger; `buckets.py`: `bucket_document(coverage, manifest, class_file,
   sources, source_name, family, records, settled, standing, inputs)` turns that audit into the bucket file of
   `sample` and `packets`; `aura354.py`: `aura354_rows(class_map, class_id)` lists a class's aura-354 spells and flags
-  those without class code; `batch_commands.py` registers the three as `audit`, `buckets` and `aura354` (see
+  those without class code; `extra_spells.py`: `audit_extra_spells(class_file, dbc_dir, source_root)` audits
+  server-granted spells from `ClassSpells`, `LiveBaseline`, `TaughtAbilities`, `FelswornHordeCapitalRifts`, and
+  `trainer_spell` SQL against `extra_spells` and `excluded_extra_spells`; `batch_commands.py` registers `audit`,
+  `buckets`, `aura354` and `audit-extra` (see
   [Coverage audit and bucket file](generate-and-compare.md#coverage-audit-and-bucket-file)).
 - `ledger.py`: `ledger(class_file, dbc_dir, text_bases)` writes a class's first clause ledger from the tooltips of
   its class spell set (`raw_clauses` cuts each tooltip, `clause_label_lists` maps its `$` tokens to the value

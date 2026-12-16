@@ -15,6 +15,7 @@
 #include "LocalLevelScaling.h"
 #include "Log.h"
 #include "Mail.h"
+#include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "PlayerScript.h"
@@ -192,6 +193,8 @@ private:
 
 std::shared_mutex levelsMutex;
 std::unordered_map<ObjectGuid::LowType, uint8> instanceLevels;
+std::shared_mutex previewFlagsMutex;
+std::unordered_map<ObjectGuid::LowType, bool> sentPreviewFlags;
 
 std::mutex templatesMutex;
 std::unordered_map<uint64, ItemTemplate> scaledTemplates;
@@ -216,7 +219,7 @@ bool IsBot(Player const* player)
 
 bool IsScalingItem(ItemTemplate const* proto)
 {
-    return proto && ItemLadder::ScalableItem(*proto) && ItemScaling::LiftableEntry(proto->ItemId) &&
+    return proto && ItemLadder::ScalableItem(*proto) && ItemScaling::NativeScalableEntry(proto->ItemId) &&
         LadderStore::Instance().Has(proto->ItemId);
 }
 
@@ -235,7 +238,7 @@ ItemTemplate const* InstanceTemplate(Item const* item)
 
     uint8 const level = StoredLevel(item);
     ItemTemplate const* base = level ? item->GetTemplate() : nullptr;
-    if (!base)
+    if (!base || level == base->ItemLevel)
         return nullptr;
 
     ItemLadder::Row const* row = LadderStore::Instance().Row(base->ItemId, level);
@@ -300,21 +303,6 @@ void SendAllLevels(Player* player)
     ForEachCarriedItem(player, [player](Item const* item) { SendLevel(player, item); });
 }
 
-bool OwnsStoredKey(Player* player, uint32 itemId, uint32 key)
-{
-    bool owns = false;
-    auto check = [&](Item const* item)
-    {
-        owns = owns || (item->GetEntry() == itemId && StoredLevel(item) == key);
-    };
-    ForEachCarriedItem(player, check);
-    for (Mail const* mail : player->GetMails())
-        for (MailItemInfo const& info : mail->items)
-            if (Item const* item = player->GetMItem(info.item_guid))
-                check(item);
-    return owns;
-}
-
 void ItemArrived(Player* player, Item* item)
 {
     if (enabled.load(std::memory_order_relaxed))
@@ -339,9 +327,14 @@ uint32 DropKey(Player const* looter, uint32 base)
     return ItemLadder::ClientKey(base);
 }
 
+bool IsEquippedBy(Player const* owner, Item const* item)
+{
+    return item->IsEquipped() && owner->GetItemByPos(INVENTORY_SLOT_BAG_0, item->GetSlot()) == item;
+}
+
 void AssignLevel(Player* owner, Item* item, uint32 key)
 {
-    if (!enabled.load(std::memory_order_relaxed) || !owner || !item || item->IsEquipped())
+    if (!enabled.load(std::memory_order_relaxed) || !owner || !item || IsEquippedBy(owner, item))
         return;
 
     ItemTemplate const* proto = item->GetTemplate();
@@ -361,10 +354,57 @@ void AssignLevel(Player* owner, Item* item, uint32 key)
 
 bool LootScalesFor(Player const* player)
 {
+    if (!player)
+        return false;
     if (LocalLevelScaling::DungeonLootScales(player))
         return true;
-    return LocalLevelScaling::DungeonScalingFor(player) != LocalLevelScaling::DungeonScaling::WalkedIn &&
-        ScalingChosenBy(player);
+    Map const* map = player->FindMap();
+    if (!map || map->Instanceable() || map->IsScriptedPrivateInstance())
+        return false;
+    return ScalingChosenBy(player);
+}
+
+void SendPreviewFlag(Player* player)
+{
+    if (!PreviewOn() || IsBot(player))
+        return;
+
+    bool const scales = LootScalesFor(player);
+    {
+        std::unique_lock lock(previewFlagsMutex);
+        sentPreviewFlags[player->GetGUID().GetCounter()] = scales;
+    }
+    WorldPacket data = ItemLadder::BuildPreviewAddon(player->GetGUID(), scales);
+    player->SendDirectMessage(&data);
+}
+
+void SyncPreviewFlag(Player* player)
+{
+    if (!enabled.load(std::memory_order_relaxed) || !PreviewOn() || IsBot(player))
+        return;
+
+    bool const scales = LootScalesFor(player);
+    ObjectGuid::LowType const guid = player->GetGUID().GetCounter();
+    {
+        std::shared_lock lock(previewFlagsMutex);
+        if (auto const sent = sentPreviewFlags.find(guid); sent != sentPreviewFlags.end() && sent->second == scales)
+            return;
+    }
+    {
+        std::unique_lock lock(previewFlagsMutex);
+        sentPreviewFlags[guid] = scales;
+    }
+    WorldPacket data = ItemLadder::BuildPreviewAddon(player->GetGUID(), scales);
+    player->SendDirectMessage(&data);
+}
+
+void ForgetPreviewFlag(Player* player)
+{
+    if (!player)
+        return;
+
+    std::unique_lock lock(previewFlagsMutex);
+    sentPreviewFlags.erase(player->GetGUID().GetCounter());
 }
 
 void AssignDropLevel(Player* looter, Item* item, uint32 base = 0)
@@ -387,12 +427,20 @@ void MasterLooted(Player* receiver, Item* item)
     AssignDropLevel(receiver, item);
 }
 
+void MailedRollReward(Player* winner, Item* item, uint32 previewBase)
+{
+    AssignDropLevel(winner, item, previewBase);
+}
+
 void QuestRewardStored(Player* player, Item* item, Quest const* quest)
 {
     if (!questRewards.load(std::memory_order_relaxed) || !ScalingChosenBy(player))
         return;
 
     LocalLevelScaling::QuestCurve const* curve = LocalLevelScaling::QuestCurveFor(quest->GetQuestId());
+    if (curve && int32(player->GetLevel()) < std::max<int32>(1, curve->MinLevel))
+        curve = nullptr;
+
     uint32 const key = curve ? uint32(std::max<int32>(1, LocalLevelScaling::CurveLevel(*curve, player->GetLevel())))
                              : ItemLadder::ClientKey(player->GetLevel());
     AssignLevel(player, item, key);
@@ -400,7 +448,10 @@ void QuestRewardStored(Player* player, Item* item, Quest const* quest)
 
 uint32 RollLevel(Player* roller)
 {
-    if (IsBot(roller) || !LootScalesFor(roller))
+    if (IsBot(roller))
+        return 0;
+    SyncPreviewFlag(roller);
+    if (!LootScalesFor(roller))
         return 0;
 
     uint32 const base = DropBase(roller);
@@ -453,17 +504,23 @@ uint32 AuctionLevel(uint32 itemGuidLow, ItemTemplate const* proto)
     return IsScalingItem(proto) ? proto->ItemLevel : 0;
 }
 
-constexpr LocalLevelScaling::ItemPreviewHooks PreviewHooks = { &RollLevel, &CorpseLevel, &Inspected,
-    &MailListed, &AuctionLevel };
-
-void SendPreviewFlag(Player* player)
+uint32 AuctionRequiredLevel(uint32 itemGuidLow, ItemTemplate const* proto)
 {
-    if (!PreviewOn() || IsBot(player))
-        return;
+    uint32 level = 0;
+    {
+        std::shared_lock lock(levelsMutex);
+        if (auto const stored = instanceLevels.find(itemGuidLow); stored != instanceLevels.end())
+            level = stored->second;
+    }
+    if (!level || level == proto->ItemLevel)
+        return proto->RequiredLevel;
 
-    WorldPacket data = ItemLadder::BuildPreviewAddon(player->GetGUID());
-    player->SendDirectMessage(&data);
+    ItemLadder::Row const* row = LadderStore::Instance().Row(proto->ItemId, level);
+    return row ? row->RequiredLevel : proto->RequiredLevel;
 }
+
+constexpr LocalLevelScaling::ItemPreviewHooks PreviewHooks = { &RollLevel, &CorpseLevel, &Inspected,
+    &MailListed, &AuctionLevel, &AuctionRequiredLevel };
 
 void SendClientState(Player* player)
 {
@@ -528,8 +585,7 @@ void AnswerPendingStatQueries(Player* player)
 
     for (uint32 const itemId : pendingStatQueries.Take(session->GetAccountId()))
         if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId))
-            SendStatReply(session, itemId, proto->ItemLevel, proto,
-                !OwnsStoredKey(player, itemId, proto->ItemLevel));
+            SendStatReply(session, itemId, proto->ItemLevel, proto, true);
 }
 
 void DiscardPendingStatQueries(Player* player)
@@ -646,11 +702,13 @@ public:
     {
         if (pendingStatQueries.Size())
             AnswerPendingStatQueries(player);
+        SyncPreviewFlag(player);
     }
 
     void OnPlayerLogout(Player* player) override
     {
         DiscardPendingStatQueries(player);
+        ForgetPreviewFlag(player);
     }
 
     void OnPlayerStoreNewItem(Player* player, Item* item, uint32) override
@@ -687,6 +745,11 @@ bool Active()
     return enabled.load(std::memory_order_relaxed);
 }
 
+bool RebornArmorActive()
+{
+    return rebornArmor.load(std::memory_order_relaxed);
+}
+
 bool Handles(uint32 itemId)
 {
     return enabled.load(std::memory_order_relaxed) && LadderStore::Instance().Has(itemId);
@@ -704,6 +767,8 @@ void AddSC_AscensionNativeItemScaling()
         std::memory_order_relaxed);
     LocalLevelScaling::ItemArrivalOwner.store(&NativeItemScaling::ItemArrived, std::memory_order_relaxed);
     LocalLevelScaling::MasterLootOwner.store(&NativeItemScaling::MasterLooted, std::memory_order_relaxed);
+    LocalLevelScaling::MailedRollRewardOwner.store(&NativeItemScaling::MailedRollReward,
+        std::memory_order_relaxed);
     LocalLevelScaling::QuestRewardLevelOwner.store(&NativeItemScaling::QuestRewardStored,
         std::memory_order_relaxed);
     AscensionCompatOpcodes::Claim(ItemLadder::ItemStatQueryOpcode, &NativeItemScaling::HandleItemStatQuery);

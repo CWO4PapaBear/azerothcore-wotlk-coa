@@ -17,6 +17,9 @@
  */
 
 #include "AchievementMgr.h"
+#include "AscensionAsyncSaveBridge.h"
+#include "AscensionGlobalCooldown.h"
+#include "AscensionWorldBossMap.h"
 #include "AscensionQuestMarkers.h"
 #include "BattlefieldMgr.h"
 #include "CellImpl.h"
@@ -36,6 +39,7 @@
 #include "Spell.h"
 #include "ScriptMgr.h"
 #include "SkillDiscovery.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "UpdateFieldFlags.h"
@@ -44,6 +48,7 @@
 #include "WeatherMgr.h"
 #include "WorldState.h"
 #include "WorldStatePackets.h"
+#include <algorithm>
 #include <limits>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
@@ -141,6 +146,8 @@ void Player::Update(uint32 p_time)
         stmt->SetData(3, GetSession()->GetAccountId());
         LoginDatabase.Execute(stmt);
     }
+
+    FlushQuestLogExtended();
 
     if (m_questLogPromotionPending && IsInWorld())
         PromoteOverflowQuests();
@@ -858,7 +865,9 @@ void Player::RewardProfessionXP(uint32 skillId, uint32 current, uint32 gray, uin
         return !noBonusExperience || effect->GetAmount() <= 0;
     });
     double const reward = rates * auraMultiplier;
-    uint32 xp = static_cast<uint32>(std::min(reward, double(std::numeric_limits<uint32>::max())));
+    uint32 xp = reward > 0.0
+        ? std::max<uint32>(1u, static_cast<uint32>(std::min(reward, double(std::numeric_limits<uint32>::max()))))
+        : 0;
     sScriptMgr->OnPlayerGiveXP(this, xp, nullptr, XPSOURCE_PROFESSION);
     GiveXP(xp, nullptr, 1.0f, false, XPSOURCE_PROFESSION);
 }
@@ -1155,7 +1164,7 @@ void Player::UpdateCombatSkills(Unit* victim, WeaponAttackType attType, bool def
     }
 
     uint8 greylevel = Acore::XP::GetGrayLevel(playerLevel);
-    uint8 moblevel = defence ? victim->getLevelForTarget(this) : victim->GetLevel(); // if defense than victim == attacker
+    uint8 moblevel = defence ? victim->getRewardLevelForTarget(this) : victim->GetLevel(); // if defense than victim == attacker
     if (!defence)
         if (Creature const* creature = victim->ToCreature())
             if (uint8 const view = LocalLevelScaling::ViewLevelFor(this, creature))
@@ -1648,6 +1657,13 @@ void Player::UpdateFFAPvPState(bool reset /*= true*/)
 
 void Player::UpdatePvP(bool state, bool _override)
 {
+    // CoA: rulesets can refuse a new combat flag; manual toggles, zones and login pass override
+    if (state && !_override && !IsPvP() && !sScriptMgr->OnPlayerCanBePvPFlagged(this))
+    {
+        ResetContestedPvP();
+        return;
+    }
+
     if (!state || _override)
     {
         SetPvP(state);
@@ -2092,6 +2108,9 @@ void Player::UpdateAreaDependentAuras(uint32 newArea)
 
 void Player::UpdateCorpseReclaimDelay()
 {
+    if (CoAIsWorldBossMap(GetMapId()))
+        return;
+
     bool pvp = m_ExtraFlags & PLAYER_EXTRA_PVP_DEATH;
 
     if ((pvp &&
@@ -2471,10 +2490,8 @@ uint32 Player::GetSpellQueueWindow() const
 
 bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo)
 {
-    if (GetGlobalCooldownMgr().HasGlobalCooldown(spellInfo))
-        return false;
-
-    if (GetSpellCooldownDelay(spellInfo->Id) > GetSpellQueueWindow())
+    if (GetGlobalCooldownMgr().HasGlobalCooldown(spellInfo) &&
+        !AscensionGlobalCooldown::IsUsableDuringGlobalCooldown(spellInfo))
         return false;
 
     for (CurrentSpellTypes spellSlot : {CURRENT_MELEE_SPELL, CURRENT_GENERIC_SPELL})
@@ -2500,6 +2517,13 @@ bool Player::CanRequestSpellCast(SpellInfo const* spellInfo)
     if (!sWorld->getBoolConfig(CONFIG_SPELL_QUEUE_ENABLED))
         return false;
 
+    // Category 233 is Warpdagger/Warp's dedicated 500 ms anti-double-tap lockout; queuing during
+    // that GCD defeats the guard and auto-teleports the player on reactivation.
+    constexpr uint32 WARPDAGGER_RECOVERY_CATEGORY = 233;
+    if (spellInfo->StartRecoveryCategory == WARPDAGGER_RECOVERY_CATEGORY &&
+        GetGlobalCooldownMgr().HasGlobalCooldown(spellInfo))
+        return false;
+
     // Check for existing cast request with the same category
     if (GetCastRequest(spellInfo->GetCategory()))
         return false;
@@ -2520,12 +2544,48 @@ bool Player::CanRequestSpellCast(SpellInfo const* spellInfo)
     return true;
 }
 
+void Player::CancelSpellCastRequest(PendingSpellCastRequest const& request)
+{
+    WorldSession* session = GetSession();
+    if (!session || session->PlayerLogout())
+        return;
+
+    uint32 const clientSpellId = request.clientSpellId ? request.clientSpellId : request.spellId;
+    if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(clientSpellId))
+        Spell::SendCastResult(this, spellInfo, request.castCount, SPELL_FAILED_DONT_REPORT);
+
+    // Send SMSG_CAST_FAILED before SMSG_INVENTORY_CHANGE_FAILURE so the client frees its
+    // PendingSpellCast quietly (without Spell_C_CancelSpellByCaster sending CMSG_CANCEL_CAST)
+    // and then unlocks the item slot.
+    if (request.isItem && request.itemGuid)
+    {
+        if (Item* item = GetItemByGuid(request.itemGuid))
+            SendEquipError(EQUIP_ERR_NONE, item, nullptr);
+    }
+}
+
+void Player::CancelSpellQueue()
+{
+    if (SpellQueue.empty())
+        return;
+
+    std::deque<PendingSpellCastRequest> pending;
+    pending.swap(SpellQueue);
+
+    for (PendingSpellCastRequest const& request : pending)
+        CancelSpellCastRequest(request);
+}
+
 void Player::ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* request, bool isCancel /* = false*/)
 {
     if (isCancel)
+    {
         request->cancelInProgress = true;
+        CancelSpellCastRequest(*request);
+        return;
+    }
 
-    if (WorldSession* session = GetSession())
+    if (WorldSession* session = GetSession(); session && !session->PlayerLogout())
     {
         if (request->isItem)
             session->HandleUseItemOpcode(request->requestPacket);
@@ -2543,21 +2603,15 @@ void Player::ProcessSpellQueue()
         if (!spellInfo)
         {
             LOG_ERROR("entities.player", "Player::ProcessSpellQueue: Invalid spell {}", request.spellId);
-            SpellQueue.clear();
+            CancelSpellQueue();
             break;
         }
         if (CanExecutePendingSpellCastRequest(spellInfo))
         {
-            ExecuteOrCancelSpellCastRequest(&request);
-
-            // ExecuteOrCancelSpellCastRequest() can lead to clearing the SpellQueue.
-            // Example scenario:
-            //   Handling a spell → Dealing damage to yourself (e.g., spell_pri_vampiric_touch) →
-            //   Killing yourself → Player::setDeathState() → SpellQueue.clear().
-            // Calling std::deque::pop_front() on an empty deque results in undefined behavior,
-            // so an additional check is added.
-            if (!SpellQueue.empty())
-                SpellQueue.pop_front();
+            // Pop before execution so re-entrant death/teleport/cancel only fails later queued entries.
+            PendingSpellCastRequest requestToExecute = std::move(SpellQueue.front());
+            SpellQueue.pop_front();
+            ExecuteOrCancelSpellCastRequest(&requestToExecute);
         }
         else // If the first spell can't execute, stop processing
             break;
@@ -2574,6 +2628,13 @@ void Player::UpdateAdditionalSaves(uint32 p_time)
     if (m_additionalSaveTimer > p_time)
     {
         m_additionalSaveTimer -= p_time;
+        return;
+    }
+
+    if (AscensionAsyncSaveBridge::HasAnyPending &&
+        AscensionAsyncSaveBridge::HasAnyPending(GetGUID().GetCounter()))
+    {
+        m_additionalSaveTimer = 250;
         return;
     }
 

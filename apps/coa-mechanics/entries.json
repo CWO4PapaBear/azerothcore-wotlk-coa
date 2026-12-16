@@ -64,11 +64,11 @@
       "execution": [
         {
           "stage": "catalog load",
-          "interpretation": "Joins class/spec data, filters rank entries, then resolves automatic dependencies.",
+          "interpretation": "Joins class/spec data, filters rank entries, resolves automatic dependencies and records each specialization's identity and signature entries.",
           "source": {
             "path": "src/server/coa/AscensionCoATalentData.cpp",
             "anchor": "bool LoadCoATalentData()",
-            "reviewed_sha256": "14cced38457cdf8539ac09fe9b7e14abbd5c2328db0620875e744e9b6395eacd"
+            "reviewed_sha256": "1071eb29fa10c2e7f3f01effbab972d97230443ad2de3c651ce4e4b4438a6771"
           }
         },
         {
@@ -77,16 +77,16 @@
           "source": {
             "path": "src/server/coa/AscensionCompat.cpp",
             "anchor": "  bool SetTalentRank(Player* player,",
-            "reviewed_sha256": "37bacd57ff6eb2651ca7201962c78786d91342da40dcb157390e7c7c3f1368b3"
+            "reviewed_sha256": "ac3b9f80e9ace0d21461336f2bc0d041c722c45c3346184e4bb4ec42ca73c400"
           }
         },
         {
           "stage": "client upload",
-          "interpretation": "Validates the requested known-entry set before applying rank changes.",
+          "interpretation": "Reads the specialization from identity and paid entries; entering another one without choosing its talents switches and restores its stored build, otherwise validates and applies the complete set.",
           "source": {
             "path": "src/server/coa/AscensionCompat.cpp",
             "anchor": "  bool ApplyKnownEntriesUpload(Player* player,",
-            "reviewed_sha256": "37bacd57ff6eb2651ca7201962c78786d91342da40dcb157390e7c7c3f1368b3"
+            "reviewed_sha256": "ac3b9f80e9ace0d21461336f2bc0d041c722c45c3346184e4bb4ec42ca73c400"
           }
         }
       ],
@@ -246,6 +246,43 @@
       "scenarios": [],
       "gaps": [
         "Item-to-spell acquisition needs a separate capture; fixture item grants do not test purchases."
+      ]
+    },
+    {
+      "key": "ability:680645",
+      "title": "Gavel critical damage and Undead guarantee (Sun Cleric)",
+      "implementation": "source-present",
+      "summary": "The class script raises the critical chance of Gavel spells to 100 against Undead targets while the passive is known.",
+      "entities": {
+        "spell": [
+          680645
+        ]
+      },
+      "execution": [
+        {
+          "stage": "critical chance hook",
+          "interpretation": "Sun Cleric spell critical chance is adjusted in OnSpellCritChance for the class's own spell family.",
+          "source": {
+            "path": "src/server/coa/AscensionSunClericAbilities.cpp",
+            "anchor": "void OnSpellCritChance(Spell* spell, Unit* target, float& chance) override",
+            "reviewed_sha256": "f3986e2b4185b255b4e5a2cf1914fd9222639cc58bb5f7f85949e73a4c2b5154"
+          }
+        },
+        {
+          "stage": "Undead guarantee",
+          "interpretation": "A Gavel cast by a player holding 680645 at a target of creature type Undead gets chance = 100.",
+          "source": {
+            "path": "src/server/coa/AscensionSunClericAbilities.cpp",
+            "anchor": "(Gavel(info) && player->HasAura(680645) && type == CREATURE_TYPE_UNDEAD) ||",
+            "reviewed_sha256": "f3986e2b4185b255b4e5a2cf1914fd9222639cc58bb5f7f85949e73a4c2b5154"
+          }
+        }
+      ],
+      "related": [],
+      "scenarios": [],
+      "gaps": [
+        "The critical damage part has no script stage mapped here; read its effect from the DBC.",
+        "The guarantee is read from the source only; no scenario is linked here."
       ]
     }
   ]

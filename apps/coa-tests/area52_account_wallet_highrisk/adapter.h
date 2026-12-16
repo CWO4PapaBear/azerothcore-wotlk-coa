@@ -52,6 +52,14 @@ namespace FelCommutation{inline void ReportLoss(Player*,uint32,uint32){assert(co
 namespace Bloodforging{enum class Method{HighRiskDrop};inline void Convert(Item&,Method){}}
 #define LOG_ERROR(...) do{}while(false)
 #define LOG_INFO(...) do{}while(false)
+using int64 = std::int64_t;
+enum class CoAEconomyEvent { HighRiskClaim, HighRiskDrop };
+struct CoAEconomyRow {
+    CoAEconomyEvent event{};
+    int64 gold{};
+    uint32 source{}, otherGuid{}, itemEntry{}, itemGuid{}, itemCount{};
+};
+namespace CoAEconomyLog { inline void Queue(Player*, CoAEconomyRow const&) {} }
 namespace HighRisk{
 struct Position{void Relocate(Player*){}float GetPositionX(){return 0;}float GetPositionY(){return 0;}float GetPositionZ(){return 0;}float GetOrientation(){return 0;}};
 struct StoredItem{uint32 guid,entry,count;int32 property;uint32 suffix;bool claimed;};

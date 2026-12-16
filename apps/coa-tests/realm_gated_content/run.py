@@ -42,7 +42,7 @@ def check_trainer_event():
 
 
 def check_source():
-    freepick = (ROOT / 'src/server/coa/AscensionFreepick.cpp').read_text(encoding='utf-8')
+    freepick = (ROOT / 'src/server/coa/AscensionRealmFreepick.cpp').read_text(encoding='utf-8')
     assert 'constexpr std::uint16_t COA_CLASS_TRAINERS_EVENT = 195;' in freepick
     startup = freepick[freepick.index('class AscensionFreepickWorld'):]
     assert re.search(r'if \(CurrentRealm\.ConquestOfAzeroth\)\s*sGameEventMgr->StartInternalEvent\(COA_CLASS_TRAINERS_EVENT\);',
@@ -72,15 +72,16 @@ def check_source():
 
 
 def check_scrolls():
-    enchant = (ROOT / 'src/server/coa/AscensionMysticEnchant.cpp').read_text(encoding='utf-8')
+    enchant = (ROOT / 'src/server/coa/RealmMysticEnchant.cpp').read_text(encoding='utf-8')
     scroll = enchant[enchant.index('bool IsMysticScroll(uint32 item)'):]
-    assert 'return item == UNTARNISHED_MYSTIC_SCROLL || (Ready && Loaded.FindItem(item));' in scroll[:scroll.index('}')]
+    assert 'if (item == UNTARNISHED_MYSTIC_SCROLL)' in scroll[:scroll.index('}')]
+    assert 'return Ready && proto && proto->Class == ITEM_CLASS_CONSUMABLE && Loaded.FindItem(item);' in scroll[:scroll.index('}')]
     roll = enchant[enchant.index('bool OnItemRoll('):]
     roll = roll[:roll.index('return true;')]
     pattern = (r'if \(!item->reference && !AscensionFreepick::RealmOffersMysticAltars\(\) && '
                r'IsMysticScroll\(item->itemid\)\)\s*chance = 0\.0f;')
     assert re.search(pattern, roll), 'a scroll never drops where Mystic Enchants are not played'
-    assert 'GLOBALHOOK_ON_ITEM_ROLL' in enchant and 'new AscensionMysticEnchant::AscensionMysticEnchantLoot();' in enchant
+    assert 'GLOBALHOOK_ON_ITEM_ROLL' in enchant and 'new RealmMysticEnchant::AscensionMysticEnchantLoot();' in enchant
 
     db = sqlite3.connect(':memory:')
     db.executescript('''

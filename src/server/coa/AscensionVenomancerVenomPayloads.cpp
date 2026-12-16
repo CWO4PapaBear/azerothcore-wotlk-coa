@@ -70,36 +70,34 @@ public:
     }
 };
 
-class AscensionVenomancerVenomBaseValues : public UnitScript
+void ScalePeriodicBaseValue(Unit const* caster, SpellInfo const* info, float& value)
 {
-public:
-    AscensionVenomancerVenomBaseValues()
-        : UnitScript("AscensionVenomancerVenomBaseValues", true, {UNITHOOK_MODIFY_SPELL_EFFECT_BASE_VALUE}) { }
+    Player const* player = caster ? caster->ToPlayer() : nullptr;
+    if (!player || player->getClass() != CLASS_PROPHET || !IsPeriodicBase(info) ||
+        !std::isfinite(value))
+        return;
 
-    void ModifySpellEffectBaseValue(Unit const* caster, SpellInfo const* info, uint8 index, float& value) override
-    {
-        Player const* player = caster ? caster->ToPlayer() : nullptr;
-        if (!player || player->getClass() != CLASS_PROPHET || index != EFFECT_0 || !IsPeriodicBase(info) ||
-            !std::isfinite(value))
-            return;
+    double const level = player->GetLevel();
+    double const curve = 0.0267291844060354 + 0.0048541098014737 * level +
+        0.0001859597762293 * level * level;
+    double const adjusted = double(value) * curve;
+    if (!std::isfinite(adjusted))
+        return;
 
-        double const level = player->GetLevel();
-        double const curve = 0.0267291844060354 + 0.0048541098014737 * level +
-            0.0001859597762293 * level * level;
-        double const adjusted = double(value) * curve / (info->Id == 630869 ? 3.0 : 1.0);
-        if (!std::isfinite(adjusted))
-            return;
+    float const result = float(adjusted);
+    if (std::isfinite(result) && double(result) >= std::numeric_limits<int32>::min() &&
+        double(result) <= std::numeric_limits<int32>::max())
+        value = result;
+}
+}
 
-        float const result = float(adjusted);
-        if (std::isfinite(result) && double(result) >= std::numeric_limits<int32>::min() &&
-            double(result) <= std::numeric_limits<int32>::max())
-            value = result;
-    }
-};
+void AscensionVenomancer::ScaleVenomPeriodicBaseValue(Unit const* caster, SpellInfo const* info, float& value)
+{
+    if (info && (info->Id == 630869 || info->Id == 805896))
+        ScalePeriodicBaseValue(caster, info, value);
 }
 
 void AddAscensionVenomancerVenomPayloadScripts()
 {
     new AscensionVenomancerVenomPayloadMetadata();
-    new AscensionVenomancerVenomBaseValues();
 }

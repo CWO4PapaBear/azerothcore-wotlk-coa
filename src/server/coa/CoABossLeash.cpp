@@ -9,6 +9,7 @@
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "DatabaseEnv.h"
+#include "DungeonMode.h"
 #include "GameTime.h"
 #include "Log.h"
 #include "Map.h"
@@ -46,6 +47,8 @@ namespace
     struct Leash
     {
         float radius = 0.0f;
+        uint8 modes = DungeonMode::Heroic | DungeonMode::Mythic;
+        uint8 targetModes = 0;
         std::vector<Position> points;
     };
 
@@ -106,15 +109,26 @@ namespace
     void LoadLeashes()
     {
         std::unordered_map<uint32, Leash> leashes;
-        if (QueryResult result = WorldDatabase.Query("SELECT `entry`, `radius` FROM `coa_boss_leash`"))
+        if (PreparedQueryResult result = WorldDatabase.Query(WorldDatabase.GetPreparedStatement(WORLD_SEL_COA_BOSS_LEASH)))
         {
             do
             {
                 Field* fields = result->Fetch();
-                leashes[fields[0].Get<uint32>()].radius = fields[1].Get<float>();
+                Leash& leash = leashes[fields[0].Get<uint32>()];
+                leash.radius = fields[1].Get<float>();
+                leash.modes = fields[2].Get<uint8>();
+                leash.targetModes = fields[3].Get<uint8>();
+                if ((leash.modes & ~DungeonMode::All) || (leash.targetModes & ~DungeonMode::All))
+                {
+                    LOG_ERROR("sql.sql",
+                        "coa_boss_leash entry {} has modes {} and target_modes {} outside {}, ignoring the extra bits",
+                        fields[0].Get<uint32>(), leash.modes, leash.targetModes, uint32(DungeonMode::All));
+                    leash.modes &= uint8(DungeonMode::All);
+                    leash.targetModes &= uint8(DungeonMode::All);
+                }
             } while (result->NextRow());
         }
-        if (QueryResult result = WorldDatabase.Query("SELECT `entry`, `x`, `y`, `z` FROM `coa_boss_leash_point` ORDER BY `entry`, `point`"))
+        if (PreparedQueryResult result = WorldDatabase.Query(WorldDatabase.GetPreparedStatement(WORLD_SEL_COA_BOSS_LEASH_POINTS)))
         {
             do
             {
@@ -244,9 +258,27 @@ namespace
         return true;
     }
 
-    bool LeashedOnMap(Map const* map)
+    bool OutsideLeash(Creature const* creature)
     {
-        return map && map->IsNonRaidDungeon() && map->GetSpawnMode() != DUNGEON_DIFFICULTY_NORMAL;
+        Map const* map = creature->GetMap();
+        if (!map || !map->IsNonRaidDungeon())
+            return false;
+
+        std::shared_lock lock(LeashLock);
+        auto const itr = Leashes.find(creature->GetEntry());
+        if (itr == Leashes.end())
+            return false;
+
+        Leash const& leash = itr->second;
+        Position const& home = creature->GetHomePosition();
+        uint8 const mode = DungeonMode::Of(map);
+        if (DungeonMode::Allows(leash.modes, mode)
+            && !Inside(leash, home, creature->GetPositionX(), creature->GetPositionY()))
+            return true;
+
+        Unit const* victim = creature->GetVictim();
+        return DungeonMode::Allows(leash.targetModes, mode) && victim
+            && !Inside(leash, home, victim->GetPositionX(), victim->GetPositionY());
     }
 }
 
@@ -271,15 +303,8 @@ public:
         if (UpdateHidden(creature))
             return;
 
-        if (!creature->IsInCombat() || creature->IsInEvadeMode() || !creature->IsAlive() || !LeashedOnMap(creature->GetMap()))
+        if (!creature->IsInCombat() || creature->IsInEvadeMode() || !creature->IsAlive() || !OutsideLeash(creature))
             return;
-
-        {
-            std::shared_lock lock(LeashLock);
-            auto const itr = Leashes.find(creature->GetEntry());
-            if (itr == Leashes.end() || Inside(itr->second, creature->GetHomePosition(), creature->GetPositionX(), creature->GetPositionY()))
-                return;
-        }
 
         CreatureAI* ai = creature->AI();
         if (!ai)
@@ -343,6 +368,23 @@ public:
         std::unique_lock lock(LeashLock);
         LastEntry[player->GetGUID()] = resolved;
         return resolved;
+    }
+
+    static std::string ModeNames(uint8 modes)
+    {
+        if (DungeonMode::CoversAll(modes))
+            return "every mode";
+        if (!modes)
+            return "no mode";
+
+        static constexpr std::array<std::pair<uint8, char const*>, 4> Names = { {
+            { DungeonMode::Normal, "Normal" }, { DungeonMode::Heroic, "Heroic" }, { DungeonMode::Mythic, "Mythic" },
+            { DungeonMode::Manastorm, "Manastorm" } } };
+        std::string names;
+        for (auto const& [mode, name] : Names)
+            if (modes & mode)
+                names += names.empty() ? std::string(name) : std::string(", ") + name;
+        return names;
     }
 
     static std::string BossName(uint32 entry)
@@ -417,7 +459,10 @@ public:
             std::unique_lock lock(LeashLock);
             Leashes[*entry].radius = radius;
         }
-        WorldDatabase.Execute("REPLACE INTO `coa_boss_leash` (`entry`, `radius`) VALUES ({}, {})", *entry, radius);
+        WorldDatabasePreparedStatement* statement = WorldDatabase.GetPreparedStatement(WORLD_INS_COA_BOSS_LEASH_RADIUS);
+        statement->SetData(0, *entry);
+        statement->SetData(1, radius);
+        WorldDatabase.Execute(statement);
         handler->PSendSysMessage("{} ({}): leash radius {} yards around the spawn point; leash points, when 3 or more, take precedence.",
             BossName(*entry), *entry, radius);
         return true;
@@ -489,7 +534,10 @@ public:
         }
 
         Player* player = handler->GetPlayer();
-        handler->PSendSysMessage("{} ({}): radius {} yards, {} points.", BossName(*entry), *entry, leash->radius, leash->points.size());
+        std::string const targetNote = leash->targetModes
+            ? ", and when its target leaves the area on " + ModeNames(leash->targetModes) : std::string();
+        handler->PSendSysMessage("{} ({}): radius {} yards, {} points. It resets when it leaves the area on {}{}.",
+            BossName(*entry), *entry, leash->radius, leash->points.size(), ModeNames(leash->modes), targetNote);
         for (std::size_t i = 0; i < leash->points.size(); ++i)
         {
             Position const& point = leash->points[i];

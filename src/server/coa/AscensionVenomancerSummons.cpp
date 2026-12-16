@@ -1,7 +1,6 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 #include "AscensionVenomancer.h"
 #include "DBCStores.h"
-#include "GameTime.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -12,6 +11,7 @@
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
+#include "WorldPacket.h"
 #include <algorithm>
 namespace AscensionVenomancer
 {
@@ -26,7 +26,8 @@ constexpr uint32 SpiderlingEntry = 999298;
 constexpr uint32 ScarabEntry = 999299;
 Unit* OwnerTarget(Player* player)
 {
-    if (Unit* victim = player->GetVictim(); victim && victim->IsAlive() && player->IsValidAttackTarget(victim))
+    if (Unit* victim = player->GetVictim(); victim && victim->IsAlive() && player->IsValidAttackTarget(victim) &&
+        player->IsInCombatWith(victim))
         return victim;
     Unit* selected = player->GetSelectedUnit();
     return selected && selected->IsAlive() && player->IsValidAttackTarget(selected) &&
@@ -116,8 +117,11 @@ void ExitParasite(Player* player)
             Cast(player,host,807758);
     }
     SpellInfo const* info = sSpellMgr->GetSpellInfo(800921);
-    uint32 seconds = std::max(info->RecoveryTime,info->CategoryRecoveryTime) / 1000;
-    player->AddSpellCooldown(800921,0,uint32(GameTime::GetGameTime().count())+seconds,true);
+    uint32 cooldown = std::max(info->RecoveryTime,info->CategoryRecoveryTime);
+    player->AddSpellCooldown(800921,0,cooldown,true);
+    WorldPacket packet;
+    player->BuildCooldownPacket(packet,SPELL_COOLDOWN_FLAG_NONE,800921,cooldown);
+    player->SendDirectMessage(&packet);
     player->removeSpell(803537,SPEC_MASK_ALL,true);
     state.parasiteExit = false;
 }
@@ -171,7 +175,7 @@ struct npc_ascension_venomancer_summon : public ScriptedAI
     {
         if (damage && me->GetEntry() == SpiderlingEntry)
             if (Player* player = ObjectAccessor::FindPlayer(owner); player && player->IsInMap(me))
-                ApplyVenoms(player,target);
+                ApplyVenoms(player, target, true);
     }
     void UpdateAI(uint32 diff) override
     {
@@ -210,7 +214,10 @@ struct npc_ascension_venomancer_summon : public ScriptedAI
                 if (Unit* assisted = OwnerTarget(player))
                     target = assisted;
             if (!target || !target->IsAlive() || !player->IsValidAttackTarget(target))
-                target = player->GetVictim();
+            {
+                Unit* victim = player->GetVictim();
+                target = victim && player->IsInCombatWith(victim) ? victim : nullptr;
+            }
             if (me->GetEntry() == BroodTrapEntry)
             {
                 for (Unit* enemy : Nearby(me,3))
@@ -218,9 +225,6 @@ struct npc_ascension_venomancer_summon : public ScriptedAI
                     {
                         activated = true;
                         Cast(player,enemy,803724);
-                        if (enemy->IsPlayer())
-                            if (Aura* root = enemy->GetAura(803724,owner))
-                                root->SetDuration(std::min(6000,root->GetDuration()));
                         Cast(player,enemy,807611);
                         Summon(player,enemy,807611);
                         me->DespawnOrUnsummon();
@@ -229,7 +233,8 @@ struct npc_ascension_venomancer_summon : public ScriptedAI
                 timers.ScheduleEvent(Pulse,200ms);
                 return;
             }
-            if (target && target->IsAlive() && player->IsValidAttackTarget(target))
+            if (target && target->IsAlive() && player->IsValidAttackTarget(target) &&
+                (me->GetEntry() != FungarianEntry || me->CanSeeOrDetect(target)))
             {
                 AttackStart(target);
                 if (me->GetEntry() == FungarianEntry && me->IsWithinMeleeRange(target))

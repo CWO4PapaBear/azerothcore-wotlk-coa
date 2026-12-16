@@ -33,6 +33,7 @@
 #include "ScriptedCreature.h"
 #include "../../../src/server/scripts/EasternKingdoms/ZulGurub/zulgurub.h"
 #include "zg_coa_common.h"
+#include "zg_coa_leash.h"
 
 using namespace coa_zg;
 
@@ -57,7 +58,6 @@ namespace
         EVENT_RISING_DAMAGE,
     };
 
-    constexpr float PURSUIT_THREAT = 1000000.0f;
     constexpr int32 RISING_DAMAGE_PER_STACK = 5;
     constexpr int32 RISING_SPEED_PER_STACK = 5;
     // Run speed stops rising at +80% (round-7 tester, 2026-11-14); damage keeps rising.
@@ -65,7 +65,10 @@ namespace
 
     struct boss_grilek_coa : public BossAI
     {
-        boss_grilek_coa(Creature* creature) : BossAI(creature, DATA_EDGE_OF_MADNESS) { }
+        boss_grilek_coa(Creature* creature) : BossAI(creature, DATA_EDGE_OF_MADNESS)
+        {
+            SetBoundary(coa_zg::LeashFor(DATA_EDGE_OF_MADNESS));
+        }
 
         void Reset() override
         {
@@ -88,6 +91,13 @@ namespace
             BossAI::JustDied(killer);
         }
 
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            StopPursuit();
+            ResetEncounter(me, why);
+            BossAI::EnterEvadeMode(why);
+        }
+
         void KilledUnit(Unit* victim) override
         {
             if (victim->GetGUID() == _hunted)
@@ -100,11 +110,8 @@ namespace
         void StopPursuit()
         {
             if (Unit* hunted = ObjectAccessor::GetUnit(*me, _hunted))
-            {
                 hunted->RemoveAurasDueToSpell(SPELL_PURSUIT);
-                if (me->GetThreatMgr().GetThreat(hunted) >= PURSUIT_THREAT)
-                    me->GetThreatMgr().AddThreat(hunted, -PURSUIT_THREAT);
-            }
+            me->GetThreatMgr().ClearFixate();
             _hunted.Clear();
         }
 
@@ -120,7 +127,7 @@ namespace
 
             _hunted = target->GetGUID();
             me->AddAura(SPELL_PURSUIT, target);
-            me->GetThreatMgr().AddThreat(target, PURSUIT_THREAT);
+            me->GetThreatMgr().FixateTarget(target);
             me->TextEmote("Gri'lek sets his sights on " + target->GetName() + "!", nullptr, true);
         }
 

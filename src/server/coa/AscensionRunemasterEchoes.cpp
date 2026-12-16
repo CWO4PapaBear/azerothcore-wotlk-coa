@@ -226,7 +226,7 @@ void SetActive(Player* player, uint32 id, bool active)
         return;
     entry->Active = active;
     if (player->IsInWorld())
-        player->SendLearnPacket(id, active);
+        player->SendLearnPacket(id, active, !active);
 }
 
 void MapButtons(Player* player, uint32 from, uint32 to)
@@ -476,6 +476,19 @@ void SendAscensionRunemasterEchoesCooldown(Player* player)
     bool const active = Owns(player, ZENITH) && specialization == RUNIC && Owns(player, ECHOES) &&
         player->HasActiveSpell(ECHOES_ZENITH);
     SendCooldownProjection(player, active);
+}
+
+void ResetAscensionRunemasterEchoesCooldown(Player* player)
+{
+    if (!IsRunemaster(player) || !HasContract())
+        return;
+    bool const hasLedger = player->FindPlayerSettings(LEDGER_KEY) != nullptr;
+    if (!hasLedger && !player->FindPlayerSettings(POOL_KEY))
+        return;
+    player->RestoreSpellCharge(ECHOES_ZENITH, 255);
+    if (hasLedger)
+        Store(player, Ledger{});
+    SendAscensionRunemasterEchoesCooldown(player);
 }
 
 void AddAscensionRunemasterEchoesScripts()

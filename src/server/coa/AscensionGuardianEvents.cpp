@@ -1,6 +1,10 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
+#include "AscensionBattlegroundCombat.h"
 #include "AscensionGuardianCompletion.h"
+#include "AscensionGuardianResources.h"
+#include "EventProcessor.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
@@ -10,6 +14,7 @@
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace
@@ -18,6 +23,14 @@ bool Direct(ProcEventInfo const& event)
 {
     return event.GetDamageInfo() && event.GetDamageInfo()->GetDamage() &&
         !(event.GetTypeMask() & (PROC_FLAG_DONE_PERIODIC | PROC_FLAG_TAKEN_PERIODIC));
+}
+
+bool TakenSpellHit(ProcEventInfo const& event)
+{
+    DamageInfo const* damage = event.GetDamageInfo();
+    uint32 type = event.GetTypeMask();
+    return (type & (PROC_FLAG_TAKEN_SPELL_MAGIC_DMG_CLASS_NEG | PROC_FLAG_TAKEN_SPELL_NONE_DMG_CLASS_NEG)) &&
+        !(type & PROC_FLAG_TAKEN_PERIODIC) && damage && (damage->GetDamage() || damage->GetAbsorb());
 }
 
 bool CastByPlayer(ProcEventInfo const& event)
@@ -78,30 +91,39 @@ class aura_ascension_guardian_event : public AuraScript
             case 653410:
                 return block && owner->HealthBelowPct(75);
             case 707137:
-                return block && owner->HasAura(800317);
+                return block && owner->HasAura(500168);
             case 804383:
-                return block || (outgoing && Direct(event));
+                return block || (outgoing && Direct(event)) ||
+                    (!outgoing && TakenSpellHit(event) && owner->HasAura(804384));
             case 300927:
-                return !outgoing && spell && ((event.GetHitMask() & PROC_HIT_REFLECT) || Direct(event));
+                return !outgoing && ((event.GetHitMask() & PROC_HIT_REFLECT) || (spell && Direct(event)));
             case 707170:
+                return !outgoing && !(event.GetHitMask() &
+                    (PROC_HIT_MISS | PROC_HIT_DODGE | PROC_HIT_EVADE | PROC_HIT_IMMUNE));
             case 802188:
             case 504910:
                 return !outgoing && !(event.GetHitMask() & (PROC_HIT_EVADE | PROC_HIT_IMMUNE));
             case 560093:
                 return !outgoing;
             case 503634:
-                return outgoing && Direct(event) && spell != 573275 &&
+                return outgoing && Direct(event) && spell != 573275 && GetCaster() &&
+                    event.GetActionTarget() && event.GetActionTarget() != owner && event.GetActionTarget()->IsAlive() &&
                     (!event.GetProcSpell() || !event.GetProcSpell()->IsTriggered());
             case 803524:
                 return outgoing && owner != GetCaster() && event.GetDamageInfo() &&
-                    event.GetDamageInfo()->GetDamage() && spell != 572612 && spell != 575831;
+                    event.GetDamageInfo()->GetDamage() && event.GetActionTarget() &&
+                    event.GetActionTarget() != owner && !owner->IsFriendlyTo(event.GetActionTarget()) &&
+                    spell != 572612 && spell != 575831;
             case 570759:
                 return outgoing && event.GetDamageInfo() && event.GetDamageInfo()->GetDamage() &&
+                    event.GetActionTarget() && event.GetActionTarget() != owner &&
+                    !owner->IsFriendlyTo(event.GetActionTarget()) &&
                     spell != 572612 && spell != 575831;
             case 801774:
-            case 524932:
             case 520651:
                 return outgoing && Direct(event);
+            case 524932:
+                return outgoing && Direct(event) && owner->GetLastExtraAttackSpell() != 572714;
             case 653303:
                 return outgoing && Direct(event) && (!spell || CastByPlayer(event));
             default:
@@ -122,7 +144,7 @@ class aura_ascension_guardian_event : public AuraScript
         {
             Unit* target = self ? owner : other;
             if (target && target->IsAlive())
-                owner->CastSpell(target, id, true, nullptr, effect);
+                owner->CastSpell(target, id, true, nullptr, effect, owner->GetGUID());
         };
         switch (GetId())
         {
@@ -143,10 +165,18 @@ class aura_ascension_guardian_event : public AuraScript
                 break;
             case 804891:
             {
-                int64 amount = damage / 20;
+                int64 gain = damage / 20;
+                if (gain && AscensionBattlegroundCombat::SharedTopLevel(owner, event.GetActor()) != 0)
+                    gain = std::max<int64>(1, std::llround(
+                        double(gain) * double(AscensionBattlegroundCombat::UnitUnscaledFactor(owner))));
+                int64 amount = gain;
                 if (AuraEffect const* old = owner->GetAuraEffect(572158, EFFECT_0))
                     amount += old->GetAmount();
-                amount = std::clamp<int64>(amount, 0, std::min<uint64>(owner->GetMaxHealth() / 5,
+                uint64 cap = owner->GetMaxHealth() / 5;
+                if (cap && AscensionBattlegroundCombat::SharedTopLevel(owner, owner) != 0)
+                    cap = std::max<uint64>(1, uint64(std::llround(
+                        double(cap) * double(AscensionBattlegroundCombat::UnitUnscaledFactor(owner)))));
+                amount = std::clamp<int64>(amount, 0, std::min<uint64>(cap,
                     std::numeric_limits<int32>::max()));
                 owner->CastCustomSpell(572158, SPELLVALUE_BASE_POINT0, int32(amount), owner,
                     TRIGGERED_FULL_MASK, nullptr, effect);
@@ -159,7 +189,15 @@ class aura_ascension_guardian_event : public AuraScript
             case 653410: cast(653305); break;
             case 653281: cast(653303); break;
             case 707137: cast(707140); break;
-            case 804383: cast(804384); break;
+            case 804383:
+                if (event.GetActor() != owner && TakenSpellHit(event))
+                {
+                    if (Aura* vanguard = owner->GetAura(804384))
+                        vanguard->ModStackAmount(-1);
+                }
+                else
+                    cast(804384);
+                break;
             case 706514:
                 AscensionGuardian::AddParagon(owner->ToPlayer(), 1);
                 break;
@@ -187,7 +225,7 @@ class aura_ascension_guardian_event : public AuraScript
                     int32 amount = int32(source->GetTotalAttackPowerValue(BASE_ATTACK) * 0.28f);
                     if (other && other->IsAlive())
                         owner->CastCustomSpell(573275, SPELLVALUE_BASE_POINT0, amount, other,
-                            TRIGGERED_FULL_MASK, nullptr, effect, source->GetGUID());
+                            TRIGGERED_FULL_MASK, nullptr, effect, owner->GetGUID());
                 }
                 break;
             case 524932: cast(572714, false); break;
@@ -287,6 +325,51 @@ public:
         ApplyGuardianEcho(spell, target, damage);
     }
 };
+
+class spell_ascension_guardian_war_drums_echo : public SpellScript
+{
+    PrepareSpellScript(spell_ascension_guardian_war_drums_echo);
+
+    bool _scheduled = false;
+
+    void Delay(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        if (_scheduled)
+            return;
+        _scheduled = true;
+
+        Unit* caster = GetCaster();
+        SpellEffectInfo const& effect = GetSpellInfo()->Effects[index];
+        uint32 triggeredSpellId = effect.TriggerSpell;
+        if (!caster || !triggeredSpellId)
+            return;
+
+        Milliseconds delay(std::max<int32>(1, effect.CalcValue(caster)));
+        Unit* target = GetHitUnit() ? GetHitUnit() : (GetExplTargetUnit() ? GetExplTargetUnit() : caster);
+        ObjectGuid targetGuid = target->GetGUID();
+        caster->m_Events.AddEventAtOffset(
+            [caster, targetGuid, triggeredSpellId]()
+            {
+                if (!caster->IsAlive() || !caster->IsInWorld())
+                    return;
+                if (Unit* delayedTarget = ObjectAccessor::GetUnit(*caster, targetGuid))
+                {
+                    ScopedAscensionGuardianWarDrumsEcho guard;
+                    caster->CastSpell(delayedTarget, triggeredSpellId, true);
+                }
+            },
+            delay);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunch += SpellEffectFn(spell_ascension_guardian_war_drums_echo::Delay,
+            EFFECT_0, SPELL_EFFECT_ASCENSION_TRIGGER_SPELL_DELAYED);
+        OnEffectLaunchTarget += SpellEffectFn(spell_ascension_guardian_war_drums_echo::Delay,
+            EFFECT_0, SPELL_EFFECT_ASCENSION_TRIGGER_SPELL_DELAYED);
+    }
+};
 }
 
 void AddAscensionGuardianEventScripts()
@@ -294,5 +377,6 @@ void AddAscensionGuardianEventScripts()
     RegisterSpellScript(aura_ascension_guardian_event);
     RegisterSpellScript(spell_ascension_guardian_converted_damage);
     RegisterSpellScript(aura_ascension_guardian_converted_bleed);
+    RegisterSpellScript(spell_ascension_guardian_war_drums_echo);
     new guardian_echo();
 }

@@ -31,6 +31,8 @@
 #include <vector>
 #include <optional>
 
+namespace Area52BeastAndBlade { struct CastState; }
+
 class Unit;
 class Player;
 class GameObject;
@@ -683,6 +685,7 @@ public:
     // Script-owned snapshots live with the cast, including delayed targets. Keys are spell ids.
     // One payment per Explosive Shot application, shared with its damage casts. Negative once consumed.
     std::shared_ptr<int32> thrillRefund;
+    std::shared_ptr<Area52BeastAndBlade::CastState> BeastAndBladeState;
     void SetScriptValue(uint32 key, uint64 value) { m_scriptValues[key] = value; }
     uint64 GetScriptValue(uint32 key) const
     {
@@ -697,6 +700,7 @@ public:
     [[nodiscard]] TriggerCastFlags GetTriggeredCastFlags() const { return _triggeredCastFlags; }
 
     [[nodiscard]] SpellSchoolMask GetSpellSchoolMask() const { return m_spellSchoolMask; }
+    void SetSpellSchoolMask(SpellSchoolMask mask) { m_spellSchoolMask = mask; }
 
  protected:
     bool HasGlobalCooldown() const;

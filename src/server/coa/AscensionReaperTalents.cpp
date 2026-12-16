@@ -1,5 +1,6 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 #include "AscensionReaperTalents.h"
+#include "AllCreatureScript.h"
 #include "CellImpl.h"
 #include "GridNotifiersImpl.h"
 #include "ObjectAccessor.h"
@@ -24,6 +25,7 @@ enum ReaperTalentSpells : uint32
     SPELL_HARVESTER_AMOUNT = 500283,
     SPELL_BLOOD_HARVEST = 504565,
     SPELL_UNDERWALK = 800797,
+    SPELL_REAPER_STEALTH_GHOST_VISUAL = 414054,
     SPELL_BEYOND_THE_VEIL = 804053,
     SPELL_BEYOND_THE_VEIL_BUFF = 560591,
     SPELL_FROM_THE_SHADOWS = 561099,
@@ -31,6 +33,7 @@ enum ReaperTalentSpells : uint32
     SPELL_REAPED_SOUL = 500363,
     SPELL_SOUL_CAPTURED = 572887,
     SPELL_SPECTRAL_WARDEN = 805716,
+    SPELL_WARDEN_OF_THE_LOST = 707116,
     SPELL_SOUL_SPLINTERS = 805719,
     SPELL_SOUL_SPLINTER = 805720,
     SPELL_PAINBRINGER = 680995,
@@ -45,6 +48,7 @@ enum ReaperTalentSpells : uint32
     SPELL_SOUL_HARVEST = 573050,
     SPELL_SPIRIT_CULLING = 301986,
     SPELL_SPECTRAL_SCYTHE = 500576,
+    SPELL_SPECTRAL_SCYTHE_SUMMON = 500484,
     SPELL_FATESEALER = 705442,
     SPELL_FATESEALER_PROTECTION = 705443,
     SPELL_EATER_OF_SOULS = 805181,
@@ -61,6 +65,7 @@ enum ReaperTalentSpells : uint32
     SPELL_TORMENTED_SOULS = 500483,
     SPELL_WEAKENED_SOUL = 803433,
     SPELL_LIFE_TAP = 706788,
+    SPELL_SPECTRAL_SMASH = 500492,
     SPELL_DOMINION = 803999,
     SPELL_DOMINION_ARMOR = 804000,
     SPELL_DARK_SOUL_STAMINA = 707091,
@@ -471,6 +476,17 @@ struct npc_ascension_reaper_spectral_warden : public ScriptedAI
 {
     explicit npc_ascension_reaper_spectral_warden(Creature* creature) : ScriptedAI(creature) { }
 
+    void UpdateAI(uint32) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        if (!me->GetCurrentSpell(CURRENT_MELEE_SPELL) && !me->HasUnitState(UNIT_STATE_CASTING))
+            me->CastSpell(me->GetVictim(), SPELL_SPECTRAL_SMASH, false);
+
+        DoMeleeAttackIfReady();
+    }
+
     void DamageDealt(Unit*, uint32& damage, DamageEffectType, SpellSchoolMask) override
     {
         if (!damage)
@@ -539,8 +555,11 @@ private:
     Unit* OwnerTarget(Player* owner) const
     {
         Unit* target = owner->GetVictim();
+        if (target && !owner->IsInCombatWith(target))
+            target = nullptr;
         if (!target)
-            target = owner->GetSelectedUnit();
+            if (Unit* selected = owner->GetSelectedUnit(); selected && owner->IsInCombatWith(selected))
+                target = selected;
         if (!target || !me->IsValidAttackTarget(target))
         {
             Unit* nearest = me->SelectNearestTarget(SpectralReaperSearchRange);
@@ -591,6 +610,43 @@ public:
     }
 };
 
+class reaper_spectral_threat_redirect : public PlayerScript
+{
+public:
+    reaper_spectral_threat_redirect() : PlayerScript("reaper_spectral_threat_redirect",
+        {PLAYERHOOK_ON_AFTER_GUARDIAN_INIT_STATS_FOR_LEVEL}) { }
+
+    void OnPlayerAfterGuardianInitStatsForLevel(Player* player, Guardian* guardian) override
+    {
+        if (!player || player->getClass() != CLASS_REAPER || !guardian)
+            return;
+        if (guardian->GetEntry() == NPC_SPECTRAL_WARDEN)
+            guardian->GetThreatMgr().RegisterRedirectThreat(SPELL_SPECTRAL_WARDEN, player->GetGUID(), 100);
+        else if (guardian->GetEntry() == NPC_SPECTRAL_SCYTHE)
+            guardian->GetThreatMgr().RegisterRedirectThreat(SPELL_SPECTRAL_SCYTHE_SUMMON, player->GetGUID(), 100);
+    }
+};
+
+class reaper_spectral_summon_owner_auras : public AllCreatureScript
+{
+public:
+    reaper_spectral_summon_owner_auras() : AllCreatureScript("reaper_spectral_summon_owner_auras") { }
+
+    void OnCreatureAddWorld(Creature* creature) override
+    {
+        if (creature->GetEntry() != NPC_SPECTRAL_WARDEN && creature->GetEntry() != NPC_SPECTRAL_SCYTHE)
+            return;
+
+        Unit* owner = creature->GetOwner();
+        Player* player = owner ? owner->ToPlayer() : nullptr;
+        if (!player || player->getClass() != CLASS_REAPER)
+            return;
+
+        if (Aura* wardenOfTheLost = player->GetOwnedAura(SPELL_WARDEN_OF_THE_LOST, player->GetGUID()))
+            wardenOfTheLost->UpdateTargetMap(player);
+    }
+};
+
 class reaper_talent_events : public UnitScript
 {
 public:
@@ -604,6 +660,13 @@ public:
             aura->GetCasterGUID() != player->GetGUID() ||
             (aura->GetId() != SPELL_UNDERWALK && aura->GetId() != SPELL_BEYOND_THE_VEIL))
             return;
+
+        if (aura->GetId() == SPELL_UNDERWALK)
+            if (Aura* spiritWorld = player->AddAura(SPELL_REAPER_STEALTH_GHOST_VISUAL, player))
+            {
+                spiritWorld->SetMaxDuration(-1);
+                spiritWorld->SetDuration(-1);
+            }
 
         if (player->HasAura(SPELL_UNDERWALK, player->GetGUID()) &&
             player->HasAura(SPELL_BEYOND_THE_VEIL, player->GetGUID()) &&
@@ -622,6 +685,8 @@ public:
 
         if (aura->GetId() == SPELL_UNDERWALK || aura->GetId() == SPELL_BEYOND_THE_VEIL)
             player->RemoveAurasDueToSpell(SPELL_BEYOND_THE_VEIL_BUFF, player->GetGUID());
+        if (aura->GetId() == SPELL_UNDERWALK)
+            player->RemoveAurasDueToSpell(SPELL_REAPER_STEALTH_GHOST_VISUAL, player->GetGUID());
 
         if (!player->IsAlive() || !player->IsInWorld() || mode == AURA_REMOVE_BY_DEATH)
             return;
@@ -700,5 +765,7 @@ void AddSC_AscensionReaperTalents()
     RegisterCreatureAI(npc_ascension_reaper_spectral_warden);
     RegisterCreatureAI(npc_ascension_reaper_spectral_reaper);
     new reaper_spectral_guardian_stats();
+    new reaper_spectral_threat_redirect();
+    new reaper_spectral_summon_owner_auras();
     new reaper_talent_events();
 }

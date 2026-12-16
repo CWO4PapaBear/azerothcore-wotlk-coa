@@ -220,7 +220,7 @@ char const* Restore(Player* player, uint64 id, bool deleted)
     if (shared && !Area52::Wallet::FlushPending(*player))
         return "UNKNOWN";
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    MailDraft draft("Recovered item", "Your recovered item is enclosed.");
+    MailDraft draft(ITEM_RECOVERY_MAIL_SUBJECT, "Your recovered item is enclosed.");
     item->SaveToDB(trans);
     draft.AddItem(item.release());
     auto staged = draft.StageMailTo(trans, player->GetGUID().GetCounter(), MailSender(MAIL_NORMAL, 0, MAIL_STATIONERY_GM));

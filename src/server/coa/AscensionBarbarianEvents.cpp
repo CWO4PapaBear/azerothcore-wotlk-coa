@@ -1,6 +1,7 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
 #include "AscensionBarbarianCompletion.h"
+#include "Creature.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "Random.h"
@@ -20,6 +21,12 @@ using namespace AscensionBarbarian;
 bool Damage(ProcEventInfo const& event)
 {
     return event.GetDamageInfo() && event.GetDamageInfo()->GetDamage();
+}
+
+bool TrainingDummyHit(ProcEventInfo const& event)
+{
+    Creature const* target = event.GetActionTarget() ? event.GetActionTarget()->ToCreature() : nullptr;
+    return event.GetDamageInfo() && target && target->GetScriptName() == "npc_training_dummy";
 }
 
 bool Direct(ProcEventInfo const& event)
@@ -42,9 +49,13 @@ bool Ranged(ProcEventInfo const& event)
 
 int32 OutrageExtension(Player* player)
 {
-    int32 step = sSpellMgr->AssertSpellInfo(560016)->Effects[EFFECT_0].CalcValue(player);
-    player->ApplySpellMod(560016, SPELLMOD_EFFECT1, step);
-    return step;
+    return sSpellMgr->AssertSpellInfo(560016)->Effects[EFFECT_0].CalcValue(player);
+}
+
+void RefreshChallengeHealthStates(Unit* target)
+{
+    target->ModifyAuraState(AURA_STATE_HEALTHLESS_20_PERCENT, target->HealthBelowPct(20));
+    target->ModifyAuraState(AuraStateType(ASCENSION_TARGET_HEALTH_ABOVE_80_PERCENT), target->HealthAbovePct(80));
 }
 
 void Bleed(Unit* owner, Unit* target, uint32 id, uint32 damage, uint32 percent)
@@ -126,6 +137,20 @@ class aura_ascension_barbarian_event : public AuraScript
         aura->SetDuration(duration);
     }
 
+    void ExtendBudget(int32 amount, int32 budget)
+    {
+        Aura* aura = GetAura();
+        if (!aura || aura->GetDuration() <= 0)
+            return;
+        int32 granted = std::min(amount, std::max(0, budget - _extensionUsed));
+        if (granted <= 0)
+            return;
+        _extensionUsed += granted;
+        int32 duration = aura->GetDuration() + granted;
+        aura->SetMaxDuration(std::max(aura->GetMaxDuration(), duration));
+        aura->SetDuration(duration);
+    }
+
     void ResetExtension(AuraEffect const* effect, AuraEffectHandleModes)
     {
         if (effect->GetEffIndex() == EFFECT_0)
@@ -152,7 +177,8 @@ class aura_ascension_barbarian_event : public AuraScript
         Unit* other = event.GetActionTarget();
         if (ale)
             return outgoing && Direct(event) &&
-                (event.GetTypeMask() & PROC_FLAG_DONE_MELEE_AUTO_ATTACK) && other != owner;
+                (event.GetTypeMask() & PROC_FLAG_DONE_MELEE_AUTO_ATTACK) &&
+                GetCaster() && other && other != owner && other->IsAlive();
         switch (id)
         {
             case 707389: return outgoing && Direct(event) && critical && Family(info, 0, 1024);
@@ -198,9 +224,9 @@ class aura_ascension_barbarian_event : public AuraScript
             case 805821: return !outgoing && Damage(event) && owner->GetHealthPct() <= 35.0f;
             case 704240: return outgoing && Direct(event) && (sid == 800628 || sid == 355597);
             case 500061: return event.GetHealInfo() && event.GetHealInfo()->GetTarget() == owner &&
-                event.GetHealInfo()->GetEffectiveHeal() && Ancestor(player);
+                event.GetHealInfo()->GetHeal() && Ancestor(player);
             case 801759:
-            case 803499: return outgoing && Damage(event) && critical &&
+            case 803499: return outgoing && (Damage(event) || TrainingDummyHit(event)) && critical &&
                 (event.GetSchoolMask() & SPELL_SCHOOL_MASK_NORMAL);
             case 804141: return outgoing && info && Ranged(event) && sid != 520518 &&
                 !(event.GetTypeMask() & PROC_FLAG_DONE_RANGED_AUTO_ATTACK) && event.GetProcSpell() &&
@@ -259,6 +285,8 @@ class aura_ascension_barbarian_event : public AuraScript
                     previous->RemoveAurasDueToSpell(803908, owner->GetGUID());
                 }
                 _challenge = other->GetGUID();
+                if (other->IsAlive())
+                    RefreshChallengeHealthStates(other);
                 cast(other->HealthAbovePct(80) ? 803908 : 801753, false);
                 break;
             case 573256: cast(560821); break;
@@ -302,10 +330,10 @@ class aura_ascension_barbarian_event : public AuraScript
             case 500061:
                 if (Unit* pet = Ancestor(player))
                     owner->CastCustomSpell(500534, SPELLVALUE_BASE_POINT0,
-                        int32(uint64(event.GetHealInfo()->GetEffectiveHeal()) * 30 / 100), pet, TRIGGERED_FULL_MASK);
+                        int32(uint64(event.GetHealInfo()->GetHeal()) * 30 / 100), pet, TRIGGERED_FULL_MASK);
                 break;
             case 801759:
-            case 803499: ExtendLimited(OutrageExtension(player), owner->HasAura(300497) ? 20000 : 10000); break;
+            case 803499: ExtendBudget(OutrageExtension(player), owner->HasAura(300497) ? 20000 : 10000); break;
             case 804141:
             {
                 float chance = 20.0f;
@@ -321,7 +349,7 @@ class aura_ascension_barbarian_event : public AuraScript
             case 573224:
             case 573225:
             case 573077:
-                if (Unit* caster = GetCaster())
+                if (Unit* caster = GetCaster(); caster && other && other->IsAlive())
                 {
                     uint32 child = GetSpellInfo()->Effects[EFFECT_0].TriggerSpell;
                     SpellInfo const* helper = sSpellMgr->GetSpellInfo(child);
@@ -329,7 +357,7 @@ class aura_ascension_barbarian_event : public AuraScript
                         helper ? helper->Effects[EFFECT_0].CalcValue(caster) : 0;
                     int32 value = base + int32(caster->GetTotalAttackPowerValue(BASE_ATTACK) * 0.2f);
                     owner->CastCustomSpell(805785, SPELLVALUE_BASE_POINT0, value, other,
-                        TRIGGERED_FULL_MASK, nullptr, GetEffect(EFFECT_0), caster->GetGUID());
+                        TRIGGERED_FULL_MASK, nullptr, GetEffect(EFFECT_0), owner->GetGUID());
                 }
                 break;
             default: break;
@@ -350,19 +378,34 @@ class spell_ascension_barbarian_conversion : public SpellScript
 {
     PrepareSpellScript(spell_ascension_barbarian_conversion);
 
+    int32 Value(SpellEffIndex index)
+    {
+        return GetSpellValue()->EffectBasePoints[index] + (GetSpellInfo()->Effects[index].DieSides ? 1 : 0);
+    }
+
+    bool Heals(SpellEffIndex index)
+    {
+        return GetSpellInfo()->Effects[index].Effect == SPELL_EFFECT_HEAL;
+    }
+
     void Convert(SpellEffIndex index)
     {
         PreventHitDefaultEffect(index);
-        int32 value = GetSpellValue()->EffectBasePoints[index] + (GetSpellInfo()->Effects[index].DieSides ? 1 : 0);
-        if (GetSpellInfo()->Effects[index].Effect == SPELL_EFFECT_HEAL)
-            SetHitHeal(std::max(0, value));
-        else
-            SetHitDamage(std::max(0, value));
+        if (!Heals(index))
+            SetHitDamage(std::max(0, Value(index)));
+    }
+
+    void Heal(SpellEffIndex index)
+    {
+        if (Heals(index))
+            SetHitHeal(std::max(0, Value(index)));
     }
 
     void Register() override
     {
         OnEffectLaunchTarget += SpellEffectFn(spell_ascension_barbarian_conversion::Convert,
+            EFFECT_0, SPELL_EFFECT_ANY);
+        OnEffectHitTarget += SpellEffectFn(spell_ascension_barbarian_conversion::Heal,
             EFFECT_0, SPELL_EFFECT_ANY);
     }
 };
@@ -420,6 +463,20 @@ private:
     }
 };
 
+class barbarian_body_builder : public PlayerScript
+{
+public:
+    barbarian_body_builder() : PlayerScript("barbarian_body_builder",
+        {PLAYERHOOK_ON_AFTER_UPDATE_ATTACK_POWER_AND_DAMAGE}) { }
+
+    void OnPlayerAfterUpdateAttackPowerAndDamage(Player* player, float&, float&, float& attackPowerMod, float&,
+        bool ranged) override
+    {
+        if (!ranged)
+            attackPowerMod += BodyBuilderAttackPowerCorrection(player);
+    }
+};
+
 class barbarian_thanes_grip : public PlayerScript
 {
 public:
@@ -446,5 +503,6 @@ void AddAscensionBarbarianEventScripts()
     RegisterSpellScript(aura_ascension_barbarian_bleed);
     new barbarian_grisly_meal();
     new barbarian_killing_spree();
+    new barbarian_body_builder();
     new barbarian_thanes_grip();
 }

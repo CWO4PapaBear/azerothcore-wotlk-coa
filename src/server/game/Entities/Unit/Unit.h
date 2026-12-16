@@ -32,6 +32,7 @@
 #include "UnitDefines.h"
 #include "UnitUtils.h"
 #include <boost/container/flat_map.hpp>
+#include <cmath>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -50,7 +51,13 @@ static constexpr uint32 infinityCooldownDelayCheck = 0x4D3F6400; // MONTH*IN_MIL
 
 struct CharmInfo;
 struct FactionTemplateEntry;
+struct SpellRangeEntry;
 struct SpellValue;
+
+namespace AscensionBattlegroundBracketsPolicy
+{
+    struct StatTermFactors;
+}
 
 class AuraApplication;
 class Aura;
@@ -348,6 +355,7 @@ private:
     uint32 m_resist;
     uint32 m_block;
     uint32 m_cleanDamage;
+    uint32 m_damageBeforeTakenMods = 0;
     uint32 m_hitMask;
 
     // amalgamation constructor (used for proc)
@@ -380,6 +388,7 @@ public:
     [[nodiscard]] uint32 GetHitMask() const;
     void AddHitMask(uint32 hitMask) { m_hitMask |= hitMask; }
     [[nodiscard]] uint32 GetUnmitigatedDamage() const;
+    [[nodiscard]] uint32 GetDamageBeforeTakenMods() const { return m_damageBeforeTakenMods; }
 };
 
 class HealInfo
@@ -491,6 +500,7 @@ struct CalcDamageInfo
     {
         uint32 damageSchoolMask;
         uint32 damage;
+        uint32 damageBeforeTakenMods = 0;
         uint32 absorb;
         uint32 resist;
     } damages[MAX_ITEM_PROTO_DAMAGES];
@@ -511,7 +521,8 @@ struct SpellNonMeleeDamage
 {
     SpellNonMeleeDamage(Unit* _attacker, Unit* _target, SpellInfo const* _spellInfo, uint32 _schoolMask)
         : target(_target), attacker(_attacker), spellInfo(_spellInfo), damage(0), overkill(0), schoolMask(_schoolMask),
-          absorb(0), resist(0), physicalLog(false), unused(false), blocked(0), HitInfo(0), cleanDamage(0)
+          absorb(0), resist(0), physicalLog(false), unused(false), blocked(0), HitInfo(0), cleanDamage(0),
+          reflected(false), reflectionSource(nullptr)
     {}
 
     Unit* target;
@@ -528,6 +539,8 @@ struct SpellNonMeleeDamage
     uint32 HitInfo;
     // Used for help
     uint32 cleanDamage;
+    bool reflected;
+    Unit* reflectionSource;
 };
 
 struct SpellPeriodicAuraLogInfo
@@ -1109,7 +1122,8 @@ public:
 
     // Unit level methods
     [[nodiscard]] uint8 GetLevel() const { return uint8(GetUInt32Value(UNIT_FIELD_LEVEL)); }
-    uint8 getLevelForTarget(WorldObject const* /*target*/) const override { return GetLevel(); }
+    uint8 getLevelForTarget(WorldObject const* target) const override;
+    [[nodiscard]] uint8 getRewardLevelForTarget(WorldObject const* target) const;
     void SetLevel(uint8 lvl, bool showLevelChange = true);
 
     // Health methods
@@ -1257,12 +1271,14 @@ public:
 
     // Calculate methods
     uint32 CalculateDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, uint8 itemDamagesMask = 0,
-        Unit* victim = nullptr);
+        Unit* victim = nullptr, AscensionBattlegroundBracketsPolicy::StatTermFactors const* statTerms = nullptr);
     virtual void CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage, uint8 damageIndex = 0) = 0;
     void CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType = BASE_ATTACK, const bool sittingVictim = false);
     void CalculateSpellDamageTaken(SpellNonMeleeDamage* damageInfo, int32 damage, SpellInfo const* spellInfo, WeaponAttackType attackType = BASE_ATTACK, bool crit = false);
     int32 CalculateSpellDamage(Unit const* target, SpellInfo const* spellProto, uint8 effect_index, int32 const* basePoints = nullptr) const;
     float CalculateDefaultCoefficient(SpellInfo const* spellInfo, DamageEffectType damagetype) const;
+
+    int32 GetRendAndTearBonus(Unit const* victim, SpellEffIndex effectIndex) const;
 
     // Melee damage bonus
     uint32 MeleeDamageBonusDone(Unit* pVictim, uint32 damage, WeaponAttackType attType, SpellInfo const* spellProto = nullptr, SpellSchoolMask damageSchoolMask = SPELL_SCHOOL_MASK_NORMAL);
@@ -1276,6 +1292,9 @@ public:
     float SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, DamageEffectType damagetype);
     float GetSpellAttackPowerCoefficientMultiplier(SpellInfo const* spellInfo, bool periodic) const;
     float GetSpellAttackPowerCoefficientFlatBonus(SpellInfo const* spellInfo) const;
+    // Ascension's server-side coefficient and damage-by-victim spell modifiers (SPELLMOD_AP_COEFFICIENT and on)
+    float ApplyAscensionCoefficientMods(SpellInfo const* spellInfo, bool periodic, bool attackPower, float coeff) const;
+    void ApplyAscensionVictimDamageMods(SpellInfo const* spellInfo, Unit const* victim, float& damage) const;
     float GetSpellPowerCoefficientFlatBonus(SpellInfo const* spellInfo) const;
     uint32 SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uint32 pdamage, DamageEffectType damagetype, uint8 effIndex, float TotalMod = 0.0f, uint32 stack = 1);
     uint32 SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uint32 pdamage, DamageEffectType damagetype, uint8 effIndex, float TotalMod, uint32 stack, float* agilityDamage);
@@ -1531,6 +1550,7 @@ public:
     [[nodiscard]] bool HasAuraTypeWithMiscvalue(AuraType auratype, int32 miscvalue) const;
     bool HasAuraTypeWithAffectMask(AuraType auratype, SpellInfo const* affectedSpell) const;
     [[nodiscard]] bool HasDurationShorteningPeriodicHaste(SpellInfo const* affectedSpell) const;
+    [[nodiscard]] float GetPeriodicHasteMultiplier(SpellInfo const* affectedSpell) const;
     [[nodiscard]] bool HasAuraTypeWithValue(AuraType auratype, int32 value) const;
     [[nodiscard]] bool HasAuraTypeWithTriggerSpell(AuraType auratype, uint32 triggerSpell) const;
     bool HasNegativeAuraWithInterruptFlag(uint32 flag, ObjectGuid guid = ObjectGuid::Empty);
@@ -1559,6 +1579,7 @@ public:
     [[nodiscard]] int32 GetMaxNegativeAuraModifier(AuraType auraType, std::function<bool(AuraEffect const*)> const& predicate) const;
 
     [[nodiscard]] int32 GetTotalAuraModifierByMiscMask(AuraType auratype, uint32 misc_mask) const;
+    [[nodiscard]] int32 GetTotalCritDamageBonusAuraModifier(uint32 schoolMask, SpellDmgClass dmgClass) const;
     [[nodiscard]] float GetTotalAuraMultiplierByMiscMask(AuraType auratype, uint32 misc_mask) const;
     [[nodiscard]] float GetHealthBasedDamageTakenMultiplier() const;
     [[nodiscard]] float GetAscensionNormalTuningDamageMultiplier(Unit const* victim, uint32 schoolMask) const;
@@ -1639,9 +1660,11 @@ public:
     void InterruptNonMeleeSpells(bool withDelayed, uint32 spellid = 0, bool withInstant = true, bool bySelf = false);
 
     // target dependent range checks
-    float GetSpellMaxRangeForTarget(Unit const* target, SpellInfo const* spellInfo) const;
-    float GetSpellMinRangeForTarget(Unit const* target, SpellInfo const* spellInfo) const;
-    bool IgnoresSpellMinRange(SpellInfo const* spellInfo) const;
+    float GetSpellMaxRangeForTarget(Unit const* target, SpellInfo const* spellInfo,
+        SpellRangeEntry const* rangeOverride = nullptr) const;
+    float GetSpellMinRangeForTarget(Unit const* target, SpellInfo const* spellInfo,
+        SpellRangeEntry const* rangeOverride = nullptr) const;
+    bool IgnoresSpellMinRange(SpellInfo const* spellInfo, SpellRangeEntry const* rangeOverride = nullptr) const;
 
     // Spell interrupt
     [[nodiscard]] uint32 GetInterruptMask() const { return m_interruptMask; }
@@ -2114,6 +2137,25 @@ public:
     void ExecuteDelayedUnitRelocationEvent();
     void ExecuteDelayedUnitAINotifyEvent();
 
+    [[nodiscard]] float GetBattlegroundOutputRatio() const { return m_ascensionBgOutputRatio; }
+    void SetBattlegroundOutputRatio(float ratio) { m_ascensionBgOutputRatio = ratio; }
+    [[nodiscard]] uint8 GetBattlegroundLiftLevel() const { return m_ascensionBgLiftLevel; }
+    void SetBattlegroundLiftLevel(uint8 level) { m_ascensionBgLiftLevel = level; }
+    [[nodiscard]] float GetBattlegroundArmorLift() const { return m_ascensionBgArmorLift; }
+    void SetBattlegroundArmorLift(float armor) { m_ascensionBgArmorLift = armor; }
+    [[nodiscard]] uint32 GetArmorWithoutBattlegroundLift() const
+    {
+        uint32 const armor = GetArmor();
+        if (m_ascensionBgArmorLift <= 0.0f)
+            return armor;
+        float const effectiveLift = m_ascensionBgArmorLift *
+            GetPctModifierValue(UNIT_MOD_ARMOR, BASE_PCT) *
+            GetPctModifierValue(UNIT_MOD_ARMOR, TOTAL_PCT);
+        long const rounded = effectiveLift > 0.0f ? std::lround(effectiveLift) : 0L;
+        uint32 const remove = rounded > 0L ? static_cast<uint32>(rounded) : 0u;
+        return armor > remove ? armor - remove : 0u;
+    }
+
     void BuildHeartBeatMsg(WorldPacket* data) const;
     void BuildMovementPacket(ByteBuffer* data) const;
 
@@ -2312,6 +2354,10 @@ private:
 
     typedef std::unordered_map<uint64 /*visibleFlag(uint32) + updateType(uint8)*/, BuildValuesCachedBuffer>  ValuesUpdateCache;
     ValuesUpdateCache _valuesUpdateCache;
+
+    float m_ascensionBgOutputRatio = 1.0f;
+    uint8 m_ascensionBgLiftLevel = 0;
+    float m_ascensionBgArmorLift = 0.0f;
 };
 
 namespace Acore
