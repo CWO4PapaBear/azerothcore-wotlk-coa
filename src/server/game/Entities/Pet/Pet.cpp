@@ -20,6 +20,7 @@
 #include "../../../coa/AscensionFreePick.h"
 #include "../../../coa/AscensionPetOwnership.h"
 #include "../../../coa/AscensionTamingData.h"
+#include "PetAI.h"
 #include "AreaDefines.h"
 #include "ArenaSpectator.h"
 #include "CharmInfo.h"
@@ -140,6 +141,7 @@ void Pet::RemoveFromWorld()
     ///- Remove the pet from the accessor
     if (IsInWorld())
     {
+        UnregisterGameEventHook();
         ///- Don't call the function for Creature, normal mobs + totems go in a different storage
         Unit::RemoveFromWorld();
         GetMap()->GetObjectsStore().Remove<Creature>(GetGUID());
@@ -394,6 +396,7 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
     }
 
     SetReactState(petInfo->ReactState);
+    m_charmInfo->SetPlayerReactState(petInfo->ReactState);
     SetCanModifyStats(true);
 
     // set current pet as current
@@ -2108,6 +2111,8 @@ bool Pet::removeSpell(uint32 spell_id, bool learn_prev, bool clear_ab)
     else
         itr->second.state = PETSPELL_REMOVED;
 
+    std::erase(m_autospells, spell_id);
+
     RemoveAurasDueToSpell(spell_id);
 
     uint32 talentCost = GetTalentSpellCost(spell_id);
@@ -2405,6 +2410,11 @@ void Pet::ToggleAutocast(SpellInfo const* spellInfo, bool apply)
             }
         }
     }
+
+    // CoA: Windpelt's autocast decides whether the Air Elemental chases to range or into melee
+    if (spellInfo->Id == COA_AIR_ELEMENTAL_WINDPELT && GetStockPetEntry(GetEntry()) == ENTRY_COA_AIR_ELEMENTAL)
+        if (PetAI* ai = dynamic_cast<PetAI*>(AI()))
+            ai->RefreshChaseRange();
 }
 
 bool Pet::IsPermanentPetFor(Player* owner) const

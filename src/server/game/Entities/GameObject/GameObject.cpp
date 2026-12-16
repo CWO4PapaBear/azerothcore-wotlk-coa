@@ -20,6 +20,7 @@
 #include "BattlegroundAV.h"
 #include "CellImpl.h"
 #include "CreatureAISelector.h"
+#include "CtfBattlegroundData.h"
 #include "DisableMgr.h"
 #include "GameObjectAI.h"
 #include "GameObjectModel.h"
@@ -101,6 +102,8 @@ GameObject::~GameObject()
 
 bool GameObject::AIM_Initialize()
 {
+    UnregisterGameEventHook();
+
     if (m_AI)
         delete m_AI;
 
@@ -110,7 +113,41 @@ bool GameObject::AIM_Initialize()
         return false;
 
     m_AI->InitializeAI();
+    UpdateGameEventHookRegistration();
     return true;
+}
+
+void GameObject::UpdateGameEventHookRegistration()
+{
+    bool const shouldRegister = IsInWorld() && AI() && AI()->HasGameEventHooks();
+    if (shouldRegister == m_registeredGameEventHook)
+        return;
+
+    Map* map = FindMap();
+    if (!map)
+        return;
+
+    if (shouldRegister)
+    {
+        map->RegisterGameEventGameObject(GetGUID());
+        m_registeredGameEventHook = true;
+    }
+    else
+    {
+        map->UnregisterGameEventGameObject(GetGUID());
+        m_registeredGameEventHook = false;
+    }
+}
+
+void GameObject::UnregisterGameEventHook()
+{
+    if (!m_registeredGameEventHook)
+        return;
+
+    if (Map* map = FindMap())
+        map->UnregisterGameEventGameObject(GetGUID());
+
+    m_registeredGameEventHook = false;
 }
 
 std::string const& GameObject::GetAIName() const
@@ -175,6 +212,7 @@ void GameObject::AddToWorld()
         EnableCollision(GetGoState() == GO_STATE_READY || IsTransport()); // pussywizard: this startOpen is unneeded here, collision depends entirely on GOState
 
         WorldObject::AddToWorld();
+        UpdateGameEventHookRegistration();
 
         loot.sourceWorldObjectGUID = GetGUID();
 
@@ -206,6 +244,8 @@ void GameObject::RemoveFromWorld()
         {
             linkedTrap->Delete();
         }
+
+        UnregisterGameEventHook();
 
         WorldObject::RemoveFromWorld();
 
@@ -896,7 +936,7 @@ void GameObject::Update(uint32 diff)
                 m_respawnTime = GameTime::GetGameTime().count() + dynamicRespawnDelay;
 
                 // if option not set then object will be saved at grid unload
-                if (GetMap()->IsDungeon())
+                if (GetMap()->IsDungeon() || sWorld->getBoolConfig(CONFIG_SAVE_RESPAWN_TIME_IMMEDIATELY))
                     SaveRespawnTime();
 
                 DestroyForVisiblePlayers(); // xinef: old UpdateObjectVisibility();
@@ -1818,7 +1858,10 @@ void GameObject::Use(Unit* user)
                                     SetLootState(GO_JUST_DEACTIVATED);
                                 }
                                 else
+                                {
+                                    sScriptMgr->OnPlayerOpenWaterFishingCatch(player, this, zoneSkill);
                                     player->SendLoot(GetGUID(), LOOT_FISHING);
+                                }
                             }
                             else // else: junk
                                 player->SendLoot(GetGUID(), LOOT_FISHING_JUNK);
@@ -2044,7 +2087,7 @@ void GameObject::Use(Unit* user)
                             {
                                 case 179785:                        // Silverwing Flag
                                 case 179786:                        // Warsong Flag
-                                    if (bg->GetBgTypeID(true) == BATTLEGROUND_WS)
+                                    if (Ctf::IsCaptureTheFlagType(bg->GetBgTypeID(true)))
                                         bg->EventPlayerClickedOnFlag(player, this);
                                     break;
                                 case 184142:                        // Netherstorm Flag

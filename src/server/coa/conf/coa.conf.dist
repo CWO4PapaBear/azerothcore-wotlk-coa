@@ -57,10 +57,11 @@ CoA.LevelBoostNpc.RuneOfDescensionReward = 2000000
 # Log each consumed extension packet during protocol discovery.
 CoA.LogConsumedPackets = 1
 
-# Realm Bound Bazaar Tokens from the Elite Warchest (2977351). The 1500 Bazaar Tokens (975001) it holds are
-# counted as a per-account reserve: purchases use the reserve first, and tokens can only be traded, mailed to
-# another account, auctioned or put in a guild bank while the account keeps at least the reserve. Mail between
-# the account's own characters is free. Farmed tokens above the reserve stay tradeable.
+# Realm Bound Bazaar Tokens from the Elite Warchest (2977351) and the Daily Login Reward. The 1500 Bazaar Tokens
+# (975001) the warchest holds and the reward's tokens are counted as a per-account reserve: purchases use the
+# reserve first, and tokens can only be traded, mailed to another account, auctioned or put in a guild bank while
+# the account keeps at least the reserve. Mail between the account's own characters is free. Refunded tokens come
+# back into the reserve. Farmed tokens above the reserve stay tradeable.
 CoA.BazaarTokens.WarchestRealmBound = 1
 
 CoA.BazaarTokens.HourlyCap.Amount = 0
@@ -156,12 +157,12 @@ CoA.MonsterResistance.MaxReductionPct = 75.0
 # 0 - the previous player_class_stats curve without race adjustments (default).
 CoA.ClassLevelSixtyStats.Enable = 0
 
-# Resilient Constitution (spell 552011), the class passive that lowers damage from players and their pets.
-# DamageReductionPct lowers every hit; CriticalReductionPct lowers critical hits again on top of it, so 50 and 20
-# leave 50% of a normal hit and 40% of a critical one. A player's pet gets PetSharePct percent of both reductions
+# Resilient Constitution (spell 560034), the class passive that lowers damage from players and their pets.
+# DamageReductionPct lowers every hit; CriticalReductionPct lowers critical hits again on top of it, so 50 and 25
+# leave 50% of a normal hit and 37.5% of a critical one. A player's pet gets PetSharePct percent of both reductions
 # through its owner's aura. Values are percentages from 0 to 100; higher values are capped at 100.
 CoA.ResilientConstitution.DamageReductionPct = 50
-CoA.ResilientConstitution.CriticalReductionPct = 20
+CoA.ResilientConstitution.CriticalReductionPct = 25
 CoA.ResilientConstitution.PetSharePct = 85
 
 # Wardrobe, outfits, vanity and mount/companion collections for characters played by bots.
@@ -390,6 +391,210 @@ HighRisk.GearChance = 50
 HighRisk.ResourceChance = 50
 HighRisk.GoldChance = 50
 
+#    HighRisk.Materials.MiningChance
+#    HighRisk.Materials.HerbalismChance
+#    HighRisk.Materials.SkinningChance
+#    HighRisk.Materials.DisenchantRareChance
+#    HighRisk.Materials.DisenchantEpicChance
+#        Description: Percent chance (0-100) to obtain High-Risk crafting materials from gathering and
+#                     Bloodforged disenchanting. Gathering drops Homicite Ore (1303752, mining),
+#                     Blightroot (1303738, herbalism) and Feralhide (1303743, skinning) only in the
+#                     open world of the eight level-60 endgame zones (Western Plaguelands, Eastern
+#                     Plaguelands, Burning Steppes, Blasted Lands, Azshara, Winterspring, Un'Goro
+#                     Crater and Silithus) while in High-Risk or War Mode (outside PvE mode).
+#                     Echoes of Blood (1303734) drops when disenchanting rare or epic Bloodforged
+#                     weapons or armor in any mode and zone. Reloaded on .reload config.
+#        Default:     70 (MiningChance)
+#                     70 (HerbalismChance)
+#                     30 (SkinningChance)
+#                     30 (DisenchantRareChance)
+#                     40 (DisenchantEpicChance)
+
+HighRisk.Materials.MiningChance = 70
+HighRisk.Materials.HerbalismChance = 70
+HighRisk.Materials.SkinningChance = 30
+HighRisk.Materials.DisenchantRareChance = 30
+HighRisk.Materials.DisenchantEpicChance = 40
+
+###################################################################################################
+# BATTLEGROUND BRACKETS
+#
+#    CoA.Battleground.WideBrackets.Enable
+#        Description: Merge the stock ten-level battleground brackets below level 60 into the wider
+#                     brackets of CoA.Battleground.WideBrackets.Ranges. Arenas and the brackets from
+#                     level 60 up keep their stock ranges. Read at startup only.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled, stock brackets)
+
+CoA.Battleground.WideBrackets.Enable = 1
+
+#    CoA.Battleground.WideBrackets.Ranges
+#        Description: Comma-separated, ascending level ranges between 1 and 59. Each range must hold
+#                     whole stock brackets (10-19, 20-29, ...) and keep the same lead bracket on every
+#                     battleground. An invalid value logs an error and keeps the stock brackets. Read at
+#                     startup only.
+#        Default:     "10-29,30-49,50-59"
+
+CoA.Battleground.WideBrackets.Ranges = "10-29,30-49,50-59"
+
+#    CoA.Battleground.WideBrackets.MaxLiftLevels
+#        Description: Most levels the health lift and output scaling bridge for a player or pet below the
+#                     bracket top. Combat rolls still use the bracket top. Read at startup only.
+#        Default:     0 - (No cap)
+#                     N - (Lift to at most own level + N)
+
+CoA.Battleground.WideBrackets.MaxLiftLevels = 0
+
+#    CoA.Battleground.WideBrackets.GearCatchUp.Enable
+#        Description: Compensate missing gear Health and Armor for lifted players below the bracket
+#                     top up to a green-gear reference budget scaled by the level gap. Read at startup
+#                     only.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+CoA.Battleground.WideBrackets.GearCatchUp.Enable = 1
+
+#    CoA.Battleground.WideBrackets.GearCatchUp.Scale
+#        Description: Multiplier applied to the reference gear Health and Armor budgets used for
+#                     wide-bracket defensive equipment catch-up. Read at startup only.
+#        Default:     1.0
+
+CoA.Battleground.WideBrackets.GearCatchUp.Scale = 1.0
+
+#    CoA.Battleground.WideBrackets.SpellParity.RaiseSpellsBelowTop
+#        Description: A player lifted to a higher level casts ranked spells (spells with higher ranks
+#                     learned at later levels). The level they are lifted to is the bracket top, or at
+#                     most MaxLiftLevels above their own level when that key is set. When one of their
+#                     direct damage or direct heal spells lands below what a player of the same class at
+#                     that level does with the rank learned by then, it is raised to that value. A lower
+#                     rank cast on purpose is raised by the same factor, so it stays proportionally
+#                     lower than the best rank. Only the spell's own base amount moves; spell power,
+#                     attack power and other bonuses keep the usual lift. Damage and heals over time,
+#                     absorb effects and pets are not changed, but an amount that a class script
+#                     derives from a changed hit or heal (a damage copy, a proc, a shield that stores a
+#                     share of the heals taken) follows it. The change does not depend on the target:
+#                     it also applies to battleground NPCs and to any other target the usual lift does
+#                     not reach, such as a friendly target of a damage spell. Applies on startup and
+#                     .reload config.
+#        Default:     0 - (Disabled, the usual lift only)
+#                     1 - (Enabled)
+
+CoA.Battleground.WideBrackets.SpellParity.RaiseSpellsBelowTop = 0
+
+#    CoA.Battleground.WideBrackets.SpellParity.LowerSpellsAboveTop
+#        Description: The other direction of RaiseSpellsBelowTop: when a lifted player's ranked direct
+#                     damage or direct heal spell lands above what a player of the same class at the
+#                     level they are lifted to does with the rank learned by then, it is lowered to that
+#                     value. The same spells, derived amounts, targets and limits apply. Applies on
+#                     startup and .reload config.
+#        Default:     0 - (Disabled, the usual lift only)
+#                     1 - (Enabled)
+
+CoA.Battleground.WideBrackets.SpellParity.LowerSpellsAboveTop = 0
+
+#    CoA.Battleground.WideBrackets.ClassTuning.FollowLiftLevel
+#        Description: Every class and specialization has passive tuning auras ("CoA Aura - ...") whose
+#                     values change with the character's level. A player lifted to a higher level in a
+#                     battleground keeps the values of their own level, so a low-level player can deal more
+#                     damage to players, take less damage from players or heal more than a player of the
+#                     same class and specialization at the level they are lifted to (a few specializations
+#                     get less). When enabled, while lifted, these damage done to players, damage taken and
+#                     healing done values are those of the level they are lifted to, up or down, and return
+#                     to their own level when they leave the battleground. Pets deal damage to players with
+#                     their owner's values. Damage done to creatures keeps the own-level value. The level
+#                     they are lifted to is the bracket top, or at most MaxLiftLevels above their own level
+#                     when that key is set. The Templar's tuning already follows the lift whatever this key
+#                     says. Applies on startup and .reload config. After a reload, a player who is already
+#                     inside a battleground keeps the previous setting until their next battleground entry,
+#                     map change or level change; players who enter afterwards get the new setting at once.
+#        Default:     0 - (Disabled, lifted players keep their own-level tuning)
+#                     1 - (Enabled)
+
+CoA.Battleground.WideBrackets.ClassTuning.FollowLiftLevel = 0
+
+#    CoA.Battleground.WideBrackets.SpellParity.MatchStatTermsToTop
+#        Description: A player lifted to a higher level in a battleground keeps the attack power, spell
+#                     power, healing power and stats of their own level, and the output ratio then
+#                     multiplies the part of a spell that comes from them, so that part can land above or
+#                     below what the same class deals at the level they are lifted to. When enabled, while
+#                     the amount of a lifted player's direct damage, direct heal or weapon strike effect on
+#                     a player, or a unit a player controls (pet, guardian, totem), of the same
+#                     battleground is calculated, and only where the output ratio scales that effect, each
+#                     of these values counts as the class has it at the level they are lifted to, up or
+#                     down, from shared level tables. A heal the output ratio does not scale only because
+#                     the spell also heals a percentage of maximum health (the Sun Cleric's Solar Prayer,
+#                     the Necromancer's Transfer Life) also counts these values at the level they are
+#                     lifted to; its percentage part and its flat points are not changed. This covers the
+#                     spell power, healing power and attack power bonuses of the server's damage and heal
+#                     bonus calculation, the weapon damage of weapon strikes with its attack power part
+#                     (and the Starcaller's arcane spell power part), and the stat terms that the class
+#                     bonus scripts add to a spell the player casts: the coefficient tables of the
+#                     Necromancer, Witch Hunter, Templar (Divine Trample, the damage of Divine Charge,
+#                     included), Witch Doctor, Sun Cleric, Cultist, Felsworn, Pyromancer, Starcaller,
+#                     Tinker, Venomancer and Knight of Xoroth, the Sun Cleric's Devotion and Justice
+#                     bonuses, the Felsworn's Ruin and Agility talent bonuses, the Primalist's Seismic
+#                     Smash and Mountain Fury bonuses, the Barbarian's Throw Weapon, Ancestral Strike,
+#                     Crush and Shattered Spear bonuses, the Bloodmage's heal and Shadow Strength
+#                     bonuses, the Chronomancer's Singularity Core bonus, the Guardian's Spiked
+#                     Reinforcement bonus and the Ranger's Quick-Witted bonus. The flat bonus of a ranked
+#                     weapon strike also takes the value of the rank the class has at that level, up or
+#                     down, as RaiseSpellsBelowTop and LowerSpellsAboveTop do for direct damage and heals,
+#                     whatever those keys say; like them, this does not depend on the target. Spells cast
+#                     by a summoned unit or device (such as the Primalist's Lesser Spirit Charge, cast by
+#                     the spirit, the Runemaster's Rift Explosion, cast by a rift clone, and the Tinker's
+#                     Overcharge: Restorative Beacon, cast by the beacon) and spells cast on behalf of
+#                     another unit keep their own-level values, as do the Witch Hunter bonuses computed
+#                     outside its table, block value, maximum health, maximum mana and combat rating
+#                     bonuses, stat terms that feed an aura amount, an absorb, a health leech or a
+#                     resource effect, stat terms computed by individual spell handlers, a flat bonus
+#                     that another spell passes to a weapon strike, spells whose amount is copied from
+#                     another spell, weapon damage that a shapeshift form replaces with a level-based
+#                     value, the base damage of a disarmed main hand, the ammunition damage of classes
+#                     that use ammunition and the other spells the output ratio does not scale (such as
+#                     the Templar spells it leaves out on purpose). The player's stats, health,
+#                     auto-attacks (melee swings and the ranged attacks that repeat by themselves, such as
+#                     Auto Shot and Wand), absorbs, periodic effects, the damage and heals of pets,
+#                     guardians and totems, tooltips and the character sheet are not changed. The level
+#                     they are lifted to is the bracket top, or at most MaxLiftLevels above their own
+#                     level when that key is set. This key is meant to be enabled together with
+#                     CoA.Battleground.WideBrackets.ClassTuning.FollowLiftLevel: measured with both on, a
+#                     lifted Sun Cleric's Solar Prayer heals 0.995 to 1.005 of what the same class heals
+#                     at the bracket top (lifted from levels 10 to 45 to 59), against 1.059 to 1.229 with
+#                     this key on and that key off. Applies on startup and .reload config, from the next
+#                     spell on.
+#        Default:     0 - (Disabled, the output ratio multiplies the own-level values)
+#                     1 - (Enabled)
+
+CoA.Battleground.WideBrackets.SpellParity.MatchStatTermsToTop = 0
+
+###################################################################################################
+# BATTLEGROUND CLASS TUNING
+#
+#    CoA.Battleground.Templar.DamageScale
+#        Description: Multiplier applied to Templar player and summon damage against players and
+#                     their pets inside battlegrounds (non-arena); excludes potions, and derived
+#                     damage copies (Retribution 525028, Deliverance 801456) inherit the scaled
+#                     source hit without scaling twice. Applies on startup and .reload config.
+#        Default:     0.80
+
+CoA.Battleground.Templar.DamageScale = 0.80
+
+#    CoA.Battleground.Templar.HealingScale
+#        Description: Multiplier applied to Templar healing (direct heals, HoTs, percent-health
+#                     heals, health leeches and copied heals; excludes potions) on friendly players
+#                     and their pets inside battlegrounds. Applies on startup and .reload config.
+#        Default:     0.50
+
+CoA.Battleground.Templar.HealingScale = 0.50
+
+#    CoA.Battleground.Templar.AbsorbScale
+#        Description: Multiplier applied to Templar absorb shields (such as Tome of Light and
+#                     Staffguard; excludes potions) on friendly players and their pets inside
+#                     battlegrounds. Applies on startup and .reload config.
+#        Default:     0.50
+
+CoA.Battleground.Templar.AbsorbScale = 0.50
+
 ###################################################################################################
 # RATED SOLO ARENA
 #
@@ -488,6 +693,17 @@ Ascension.PvPVendors.ReleaseStage = 1
 
 HighRisk.FelCommutation.Enable = 0
 
+#    HighRisk.FelCommutation.InsureAllSlotsByDefault
+#        Description: Fel Commutation is always on and every character starts with all equipment slots
+#                     insured (all but shirt and tabard). Players remove or re-add slots in the Fel
+#                     Commutation window; using the portal only opens the window. Each character gets all
+#                     slots once. When Fel Commutation or this setting is turned off, those characters are
+#                     reset to no slots.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+HighRisk.FelCommutation.InsureAllSlotsByDefault = 1
+
 #    HighRisk.FelCommutation.FeeMultiplier
 #        Description: Multiplier applied to the fee. The fee is one amount per death, as the client shows it:
 #                     the whole average equipped item level times the client's rate band for that level, plus
@@ -520,6 +736,7 @@ HighRisk.FelCommutation.ToggleAnywhere = 0
 #                     Fel Commutation for all equipped gear. Using the portal only opens or closes the
 #                     window. The original client still sends the switch itself when the portal is used
 #                     (its Extensions.dll raises GAMEOBJECT_USED and its Lua sends the switch packet).
+#                     Not shown while HighRisk.FelCommutation.InsureAllSlotsByDefault = 1.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 
@@ -610,9 +827,9 @@ Bloodforged.EliteHeroicUpgradePercent = 2.5
 #                     High-Risk release stage 0-8 (HighRisk.ReleaseStage). The lowest allowed
 #                     value is 57, the lowest item level of the level 60 blue items: a lower value is
 #                     raised to 57 and logged. Raid gear of released raids is not limited by it.
-#        Default:     "57 57 57 57 57 57 57 57 57"
+#        Default:     "60 60 60 60 60 60 60 60 60"
 
-Bloodforged.BlueMaxItemLevelByStage = "57 57 57 57 57 57 57 57 57"
+Bloodforged.BlueMaxItemLevelByStage = "60 60 60 60 60 60 60 60 60"
 
 #    Bloodforged.EpicMaxItemLevelByStage
 #        Description: Highest item level of an epic Bloodforged item that drops, one value per
@@ -623,9 +840,10 @@ Bloodforged.BlueMaxItemLevelByStage = "57 57 57 57 57 57 57 57 57"
 Bloodforged.EpicMaxItemLevelByStage = "61 61 64 65 70 70 70 70 70"
 
 #    Bloodforged.Level60EndgameZonesOnly
-#        Description: Bloodforged items that require level 60 drop only in Western Plaguelands,
-#                     Eastern Plaguelands, Burning Steppes, Blasted Lands, Azshara, Winterspring,
-#                     Un'Goro Crater and Silithus.
+#        Description: Bloodforged items that require level 60 or have item level 57 or higher, and
+#                     all Bloodforged gear drops for level 60 players, drop only in Western
+#                     Plaguelands, Eastern Plaguelands, Burning Steppes, Blasted Lands, Azshara,
+#                     Winterspring, Un'Goro Crater and Silithus.
 #        Default:     1 - (Enabled)
 #                     0 - (Disabled)
 
@@ -717,16 +935,25 @@ Bloodforged.EndgameRareMinRequiredLevel = 60
 #    Bloodforged.RareHiddenCachePercent
 #    Bloodforged.EpicHiddenCachePercent
 #        Description: High-Risk Hidden Caches (loot 9670 / 9671 / 9672, opened with an Ephemeral Key) add
-#                     Bloodforged items that require level 60 within the stage cap. A Hidden Cache always
-#                     gives one rare (blue) item. A Rare Hidden Cache always gives one epic and has the
-#                     two percent chances for a Heroic Bloodforged item and for raid gear of a released
-#                     raid. An Epic Hidden Cache always gives one raid item of a released raid (an epic
-#                     before any raid is released) and one epic; the two percent chances are for the raid
-#                     item to be its Heroic copy and for the epic to be a Heroic Bloodforged item.
+#                     Bloodforged items within the stage cap. A Hidden Cache always gives one rare (blue)
+#                     item that requires level Bloodforged.HiddenCacheBlueMinRequiredLevel to 60; the other
+#                     caches give items that require level 60. A Rare Hidden Cache always gives one epic
+#                     and has the two percent chances for a Heroic Bloodforged item and for raid gear of a
+#                     released raid. An Epic Hidden Cache always gives one raid item of a released raid (an
+#                     epic before any raid is released) and one epic; the two percent chances are for the
+#                     raid item to be its Heroic copy and for the epic to be a Heroic Bloodforged item.
 #        Default:     "15 5", "5 15"
 
 Bloodforged.RareHiddenCachePercent = "15 5"
 Bloodforged.EpicHiddenCachePercent = "5 15"
+
+#    Bloodforged.HiddenCacheBlueMinRequiredLevel
+#        Description: Lowest required level of the rare (blue) Bloodforged item a Hidden Cache (loot 9670)
+#                     gives; the item requires this level up to 60 and stays within
+#                     Bloodforged.BlueMaxItemLevelByStage. Values above 60 count as 60.
+#        Default:     55
+
+Bloodforged.HiddenCacheBlueMinRequiredLevel = 55
 
 #    Bloodforged.EphemeralKeyPercent
 #        Description: Percent chance for an Ephemeral Key (967680, opens a Hidden Cache) from a creature
@@ -1041,6 +1268,177 @@ CoA.CallboardContracts.TokenEnable = 1
 CoA.DungeonTuning.Enable = 1
 
 #
+#    CoA.DungeonDifficulty.Heroic.Health
+#    CoA.DungeonDifficulty.Heroic.PhysicalDamage
+#    CoA.DungeonDifficulty.Heroic.MagicDamage
+#        Description: Realm-wide difficulty of Heroic 5-man dungeons, in percent of the current
+#                     creature health, physical damage and magic damage there (100 = unchanged,
+#                     range 5-1100). Normal, raids and the open world keep their values, Mythic has
+#                     its own settings below, and creatures owned or summoned by players are never
+#                     scaled. Ascension percentage-of-max-health spells (effect 174 with
+#                     MiscValue != 1, e.g. Vicious Bite and Life Steal) are excluded from damage
+#                     scaling. Damage follows a `.reload config` at once; health applies to
+#                     creatures as they spawn, not to creatures already alive. Works whatever
+#                     CoA.DungeonTuning.Enable says. `.mythic damage N` and `.mythic health N` add
+#                     N percent on top of it, multiplied: with 100 here `.mythic damage 50` equals
+#                     150 here, with 200 here it gives 300. The defaults keep the values calibrated
+#                     on Ascension live; another value is a deliberate deviation from them.
+#        Default:     100, 100, 100
+
+CoA.DungeonDifficulty.Heroic.Health = 100
+CoA.DungeonDifficulty.Heroic.PhysicalDamage = 100
+CoA.DungeonDifficulty.Heroic.MagicDamage = 100
+
+#
+#    CoA.DungeonDifficulty.Heroic.BossHealth
+#    CoA.DungeonDifficulty.Heroic.BossPhysicalDamage
+#    CoA.DungeonDifficulty.Heroic.BossMagicDamage
+#        Description: Additional multiplier applied on top of the Heroic settings above (and `.mythic`
+#                     test tuning) for dungeon bosses only (`IsDungeonBoss()`, rank 3 /
+#                     CREATURE_ELITE_WORLDBOSS, or entries in `coa_dungeon_bosses`), in percent
+#                     (100 = unchanged, range 5-1100). Non-boss trash and summoned adds keep the
+#                     general Heroic settings. Damage follows a `.reload config` at once; health
+#                     applies to creatures spawned afterward.
+#        Default:     100, 100, 100
+
+CoA.DungeonDifficulty.Heroic.BossHealth = 100
+CoA.DungeonDifficulty.Heroic.BossPhysicalDamage = 100
+CoA.DungeonDifficulty.Heroic.BossMagicDamage = 100
+
+#
+#    CoA.DungeonDifficulty.Heroic.TrashSpellCap
+#        Description: Soft cap on spell damage cast by non-boss, non-summoned trash in Heroic
+#                     5-man dungeons, before the Heroic damage multipliers above (excess above the
+#                     cap deals one twentieth). Bosses in coa_dungeon_bosses and spells in
+#                     coa_dungeon_spell_damage are exempt. 0 disables the cap. Applies on startup
+#                     and `.reload config`.
+#        Default:     460
+
+CoA.DungeonDifficulty.Heroic.TrashSpellCap = 460
+
+#
+#    CoA.DungeonDifficulty.Heroic.MapHealth
+#    CoA.DungeonDifficulty.Heroic.MapPhysicalDamage
+#    CoA.DungeonDifficulty.Heroic.MapMagicDamage
+#        Description: Per-dungeon values for the three Heroic settings above, as "mapId:percent"
+#                     entries separated by spaces and/or ';', for example "34:150 36:120". An entry
+#                     replaces the global Heroic setting above for that map, it does not multiply
+#                     it; a kind without an entry for a map keeps the global setting above. Same
+#                     range 5-1100, plain numbers only: an entry that is malformed or not above 0
+#                     is logged as an error at load and ignored. Empty = no overrides. Heroic and
+#                     Mythic 5-man dungeon maps (55 maps, same list for both tiers):
+#                     33 Shadowfang Keep; 34 Stormwind Stockade; 36 Deadmines; 43 Wailing Caverns; 47 Razorfen Kraul;
+#                     48 Blackfathom Deeps; 70 Uldaman; 90 Gnomeregan; 109 Sunken Temple; 129 Razorfen Downs;
+#                     189 Scarlet Monastery; 209 Zul'Farrak; 229 Blackrock Spire; 230 Blackrock Depths;
+#                     269 Opening of the Dark Portal; 289 Scholomance; 329 Stratholme; 349 Maraudon;
+#                     389 Ragefire Chasm; 429 Dire Maul; 540 Hellfire Citadel: The Shattered Halls;
+#                     542 Hellfire Citadel: The Blood Furnace; 543 Hellfire Citadel: Ramparts;
+#                     545 Coilfang: The Steamvault; 546 Coilfang: The Underbog; 547 Coilfang: The Slave Pens;
+#                     552 Tempest Keep: The Arcatraz; 553 Tempest Keep: The Botanica; 554 Tempest Keep: The Mechanar;
+#                     555 Auchindoun: Shadow Labyrinth; 556 Auchindoun: Sethekk Halls; 557 Auchindoun: Mana-Tombs;
+#                     558 Auchindoun: Auchenai Crypts; 560 The Escape From Durnholde; 574 Utgarde Keep;
+#                     575 Utgarde Pinnacle; 576 The Nexus; 578 The Oculus; 585 Magister's Terrace;
+#                     595 The Culling of Stratholme; 599 Halls of Stone; 600 Drak'Tharon Keep; 601 Azjol-Nerub;
+#                     602 Halls of Lightning; 604 Gundrak; 608 Violet Hold; 619 Ahn'kahet: The Old Kingdom;
+#                     632 The Forge of Souls; 645 Blackrock Caverns; 650 Trial of the Champion; 658 Pit of Saron;
+#                     668 Halls of Reflection; 936 Vaults of the Inquisition; 937 Road to De Other Side;
+#                     1912 TorWatha.
+#        Default:     "" (none)
+
+CoA.DungeonDifficulty.Heroic.MapHealth = ""
+CoA.DungeonDifficulty.Heroic.MapPhysicalDamage = ""
+CoA.DungeonDifficulty.Heroic.MapMagicDamage = ""
+
+#
+#    CoA.DungeonDifficulty.Heroic.MapBossHealth
+#    CoA.DungeonDifficulty.Heroic.MapBossPhysicalDamage
+#    CoA.DungeonDifficulty.Heroic.MapBossMagicDamage
+#        Description: Per-dungeon values for the three Heroic boss settings above, in the same
+#                     "mapId:percent" format and range 5-1100 as `Map*`. An entry replaces the
+#                     global `Heroic.Boss*` value for that map and multiplies on top of the map's
+#                     effective Heroic value above. Empty = no overrides.
+#        Default:     "" (none)
+
+CoA.DungeonDifficulty.Heroic.MapBossHealth = ""
+CoA.DungeonDifficulty.Heroic.MapBossPhysicalDamage = ""
+CoA.DungeonDifficulty.Heroic.MapBossMagicDamage = ""
+
+#
+#    CoA.DungeonDifficulty.Mythic.Health
+#    CoA.DungeonDifficulty.Mythic.PhysicalDamage
+#    CoA.DungeonDifficulty.Mythic.MagicDamage
+#    CoA.DungeonDifficulty.Mythic.ApplyToMythicPlus
+#        Description: Realm-wide difficulty of Mythic 5-man dungeons, in percent of the current
+#                     creature health, physical damage and magic damage there (100 = unchanged,
+#                     range 5-1100). Same exclusions and `.reload config` / `.mythic` stacking
+#                     rules as Heroic above.
+#                     ApplyToMythicPlus controls Mythic+ keystone runs (same dungeon difficulty 2):
+#                     1 - Mythic+ runs multiply on top of these Mythic percentages (default).
+#                     0 - Mythic+ runs ignore these Mythic percentages (already-spawned creatures
+#                         restore their pre-config health when the keystone starts).
+#        Default:     100, 100, 100, 1
+
+CoA.DungeonDifficulty.Mythic.Health = 100
+CoA.DungeonDifficulty.Mythic.PhysicalDamage = 100
+CoA.DungeonDifficulty.Mythic.MagicDamage = 100
+CoA.DungeonDifficulty.Mythic.ApplyToMythicPlus = 1
+
+#
+#    CoA.DungeonDifficulty.Mythic.BossHealth
+#    CoA.DungeonDifficulty.Mythic.BossPhysicalDamage
+#    CoA.DungeonDifficulty.Mythic.BossMagicDamage
+#        Description: Additional multiplier applied on top of the Mythic settings above (and `.mythic`
+#                     test tuning) for dungeon bosses only (`IsDungeonBoss()`, rank 3 /
+#                     CREATURE_ELITE_WORLDBOSS, or entries in `coa_dungeon_bosses`), in percent
+#                     (100 = unchanged, range 5-1100). Non-boss trash and summoned adds keep the
+#                     general Mythic settings, and `ApplyToMythicPlus = 0` excludes Mythic+ runs
+#                     from these boss settings too. Damage follows a `.reload config` at once;
+#                     health applies to creatures spawned afterward.
+#        Default:     100, 100, 100
+
+CoA.DungeonDifficulty.Mythic.BossHealth = 100
+CoA.DungeonDifficulty.Mythic.BossPhysicalDamage = 100
+CoA.DungeonDifficulty.Mythic.BossMagicDamage = 100
+
+#
+#    CoA.DungeonDifficulty.Mythic.TrashSpellCap
+#        Description: Soft cap on spell damage cast by non-boss, non-summoned trash in Mythic
+#                     5-man dungeons, before the Mythic damage multipliers above (excess above the
+#                     cap deals one twentieth). Bosses in coa_dungeon_bosses and spells in
+#                     coa_dungeon_spell_damage are exempt. 0 disables the cap. Applies on startup
+#                     and `.reload config`.
+#        Default:     600
+
+CoA.DungeonDifficulty.Mythic.TrashSpellCap = 600
+
+#
+#    CoA.DungeonDifficulty.Mythic.MapHealth
+#    CoA.DungeonDifficulty.Mythic.MapPhysicalDamage
+#    CoA.DungeonDifficulty.Mythic.MapMagicDamage
+#        Description: Per-dungeon values for the Mythic settings above, in the same "mapId:percent"
+#                     format and range 5-1100 as the Heroic Map* settings (see the 55-map list
+#                     above). Empty = no overrides.
+#        Default:     "" (none)
+
+CoA.DungeonDifficulty.Mythic.MapHealth = ""
+CoA.DungeonDifficulty.Mythic.MapPhysicalDamage = ""
+CoA.DungeonDifficulty.Mythic.MapMagicDamage = ""
+
+#
+#    CoA.DungeonDifficulty.Mythic.MapBossHealth
+#    CoA.DungeonDifficulty.Mythic.MapBossPhysicalDamage
+#    CoA.DungeonDifficulty.Mythic.MapBossMagicDamage
+#        Description: Per-dungeon values for the three Mythic boss settings above, in the same
+#                     "mapId:percent" format and range 5-1100 as `Map*` (see the 55-map list above).
+#                     An entry replaces the global `Mythic.Boss*` value for that map and multiplies
+#                     on top of the map's effective Mythic value above. Empty = no overrides.
+#        Default:     "" (none)
+
+CoA.DungeonDifficulty.Mythic.MapBossHealth = ""
+CoA.DungeonDifficulty.Mythic.MapBossPhysicalDamage = ""
+CoA.DungeonDifficulty.Mythic.MapBossMagicDamage = ""
+
+#
 #    CoA.DungeonNormal.Enable
 #        Description: Normal tuning of the Ascension boss kits in 5-man dungeons. The kit spells listed
 #                     in coa_dungeon_normal_spell_damage deal Ascension's Normal rank damage (casters
@@ -1118,6 +1516,16 @@ CrowsCache.GoldenMarksOfWar = "10 10"
 #        Default:     400
 
 CrowsCache.BazaarTokens = 400
+
+#
+#    CrowsCache.WallRange
+#        Description: Yards around a Crow's Cache (chest, carrier or dropped cache) in which a
+#                     Mercenary for Hire! player and a player without it cannot attack, heal or
+#                     buff each other, also when grouped. Applies when either of the two is in range.
+#                     0 = no wall. Maximum 500.
+#        Default:     100
+
+CrowsCache.WallRange = 100
 CrowsCache.X = -7831
 CrowsCache.Y = -3465
 CrowsCache.Z = 56.87
@@ -1144,3 +1552,82 @@ CrowsCache.Barrens.O = 2.3004022
 # The client FrameXML extension is required for map display and the GM editor.
 # Brand: a short label (32 characters at most, no "|") the client shows with the hotspots; empty = none.
 XPHotspots.Brand = ""
+
+CoA.ChatLog.Enable = 0
+CoA.ChatLog.KeepDays = 30
+# Most rows held in memory while the character database writes earlier ones. Rows beyond it are not logged,
+# and the worldserver log reports how many once a minute; chat itself is never held back.
+CoA.ChatLog.MaxPendingRows = 20000
+# Channel names, and starts of channel messages in any channel, the chat log skips (separated by spaces).
+# The defaults are the data channels and messages of addons such as LootCollector, Questie and pfQuest.
+CoA.ChatLog.IgnoreChannels = "BBLC25C KLCE25C questiecomm FSK FSK-EVT xtensionxtooltip2 ConquestFinder JohnnysAddons CoARUru ALCSync K_LFGForwarder2IIll"
+CoA.ChatLog.IgnoreChannelMessagesStartingWith = "LC1: LCPOI1: LCR1 LCRD1 LCS3; PFQ6: DCOAS3; DCOAL31; DCOAR2"
+CoA.EconomyLog.Enable = 0
+CoA.EconomyLog.KeepDays = 90
+
+# Turns random fishing events on (1) or off (0).
+CoA.FishingEvents.Enable = 0
+# Percent chance (0-100) that a successful open-water catch triggers an event.
+CoA.FishingEvents.Chance = 0
+# Minimum seconds between two events for the same player; 0 means no cooldown.
+CoA.FishingEvents.CooldownSeconds = 0
+# Percent chance (0-100) used instead of Chance while a contest row (coa_fishing_event.game_event) of the zone is
+# active, such as the Stranglethorn Fishing Extravaganza; 0 keeps Chance.
+CoA.FishingEvents.ContestChance = 0
+# Bad-luck protection: after PityCatches - 1 catches in a row without an event, the next catch skips the chance
+# roll (the cooldown and the zone's rows still apply); 0 turns it off. The count is kept in memory and resets at
+# logout.
+CoA.FishingEvents.PityCatches = 0
+
+# CoA Ping: group pings for clients that announce the ping protocol (opcodes 0x8F8-0x8FE). All reloadable.
+# Enable: 1 relays pings between capable group members; 0 answers HELLO with "disabled".
+CoA.Ping.Enable = 0
+# Throttle.Burst: pings a player may send within Throttle.WindowMs (at least 1).
+CoA.Ping.Throttle.Burst = 2
+# Throttle.WindowMs: the window in milliseconds Throttle.Burst counts over (at least 1; 0 is read as 1).
+CoA.Ping.Throttle.WindowMs = 3000
+# Throttle.CooldownMs: milliseconds a player cannot ping after using the whole burst.
+CoA.Ping.Throttle.CooldownMs = 3000
+# DurationMs: milliseconds a unit or point ping stays on the receivers' screens.
+CoA.Ping.DurationMs = 5000
+# ActionDurationMs: milliseconds an action (spell or item cooldown) ping stays on the receivers' screens.
+CoA.Ping.ActionDurationMs = 4000
+# MaxPointDistance: yards from the sender within which a point ping is accepted.
+CoA.Ping.MaxPointDistance = 300
+
+# Winter Veil world boss The Abominable Greench in Winterspring.
+# Enable: 1 lands the Greench every IntervalHours hours while Winter Veil (game event 2) is active.
+# GMs can always start him with .greench start.
+CoA.WinterVeilGreench.Enable = 1
+# BaseHealth: the Greench's health for up to MinPlayers players.
+CoA.WinterVeilGreench.BaseHealth = 21177750
+# HealthPerExtraPlayer: extra health for each player above MinPlayers.
+CoA.WinterVeilGreench.HealthPerExtraPlayer = 1270665
+# MinPlayers: the fight is tuned for at least this many players and never scales below it.
+CoA.WinterVeilGreench.MinPlayers = 10
+# WarningMinutes: minutes before the landing that the server-wide announcement goes out.
+CoA.WinterVeilGreench.WarningMinutes = 20
+# IntervalHours: hours between landings, counted from midnight server time (3 = 00:00, 03:00, 06:00, ...). Must divide 24
+# (1, 2, 3, 4, 6, 8, 12 or 24); any other value falls back to 3.
+CoA.WinterVeilGreench.IntervalHours = 3
+# DespawnMinutes: minutes the Greench waits for a fight before he leaves again.
+CoA.WinterVeilGreench.DespawnMinutes = 60
+# Arena: where the Greench lands, as "map x y z orientation" (Lake Kel'Theril, Winterspring).
+CoA.WinterVeilGreench.Arena = "1 6514.18 -3990.95 658.42 1.38"
+# GreatfatherWinter: where Greatfather Winter stands on the arena map, as "x y z orientation".
+CoA.WinterVeilGreench.GreatfatherWinter = "6523.51 -3943.39 658.56 4.47"
+# GiftPeriodDays: days between gift resets; each character can earn the gift once per period.
+CoA.WinterVeilGreench.GiftPeriodDays = 2
+# GiftPeriodStart: the first day of the first gift period, as "year month day" (server time, from midnight).
+CoA.WinterVeilGreench.GiftPeriodStart = "2026 12 15"
+# TreeDistance: yards from the arena centre to the four Winter Veil trees. The sleigh circles 8 yards outside them and
+# patrols 25 yards outside them before the pull.
+CoA.WinterVeilGreench.TreeDistance = 50
+# ArenaRadius: yards from the arena centre that count as the arena, at least 10 yards outside the trees. The Greench
+# resets when he is dragged within 5 yards of its edge, and players up to 45 yards past it still count as fighting.
+CoA.WinterVeilGreench.ArenaRadius = 85
+# ClearRadius: yards around the arena in which spawned creatures without an NPC flag (no vendors, quest givers or
+# flight masters) are despawned while the Greench is there; never less than ArenaRadius. 0 leaves them alone.
+CoA.WinterVeilGreench.ClearRadius = 100
+# ClearRespawnMinutes: minutes after the Greench is gone (defeated, died or left) before those creatures respawn.
+CoA.WinterVeilGreench.ClearRespawnMinutes = 5

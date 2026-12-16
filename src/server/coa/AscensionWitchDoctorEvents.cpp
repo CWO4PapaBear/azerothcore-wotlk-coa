@@ -66,7 +66,21 @@ class aura_ascension_witch_doctor_event : public AuraScript
         if (id == Crystal)
             return event.GetActionTarget() == GetTarget() && healing;
         if (id == PotionThistle || id == SplashThistle)
-            return outgoing && damage && !Derived(info);
+        {
+            Unit* enemy = event.GetActionTarget();
+            if (!outgoing || !damage || Derived(info) || !enemy || enemy == GetTarget() || !enemy->IsAlive())
+                return false;
+            if (Spell const* procSpell = event.GetProcSpell();
+                procSpell && procSpell->IsTriggered() &&
+                !(event.GetTypeMask() & AUTO_ATTACK_PROC_FLAG_MASK) &&
+                !procSpell->GetSpellInfo()->HasAttribute(SPELL_ATTR3_NOT_A_PROC) &&
+                !(info && (info->Id == EclipseHit || info->Id == EclipseSplash ||
+                    info->Id == PuppetHit || info->Id == ShadowflareHit)))
+                return false;
+            AuraEffect const* effect = GetEffect(EFFECT_0);
+            uint32 dealt = event.GetDamageInfo() ? event.GetDamageInfo()->GetDamage() : 0;
+            return effect && uint64(dealt) * std::max(0, effect->GetAmount()) >= 100;
+        }
         Player* player = Owner(GetTarget());
         if (!player || player != GetTarget() || !outgoing)
             return false;
@@ -150,6 +164,11 @@ class aura_ascension_witch_doctor_event : public AuraScript
                 break;
             case Eye:
                 Cast(owner, target, EyeDebuff);
+                if (target && target->HasAura(EyeDebuff))
+                {
+                    target->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
+                    target->RemoveAurasByType(SPELL_AURA_MOD_INVISIBILITY);
+                }
                 break;
             case Hexplosion:
                 buff(HasteBuff);
@@ -166,7 +185,7 @@ class aura_ascension_witch_doctor_event : public AuraScript
                 buff(OverflowBuff);
                 break;
             case MaliciousGolems:
-                Reduce(player, WarGolem, 1000);
+                Reduce(player, WarGolem, std::abs(Amount(GolemsVigilCut)));
                 break;
             case HollowSpirit:
                 Cast(owner, target, HollowDebuff);
@@ -198,12 +217,15 @@ class aura_ascension_witch_doctor_event : public AuraScript
                 break;
             case PotionThistle:
             case SplashThistle:
-            {
-                Unit* caster = GetCaster();
-                Copy(caster ? caster : owner, owner, ThistleHeal,
-                     uint64(damage) * std::max(0, GetEffect(EFFECT_0)->GetAmount()) / 100);
+                if (Unit* enemy = event.GetActionTarget(); enemy && enemy != owner && enemy->IsAlive())
+                {
+                    uint64 amount = uint64(damage) * std::max(0, GetEffect(EFFECT_0)->GetAmount()) / 100;
+                    if (amount)
+                        owner->CastCustomSpell(ThistleHeal, SPELLVALUE_BASE_POINT0,
+                            int32(std::min<uint64>(amount, uint64(INT32_MAX))), enemy,
+                            TRIGGERED_FULL_MASK, nullptr, nullptr, owner->GetGUID());
+                }
                 break;
-            }
             case Crystal:
             {
                 uint32 shield = event.GetHealInfo()->GetEffectiveHeal() / 5;
@@ -213,21 +235,9 @@ class aura_ascension_witch_doctor_event : public AuraScript
                 break;
             }
             case GrowingMalice:
-            {
-                Aura* hex = OwnedHex(player, target);
-                AuraEffect* dot = hex ? hex->GetEffect(EFFECT_0) : nullptr;
-                if (!dot)
-                    break;
-                Aura* growth = target->GetAura(GrowingDebuff, player->GetGUID());
-                uint32 stacks = growth ? growth->GetStackAmount() : 0;
-                uint32 percent = Amount(GrowingDebuff);
-                Cast(player, target, GrowingDebuff);
-                growth = target->GetAura(GrowingDebuff, player->GetGUID());
-                if (growth)
-                    dot->ChangeAmount(int64(dot->GetAmount()) * (100 + percent * growth->GetStackAmount()) /
-                                      (100 + percent * stacks));
+                if (Aura* hex = OwnedHex(player, target); hex && hex->GetEffect(EFFECT_0))
+                    Cast(player, target, GrowingDebuff);
                 break;
-            }
             case HexfireMass:
                 Summon(player, SerpentMass, target, target->GetPosition());
                 break;

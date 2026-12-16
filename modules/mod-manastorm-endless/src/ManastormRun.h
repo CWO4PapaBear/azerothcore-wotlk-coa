@@ -7,7 +7,11 @@
 #include <array>
 #include <atomic>
 #include <algorithm>
+#include <cstddef>
+#include <deque>
 #include <limits>
+#include <mutex>
+#include <optional>
 #include <unordered_set>
 #include <vector>
 #include <unordered_map>
@@ -52,6 +56,7 @@ public:
         uint8 Charges = 0;
         uint8 RecalculateMask = 0;
         int32 MaxDuration = 0;
+        int32 Duration = 0;
         std::array<int32, 3> Amounts{};
         std::array<int32, 3> BaseAmounts{};
     };
@@ -64,11 +69,37 @@ public:
 
     std::unordered_map<ObjectGuid::LowType, StageRecovery> StageRecoveries;
 
+    struct StageLink
+    {
+        uint32 Spell = 0;
+        ObjectGuid Caster;
+        ObjectGuid Target;
+        uint32 DestinationInstanceId = 0;
+        int32 Duration = 0;
+        uint8 Charges = 0;
+    };
+
+    std::vector<StageLink> StageLinks;
+
     uint64 GetRunId() const { return _runId; }
     uint64 GetSeed() const { return _seed; }
 
     ObjectGuid::LowType GetOwnerGuid() const { return _ownerGuid; }
     std::vector<ObjectGuid::LowType> const& GetMembers() const { return _members; }
+    bool HasMember(ObjectGuid::LowType guid) const
+    {
+        return std::find(_members.begin(), _members.end(), guid) != _members.end();
+    }
+
+    struct MemberStageXPState
+    {
+        ObjectGuid::LowType Guid = 0;
+        uint32 PersonalBestDepth = 0;
+        uint64 DamageDealt = 0;
+        uint64 UnhealedCreatureDamage = 0;
+        uint64 CreditedHeal = 0;
+        uint8 Level = 1;
+    };
 
     bool RemoveMember(ObjectGuid::LowType guid)
     {
@@ -85,6 +116,220 @@ public:
         CompanionTransfers.erase(guid);
         StageRecoveries.erase(guid);
         return true;
+    }
+
+    void SetCheckpointBypassed(bool value) noexcept { _checkpointBypassed = value; }
+    bool IsCheckpointBypassed() const noexcept { return _checkpointBypassed; }
+
+    void SetGroupHealthMultiplier(double value) noexcept { _groupHealthMultiplier = value; }
+    double GetGroupHealthMultiplier() const noexcept { return _groupHealthMultiplier; }
+
+    uint32 GetStageMemberCount() const noexcept
+    {
+        return std::max<uint32>(uint32(_peakStageMemberCount), uint32(_members.size()));
+    }
+
+    bool IsGroupRun() const noexcept
+    {
+        return _mode != ManastormMode::Solo || GetStageMemberCount() > 1;
+    }
+
+    void SetMemberXPBaseline(ObjectGuid::LowType guid, uint32 personalBestDepth, uint8 level) noexcept
+    {
+        if (level > _stageHighestMemberLevel)
+            _stageHighestMemberLevel = level;
+        if (_members.size() > _peakStageMemberCount)
+            _peakStageMemberCount = uint8(std::min<std::size_t>(_members.size(), ManastormLimits::MaxMembers));
+
+        for (uint8 i = 0; i < _memberXPCount; ++i)
+        {
+            if (_memberXPStates[i].Guid != guid)
+                continue;
+
+            _memberXPStates[i].PersonalBestDepth = personalBestDepth;
+            _memberXPStates[i].Level = level;
+            return;
+        }
+
+        if (_memberXPCount < _memberXPStates.size())
+        {
+            _memberXPStates[_memberXPCount] = MemberStageXPState{ guid, personalBestDepth, 0, 0, 0, level };
+            ++_memberXPCount;
+        }
+    }
+
+    void UpdateMemberLevel(ObjectGuid::LowType guid, uint8 level) noexcept
+    {
+        if (level > _stageHighestMemberLevel)
+            _stageHighestMemberLevel = level;
+
+        for (uint8 i = 0; i < _memberXPCount; ++i)
+        {
+            if (_memberXPStates[i].Guid != guid)
+                continue;
+
+            _memberXPStates[i].Level = level;
+            return;
+        }
+    }
+
+    void RecordMemberDamageDealt(ObjectGuid::LowType guid, uint64 points) noexcept
+    {
+        if (!points || !IsGroupRun())
+            return;
+
+        for (uint8 i = 0; i < _memberXPCount; ++i)
+        {
+            if (_memberXPStates[i].Guid != guid)
+                continue;
+
+            uint64 const maxScore = std::numeric_limits<uint64>::max();
+            uint64 const added = points > maxScore - _totalStageDamageDealt
+                ? maxScore - _totalStageDamageDealt
+                : points;
+            _memberXPStates[i].DamageDealt = added > maxScore - _memberXPStates[i].DamageDealt
+                ? maxScore
+                : _memberXPStates[i].DamageDealt + added;
+            _totalStageDamageDealt += added;
+            return;
+        }
+    }
+
+    void RecordMemberCreatureDamageTaken(ObjectGuid::LowType guid, uint64 basisPoints) noexcept
+    {
+        if (!basisPoints || !IsGroupRun())
+            return;
+
+        constexpr uint64 MaxUnhealedBasisPoints = 10000;
+        for (uint8 i = 0; i < _memberXPCount; ++i)
+        {
+            if (_memberXPStates[i].Guid != guid)
+                continue;
+
+            uint64 const remainingCap = MaxUnhealedBasisPoints > _memberXPStates[i].UnhealedCreatureDamage
+                ? MaxUnhealedBasisPoints - _memberXPStates[i].UnhealedCreatureDamage
+                : 0;
+            _memberXPStates[i].UnhealedCreatureDamage += std::min(basisPoints, remainingCap);
+            return;
+        }
+    }
+
+    void RecordMemberCrossHeal(
+        ObjectGuid::LowType healerGuid,
+        ObjectGuid::LowType targetGuid,
+        uint64 healBasisPoints) noexcept
+    {
+        if (!healBasisPoints || healerGuid == targetGuid || !IsGroupRun())
+            return;
+
+        MemberStageXPState* healerState = nullptr;
+        MemberStageXPState* targetState = nullptr;
+        for (uint8 i = 0; i < _memberXPCount; ++i)
+        {
+            if (_memberXPStates[i].Guid == healerGuid)
+                healerState = &_memberXPStates[i];
+            else if (_memberXPStates[i].Guid == targetGuid)
+                targetState = &_memberXPStates[i];
+        }
+
+        if (!healerState || !targetState || !targetState->DamageDealt || !targetState->UnhealedCreatureDamage)
+            return;
+
+        uint64 const credited = std::min(healBasisPoints, targetState->UnhealedCreatureDamage);
+        targetState->UnhealedCreatureDamage -= credited;
+
+        uint64 const maxScore = std::numeric_limits<uint64>::max();
+        uint64 const added = credited > maxScore - _totalStageCreditedHeal
+            ? maxScore - _totalStageCreditedHeal
+            : credited;
+        healerState->CreditedHeal = added > maxScore - healerState->CreditedHeal
+            ? maxScore
+            : healerState->CreditedHeal + added;
+        _totalStageCreditedHeal += added;
+    }
+
+    uint32 GetMemberPersonalBestDepth(ObjectGuid::LowType guid) const noexcept
+    {
+        for (uint8 i = 0; i < _memberXPCount; ++i)
+            if (_memberXPStates[i].Guid == guid)
+                return _memberXPStates[i].PersonalBestDepth;
+
+        return _depth > 0 ? _depth - 1 : 0;
+    }
+
+    uint64 GetMemberDamageDealt(ObjectGuid::LowType guid) const noexcept
+    {
+        for (uint8 i = 0; i < _memberXPCount; ++i)
+            if (_memberXPStates[i].Guid == guid)
+                return _memberXPStates[i].DamageDealt;
+
+        return 0;
+    }
+
+    uint64 GetMemberCreditedHeal(ObjectGuid::LowType guid) const noexcept
+    {
+        for (uint8 i = 0; i < _memberXPCount; ++i)
+            if (_memberXPStates[i].Guid == guid)
+                return _memberXPStates[i].CreditedHeal;
+
+        return 0;
+    }
+
+    uint64 GetTotalStageDamageDealt() const noexcept { return _totalStageDamageDealt; }
+    uint64 GetTotalStageCreditedHeal() const noexcept { return _totalStageCreditedHeal; }
+    uint32 GetStageKillCount() const noexcept { return _stageKillCount; }
+
+    void IncrementStageKillCount() noexcept
+    {
+        if (_stageKillCount != std::numeric_limits<uint32>::max())
+            ++_stageKillCount;
+    }
+
+    uint8 GetHighestMemberLevel() const noexcept
+    {
+        return std::max(_creatureLevel, _stageHighestMemberLevel);
+    }
+
+    uint32 GetRecordedProgressDepth(ObjectGuid::LowType guid) const noexcept
+    {
+        if (_checkpointBypassed || !IsGroupRun())
+            return _depth;
+
+        uint64 const nextPersonal = uint64(GetMemberPersonalBestDepth(guid)) + 1ULL;
+        return uint32(std::min<uint64>(_depth, nextPersonal));
+    }
+
+    void AdvanceMemberPersonalDepths() noexcept
+    {
+        bool const capStep = !_checkpointBypassed && IsGroupRun();
+        for (uint8 i = 0; i < _memberXPCount; ++i)
+        {
+            uint64 const candidate = capStep
+                ? std::min<uint64>(_depth, uint64(_memberXPStates[i].PersonalBestDepth) + 1ULL)
+                : uint64(_depth);
+            if (candidate > _memberXPStates[i].PersonalBestDepth)
+                _memberXPStates[i].PersonalBestDepth = uint32(candidate);
+        }
+    }
+
+    void ResetStageCombatScores() noexcept
+    {
+        _totalStageDamageDealt = 0;
+        _totalStageCreditedHeal = 0;
+        _stageKillCount = 0;
+        _peakStageMemberCount = uint8(std::min<std::size_t>(_members.size(), ManastormLimits::MaxMembers));
+        _stageHighestMemberLevel = _creatureLevel;
+        for (uint8 i = 0; i < _memberXPCount; ++i)
+        {
+            _memberXPStates[i].DamageDealt = 0;
+            _memberXPStates[i].UnhealedCreatureDamage = 0;
+            _memberXPStates[i].CreditedHeal = 0;
+            if (std::find(_members.begin(), _members.end(), _memberXPStates[i].Guid) != _members.end() &&
+                _memberXPStates[i].Level > _stageHighestMemberLevel)
+            {
+                _stageHighestMemberLevel = _memberXPStates[i].Level;
+            }
+        }
     }
 
     ManastormMode GetMode() const { return _mode; }
@@ -188,10 +433,21 @@ public:
         ObjectGuid::LowType guid,
         GadgetSlots const& slots)
     {
-        _memberGadgetLoadouts[guid] = slots;
+        auto const itr = _memberGadgetLoadouts.find(guid);
+        if (itr != _memberGadgetLoadouts.end())
+            itr->second = slots;
+        else
+            _memberGadgetLoadouts.emplace(guid, slots);
     }
 
-    bool IsGadgetEquipped(
+    bool HasMemberGadgetLoadout(
+        ObjectGuid::LowType guid) const
+    {
+        return _memberGadgetLoadouts.find(guid) !=
+            _memberGadgetLoadouts.end();
+    }
+
+    std::optional<bool> TryIsGadgetEquipped(
         ObjectGuid::LowType guid,
         uint32 spellId) const
     {
@@ -199,16 +455,23 @@ public:
             _memberGadgetLoadouts.find(guid);
 
         if (itr == _memberGadgetLoadouts.end())
-            return false;
+            return std::nullopt;
 
-        for (uint32 slotSpell :
-            itr->second)
+        for (uint32 slotSpell : itr->second)
         {
             if (slotSpell == spellId)
                 return true;
         }
 
         return false;
+    }
+
+    bool IsGadgetEquipped(
+        ObjectGuid::LowType guid,
+        uint32 spellId) const
+    {
+        return TryIsGadgetEquipped(guid, spellId)
+            .value_or(false);
     }
 
     uint8 GetResurrectionCharges() const
@@ -430,6 +693,112 @@ public:
         _objectiveCreatureGuid.Clear();
     }
 
+    struct GridAnchor
+    {
+        float X = 0.0f;
+        float Y = 0.0f;
+        uint32 GridId = 0;
+    };
+
+    void ClearStageGridPreload()
+    {
+        _pendingPreloadGrids.clear();
+        _queuedPreloadGridIds.clear();
+    }
+
+    bool EnqueuePreloadGrid(GridAnchor const& anchor)
+    {
+        if (!_queuedPreloadGridIds.insert(anchor.GridId).second)
+            return false;
+
+        _pendingPreloadGrids.push_back(anchor);
+        return true;
+    }
+
+    bool PopPreloadGrid(GridAnchor& anchor)
+    {
+        if (_pendingPreloadGrids.empty())
+            return false;
+
+        anchor = _pendingPreloadGrids.front();
+        _pendingPreloadGrids.pop_front();
+        _queuedPreloadGridIds.erase(anchor.GridId);
+        return true;
+    }
+
+    bool HasPendingPreloadGrids() const
+    {
+        return !_pendingPreloadGrids.empty();
+    }
+
+    std::size_t GetPendingPreloadGridCount() const
+    {
+        return _pendingPreloadGrids.size();
+    }
+
+    void ClearPendingActivationCreatures()
+    {
+        _pendingActivationCreatures.clear();
+        _queuedActivationCreatures.clear();
+    }
+
+    void ClearStageActivationState()
+    {
+        _scaledStageCreatures.clear();
+        _stageCompletionPending = false;
+        ClearPendingActivationCreatures();
+    }
+
+    bool IsStageCompletionPending() const { return _stageCompletionPending; }
+    void SetStageCompletionPending(bool pending) { _stageCompletionPending = pending; }
+
+    bool MarkStageCreatureScaled(ObjectGuid guid)
+    {
+        if (guid.IsEmpty())
+            return false;
+
+        return _scaledStageCreatures.insert(guid).second;
+    }
+
+    bool IsStageCreatureScaled(ObjectGuid guid) const
+    {
+        return _scaledStageCreatures.find(guid) != _scaledStageCreatures.end();
+    }
+
+    bool EnqueuePendingActivationCreature(ObjectGuid guid)
+    {
+        if (guid.IsEmpty() ||
+            IsStageCreatureScaled(guid) ||
+            !_queuedActivationCreatures.insert(guid).second)
+        {
+            return false;
+        }
+
+        _pendingActivationCreatures.push_back(guid);
+        return true;
+    }
+
+    bool PopPendingActivationCreature(ObjectGuid& guid)
+    {
+        if (_pendingActivationCreatures.empty())
+            return false;
+
+        guid = _pendingActivationCreatures.front();
+        _pendingActivationCreatures.pop_front();
+        _queuedActivationCreatures.erase(guid);
+        return true;
+    }
+
+    bool HasPendingActivationCreatures() const
+    {
+        return !_pendingActivationCreatures.empty();
+    }
+
+    std::size_t GetPendingActivationCreatureCount() const
+    {
+        return _pendingActivationCreatures.size();
+    }
+
     bool RegisterStageCreature(ObjectGuid guid)
     {
         return _stageCreatureGuids.insert(guid).second;
@@ -438,6 +807,8 @@ public:
     void UnregisterStageCreature(ObjectGuid guid)
     {
         _stageCreatureGuids.erase(guid);
+        _scaledStageCreatures.erase(guid);
+        _queuedActivationCreatures.erase(guid);
     }
 
     bool TryMarkTrashHeartRoll(ObjectGuid guid)
@@ -483,6 +854,91 @@ public:
     std::unordered_map<ObjectGuid, uint32> const& GetActiveHeartGuids() const
     {
         return _activeHeartGuids;
+    }
+
+    void RegisterActiveAffixHelper(
+        ObjectGuid const& guid,
+        uint32 entry)
+    {
+        if (guid.IsEmpty() || entry == 0)
+        {
+            return;
+        }
+
+        std::lock_guard<std::mutex> guard(_affixHelperLock.Mutex);
+        auto [it, inserted] =
+            _activeAffixHelperEntries.emplace(guid, entry);
+        if (inserted)
+        {
+            ++_activeAffixHelperCounts[entry];
+        }
+        else if (it->second != entry)
+        {
+            auto prevIt = _activeAffixHelperCounts.find(it->second);
+            if (prevIt != _activeAffixHelperCounts.end())
+            {
+                if (prevIt->second <= 1)
+                {
+                    _activeAffixHelperCounts.erase(prevIt);
+                }
+                else
+                {
+                    --prevIt->second;
+                }
+            }
+            it->second = entry;
+            ++_activeAffixHelperCounts[entry];
+        }
+    }
+
+    void UnregisterActiveAffixHelper(
+        ObjectGuid const& guid)
+    {
+        if (guid.IsEmpty())
+        {
+            return;
+        }
+
+        std::lock_guard<std::mutex> guard(_affixHelperLock.Mutex);
+        auto it = _activeAffixHelperEntries.find(guid);
+        if (it == _activeAffixHelperEntries.end())
+        {
+            return;
+        }
+
+        auto countIt = _activeAffixHelperCounts.find(it->second);
+        if (countIt != _activeAffixHelperCounts.end())
+        {
+            if (countIt->second <= 1)
+            {
+                _activeAffixHelperCounts.erase(countIt);
+            }
+            else
+            {
+                --countIt->second;
+            }
+        }
+        _activeAffixHelperEntries.erase(it);
+    }
+
+    std::size_t GetActiveAffixHelperCount() const
+    {
+        std::lock_guard<std::mutex> guard(_affixHelperLock.Mutex);
+        return _activeAffixHelperEntries.size();
+    }
+
+    std::size_t GetActiveAffixHelperCount(uint32 entry) const
+    {
+        std::lock_guard<std::mutex> guard(_affixHelperLock.Mutex);
+        auto it = _activeAffixHelperCounts.find(entry);
+        return it != _activeAffixHelperCounts.end() ? it->second : 0;
+    }
+
+    void ClearActiveAffixHelpers()
+    {
+        std::lock_guard<std::mutex> guard(_affixHelperLock.Mutex);
+        _activeAffixHelperEntries.clear();
+        _activeAffixHelperCounts.clear();
     }
 
     uint32 IncrementTreasureTrashKills()
@@ -840,6 +1296,12 @@ private:
     bool _startRequested = false;
     ObjectGuid _objectiveCreatureGuid;
     std::unordered_set<ObjectGuid> _stageCreatureGuids;
+    std::deque<GridAnchor> _pendingPreloadGrids;
+    std::unordered_set<uint32> _queuedPreloadGridIds;
+    std::unordered_set<ObjectGuid> _scaledStageCreatures;
+    std::deque<ObjectGuid> _pendingActivationCreatures;
+    std::unordered_set<ObjectGuid> _queuedActivationCreatures;
+    bool _stageCompletionPending = false;
     std::unordered_set<ObjectGuid> _trashHeartRolls;
 
     // Treasure Keeper is a separate special-encounter reward path.
@@ -877,9 +1339,23 @@ private:
         std::unordered_set<uint32>>
         _creatureAffixIds;
 
+    struct AffixHelperLock
+    {
+        mutable std::mutex Mutex;
+
+        AffixHelperLock() = default;
+        AffixHelperLock(AffixHelperLock const&) noexcept {}
+        AffixHelperLock& operator=(AffixHelperLock const&) noexcept { return *this; }
+        AffixHelperLock(AffixHelperLock&&) noexcept {}
+        AffixHelperLock& operator=(AffixHelperLock&&) noexcept { return *this; }
+    };
+
     // Exact runtime Heart GUIDs mapped to remaining pickup arm time in ms.
     // A Heart cannot be consumed until this countdown reaches 0.
     std::unordered_map<ObjectGuid, uint32> _activeHeartGuids;
+    AffixHelperLock _affixHelperLock;
+    std::unordered_map<ObjectGuid, uint32> _activeAffixHelperEntries;
+    std::unordered_map<uint32, std::size_t> _activeAffixHelperCounts;
 
     // Bits 0..8 represent boss thresholds 10%..90%.
     uint16 _bossHeartThresholdMask = 0;
@@ -888,6 +1364,16 @@ private:
     // A `.manastorm reload` therefore cannot mutate an already-created stage.
     ManastormSegment _segment;
     ManastormScalingPoint _scaling;
+
+    std::array<MemberStageXPState, ManastormLimits::MaxMembers> _memberXPStates{};
+    uint8 _memberXPCount = 0;
+    uint8 _peakStageMemberCount = 0;
+    uint8 _stageHighestMemberLevel = 1;
+    uint32 _stageKillCount = 0;
+    uint64 _totalStageDamageDealt = 0;
+    uint64 _totalStageCreditedHeal = 0;
+    double _groupHealthMultiplier = 0.0;
+    bool _checkpointBypassed = false;
 };
 
 #endif

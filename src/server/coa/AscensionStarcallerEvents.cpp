@@ -108,7 +108,9 @@ class aura_ascension_starcaller_event : public AuraScript
         case 801231:
             return crit && !periodic;
         case 805439:
-            return damage && crit && Chance(player, id);
+            return damage && crit &&
+                   (!e.GetProcSpell() || e.GetProcSpell()->GetTriggeredByAuraSpellInfo() != GetSpellInfo()) &&
+                   Chance(player, id);
         case 804733:
             return healing && info && info->Id != 804736;
         case 704741:
@@ -211,7 +213,8 @@ class aura_ascension_starcaller_event : public AuraScript
             break;
         }
         case 805439:
-            Cast(player, target, Highest(player, 805508));
+            if (target && target->IsAlive() && player->IsInWorld())
+                player->CastSpell(target, Highest(player, 805508), TRIGGERED_FULL_MASK, nullptr, GetEffect(EFFECT_2));
             break;
         case 805505:
             Cast(player, player, 807660);
@@ -261,7 +264,6 @@ class aura_ascension_starcaller_event : public AuraScript
             }
             State(player).chargeReady = false;
             Cast(player, target, 805006);
-            State(player).chargeDistance = 0;
             break;
         }
         State(player).event = old;

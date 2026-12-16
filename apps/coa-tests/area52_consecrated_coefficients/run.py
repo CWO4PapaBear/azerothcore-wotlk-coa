@@ -6,7 +6,7 @@ def block(s,start):
  while n:n+=(s[i]=='{')-(s[i]=='}');i+=1
  return s[start:i]
 s=(r/'src/server/game/Entities/Unit/Unit.cpp').read_text();start=s.index('    SpellBonusEntry consecratedGroundBonus{};');end=s.index('    if (bonus)',start);override=s[start:end]
-a=s.index('        if (damagetype == DOT)',end);dot=block(s,a)
+a=s.index('    if (apCoeff > 0)',end);dot=s[end:a]+block(s,a)
 sp=s[s.index('        float contribution = DoneAdvertisedBenefit * coeff * factorMod;',a):s.index('        DoneTotal += int32(contribution);',a)+len('        DoneTotal += int32(contribution);')]
 code=Path(__file__).with_name('harness.cpp').read_text().replace('@OVERRIDE@',override).replace('@DOT@',dot).replace('@SP@',sp)
 with tempfile.TemporaryDirectory() as tmp:

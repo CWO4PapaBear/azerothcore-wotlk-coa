@@ -49,6 +49,10 @@ ManastormRun::ManastormRun(
     _affixEligibleConfiguredSpawnIds.insert(
         segment.AffixEligibleSpawnIds.begin(),
         segment.AffixEligibleSpawnIds.end());
+
+    uint32 const defaultBest = _depth > 0 ? _depth - 1 : 0;
+    for (ObjectGuid::LowType memberGuid : _members)
+        SetMemberXPBaseline(memberGuid, defaultBest, _creatureLevel);
 }
 
 void ManastormRun::RecordRecentObjective(
@@ -132,6 +136,8 @@ void ManastormRun::PrepareNextStage(
     ResetPreparationProtection();
     _objectiveCreatureGuid.Clear();
     _stageCreatureGuids.clear();
+    ClearStageGridPreload();
+    ClearStageActivationState();
     _trashHeartRolls.clear();
 
     _treasureTrashKills = 0;
@@ -150,5 +156,7 @@ void ManastormRun::PrepareNextStage(
     ClearStageAffixState();
 
     _activeHeartGuids.clear();
+    ClearActiveAffixHelpers();
     _bossHeartThresholdMask = 0;
+    ResetStageCombatScores();
 }

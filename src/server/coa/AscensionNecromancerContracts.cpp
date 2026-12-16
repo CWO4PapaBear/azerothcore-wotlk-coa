@@ -1,7 +1,10 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
+#include "AscensionBattlegroundCombat.h"
 #include "AscensionNecromancer.h"
 #include "AscensionNecromancerData.h"
+#include "Creature.h"
+#include "CreatureAI.h"
 #include "DBCStores.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -18,8 +21,10 @@ namespace
 {
 enum RangeIndex : uint32
 {
-    SPELL_RANGE_THIRTY_YARDS = 4
+    SPELL_RANGE_THIRTY_YARDS = 4,
+    SPELL_RANGE_VISION = 6
 };
+constexpr uint32 STANCE_GLOBAL_COOLDOWN_MS = 1500;
 constexpr std::array<uint32, 8> FLESH_TO_WORMS_RANKS = {500338, 501855, 501856, 501857,
                                                        501858, 501859, 501860, 501861};
 void GrantFleshToWormsPeriodicCrit(Unit* target, Aura* aura)
@@ -43,21 +48,18 @@ void ApplyContracts(SpellInfo* info)
 {
     if (!info)
         return;
-    if (info->Id == 552011)
-    {
-        info->Effects[0].ApplyAuraName = info->Effects[1].ApplyAuraName = SPELL_AURA_DUMMY;
-        return;
-    }
     for (auto const& coefficient : NecromancerCoefficients)
         if (coefficient.id == info->Id)
             info->Effects[coefficient.effect].BonusMultiplier = 0.0f;
     if (info->Id == 504845)
-        info->AuraInterruptFlags |= AURA_INTERRUPT_FLAG_TAKE_DAMAGE;
+        info->ProcFlags |= PROC_FLAG_TAKEN_SPELL_MAGIC_DMG_CLASS_NEG;
     if (info->Id == 570042)
     {
         info->Effects[EFFECT_2].Effect = SPELL_EFFECT_WEAPON_PERCENT_DAMAGE;
         info->Effects[EFFECT_2].BasePoints = 199;
     }
+    if (info->Id == 570216)
+        info->AttributesCu |= SPELL_ATTR0_CU_SINGLE_AURA_STACK;
     if (info->Id == 803767)
     {
         info->Effects[0].Effect = SPELL_EFFECT_DUMMY;
@@ -212,6 +214,8 @@ void ApplyContracts(SpellInfo* info)
         dummy(0);
     if (id == 500982 || id == 500983 || id == 500985)
         info->DurationEntry = sSpellDurationStore.LookupEntry(21);
+    if (id == 500982 || id == 500983 || id == 500985 || id == 504692 || id == 504902)
+        info->StartRecoveryTime = STANCE_GLOBAL_COOLDOWN_MS;
     if (id == 500983)
     {
         dummy(0);
@@ -226,6 +230,8 @@ void ApplyContracts(SpellInfo* info)
     }
     if (id == 500991)
         info->RangeEntry = sSpellRangeStore.LookupEntry(SPELL_RANGE_THIRTY_YARDS);
+    if (id == 803779)
+        info->RangeEntry = sSpellRangeStore.LookupEntry(SPELL_RANGE_VISION);
     if (id == 504868 || id == 504907)
         info->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
     if (id == 300580)
@@ -257,6 +263,8 @@ void ApplyContracts(SpellInfo* info)
     }
     if (id == 705746)
         info->Effects[0].ApplyAuraName = SPELL_AURA_SCHOOL_HEAL_ABSORB;
+    if (id == 707194)
+        info->AscensionInheritsResolvedAmount = true;
     if (id == 808017)
     {
         info->Effects[2].ApplyAuraName = SPELL_AURA_SPELL_MAGNET;
@@ -320,7 +328,7 @@ void ApplyContracts(SpellInfo* info)
         for (uint8 i = 1; i < MAX_SPELL_EFFECTS; ++i)
             info->Effects[i].Effect = 0;
     }
-    if (id == 504845 || id == 704860)
+    if (id == 704860)
     {
         info->Effects[0].Effect = SPELL_EFFECT_APPLY_AURA;
         info->Effects[0].ApplyAuraName = SPELL_AURA_MOD_ROOT;
@@ -328,8 +336,6 @@ void ApplyContracts(SpellInfo* info)
         info->Effects[0].TargetA = SpellImplicitTargetInfo(TARGET_UNIT_TARGET_ENEMY);
         info->Effects[0].TargetB = SpellImplicitTargetInfo();
     }
-    if (id == 504845)
-        info->Effects[1].Effect = 0;
     if (id == 800043)
         info->Effects[1].Effect = info->Effects[2].Effect = 0;
     if (id == 500933)
@@ -349,10 +355,14 @@ void ApplyContracts(SpellInfo* info)
     }
     if (Family(info, 0, 16) && id >= 562210 && id <= 562213)
     {
-        info->Effects[0].Effect = 0;
+        dummy(0);
         periodic(1, 1000);
-        info->Effects[1].TargetA = SpellImplicitTargetInfo(TARGET_UNIT_CASTER);
-        info->Effects[1].TargetB = SpellImplicitTargetInfo();
+        info->Effects[1].Effect = SPELL_EFFECT_ASCENSION_APPLY_AURA_TO_SUMMONS;
+        for (SpellEffIndex index : {EFFECT_0, EFFECT_1})
+        {
+            info->Effects[index].TargetA = SpellImplicitTargetInfo(TARGET_UNIT_CASTER);
+            info->Effects[index].TargetB = SpellImplicitTargetInfo();
+        }
     }
     if (id == 533240 || id == 500267)
     {
@@ -450,7 +460,8 @@ float Factor(Player* player, Unit* target, SpellInfo const* info, bool periodic)
             float const increase = Amount(damnation, 1) / 100.0f;
             factor *= (1.0f + 2.0f * increase) / (1.0f + increase);
         }
-    if (player->HasAura(704163) && target->HealthBelowPct(20) && (Disease(info) || info->Id == 800343))
+    if (player->HasAura(704163) && target->HealthBelowPct(20) &&
+        (Disease(info) || info->Id == 800343 || info->Id == 500237 || info->Id == 500267))
         factor *= 2.25f;
     if (Lichfrost(info) && Diseases(player, target) && player->HasAura(707627))
         factor *= 1.3f;
@@ -517,13 +528,18 @@ class necromancer_scaling : public UnitScript
         for (auto const& row : NecromancerCoefficients)
             if (info->Id == row.id && index == row.effect)
             {
-                float sp = float(row.healing ? player->SpellBaseHealingBonusDone(SpellSchoolMask(row.school))
-                                             : player->SpellBaseDamageBonusDone(SpellSchoolMask(row.school)));
+                AscensionBattlegroundCombat::StatTermReader const terms(player, info, index);
+                float sp = float(row.healing ? terms.HealingPower(SpellSchoolMask(row.school))
+                                             : terms.SpellPower(SpellSchoolMask(row.school)));
                 float coefficient = row.sp * 100.0f;
                 player->ApplySpellMod(info->Id, SPELLMOD_BONUS_MULTIPLIER, coefficient);
-                value += std::max(0.0f, sp) * coefficient / 100.0f + player->GetStat(STAT_INTELLECT) * row.intellect +
-                         player->GetTotalAttackPowerValue(BASE_ATTACK) * row.ap;
+                value += std::max(0.0f, sp) * coefficient / 100.0f + terms.Stat(STAT_INTELLECT) * row.intellect +
+                         terms.AttackPower(BASE_ATTACK) * row.ap;
             }
+        if (info->Id == 504022 && index == EFFECT_0)
+            if (Creature const* minion = caster->ToCreature();
+                minion && minion->GetEntry() == 50068 && minion->AI()->GetData(DataExpellingPlague))
+                value += Amount(505223, EFFECT_1, player);
     }
     void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* info) override
     {

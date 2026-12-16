@@ -1,4 +1,5 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
+#include "AscensionBattlegroundCombat.h"
 #include "AscensionTinker.h"
 #include "AscensionTinkerData.h"
 #include "DBCStores.h"
@@ -11,6 +12,7 @@
 #include <cmath>
 namespace AscensionTinker
 {
+constexpr uint32 SpellRangeAnywhere = 13;
 uint32 SummonVulnerability(Player* player, Unit* attacker, Unit* target)
 {
     if (!player || !target || !attacker || !attacker->IsCreature() || !Owned(player,attacker))
@@ -41,7 +43,8 @@ void ApplyContracts(SpellInfo* info)
         info->SpellFamilyFlags = flag96();
         info->StackAmount = 1;
         info->DurationEntry = sSpellDurationStore.LookupEntry(21);
-        info->Attributes |= SPELL_ATTR0_DO_NOT_DISPLAY;
+        info->Attributes |= SPELL_ATTR0_PASSIVE | SPELL_ATTR0_DO_NOT_DISPLAY;
+        info->AttributesCu |= SPELL_ATTR0_CU_AURA_CANNOT_BE_SAVED;
     }
     auto dummy = [info](uint8 slot)
     {
@@ -50,6 +53,12 @@ void ApplyContracts(SpellInfo* info)
         if (info->Effects[slot].Effect == 190)
             info->Effects[slot].Effect = SPELL_EFFECT_APPLY_AURA;
     };
+    if (id == 807293)
+    {
+        info->Effects[EFFECT_0].Effect = SPELL_EFFECT_APPLY_AURA;
+        info->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_DUMMY;
+        info->AttributesCu |= SPELL_ATTR0_CU_AURA_CANNOT_BE_SAVED;
+    }
     for (auto list : {std::pair(TinkerEvents,std::size(TinkerEvents)),
                      std::pair(TinkerDrivers,std::size(TinkerDrivers)),
                      std::pair(TinkerFinite,std::size(TinkerFinite))})
@@ -84,6 +93,20 @@ void ApplyContracts(SpellInfo* info)
             info->ManaCost = base->ManaCost;
             info->ManaCostPercentage = base->ManaCostPercentage;
         }
+    }
+    if (id == 505160)
+    {
+        info->EquippedItemClass = -1;
+        info->EquippedItemSubClassMask = 0;
+        info->EquippedItemInventoryTypeMask = 0;
+        info->AttributesEx3 &= ~SPELL_ATTR3_REQUIRES_MAIN_HAND_WEAPON;
+        info->DmgClass = SPELL_DAMAGE_CLASS_RANGED;
+    }
+    if (id == 505161)
+    {
+        info->EquippedItemClass = -1;
+        info->EquippedItemSubClassMask = 0;
+        info->EquippedItemInventoryTypeMask = 0;
     }
     if (Named(info,500232) || id == 504667 || id == 500612)
     {
@@ -181,7 +204,7 @@ void ApplyContracts(SpellInfo* info)
         info->Effects[1].MiscValue = SPELL_SCHOOL_MASK_ALL;
         dummy(2);
     }
-    if (id == 707278 || id == 578323 || id == 805519 || id == 706698)
+    if (id == 707278 || id == 578323 || id == 805519 || id == 706698 || id == 505161)
         for (auto& effect : info->Effects)
         {
             if (!effect.Effect)
@@ -238,7 +261,11 @@ void ApplyContracts(SpellInfo* info)
                 effect.TargetA = SpellImplicitTargetInfo(TARGET_UNIT_TARGET_ALLY);
                 effect.TargetB = SpellImplicitTargetInfo();
             }
+    if (id == 560746)
+        info->RangeEntry = sSpellRangeStore.LookupEntry(SpellRangeAnywhere);
     if (id == 801256 || (id >= 803804 && id <= 803808))
+    {
+        info->RangeEntry = sSpellRangeStore.LookupEntry(SpellRangeAnywhere);
         for (auto& effect : info->Effects)
             if (effect.Effect == SPELL_EFFECT_PERSISTENT_AREA_AURA)
             {
@@ -246,15 +273,21 @@ void ApplyContracts(SpellInfo* info)
                 effect.TargetA = SpellImplicitTargetInfo(TARGET_UNIT_TARGET_ALLY);
                 effect.TargetB = SpellImplicitTargetInfo();
             }
+    }
     if (id == 560709 || id == 560710)
         info->Effects[1].Effect = 0;
     if (id == 561267)
         info->Effects[1].Effect = 0;
     if (id == 524903)
         info->Effects[1].Effect = 0;
+    if (id == 573269)
+        info->Effects[0].ApplyAuraName = SPELL_AURA_MOD_CRIT_PCT;
+    if (id == 706700)
+        info->Effects[1].Effect = 0;
     if (id == 578335)
         info->Attributes |= SPELL_ATTR0_NO_IMMUNITIES;
-    if (id == 801982 || id == 802477 || id == 500601 || id == 806074 || id == 706648 || id == 802336)
+    if (id == 801982 || id == 802477 || id == 802779 || id == 500601 || id == 806074 || id == 706648 ||
+        id == 802336)
     {
         info->Speed = 0;
         info->Attributes |= SPELL_ATTR0_ALLOW_CAST_WHILE_DEAD;
@@ -309,6 +342,9 @@ public:
     void ModifySpellEffectBaseValue(Unit const* caster, SpellInfo const* info, uint8 index, float& value) override
     {
         Player* player = Owner(caster);
+        if (info && info->Id == 573054 && index == EFFECT_0)
+            if (Player* source = ActiveNanobotSource())
+                player = source;
         if (!player || !info || info->SpellFamilyName != 34 || Derived(info) || !std::isfinite(value))
             return;
         for (auto const& row : TinkerCoefficients)
@@ -320,10 +356,11 @@ public:
                     value *= float(.0267291844060354 + .0048541098014737 * level + .0001859597762293 * level * level);
                 }
                 auto school = row.school ? SpellSchoolMask(row.school) : info->GetSchoolMask();
-                value += row.sp * std::max(0,player->SpellBaseDamageBonusDone(school)) +
-                    row.ap * player->GetTotalAttackPowerValue(BASE_ATTACK) +
-                    row.rap * player->GetTotalAttackPowerValue(RANGED_ATTACK) +
-                    row.healing * std::max(0,player->SpellBaseHealingBonusDone(info->GetSchoolMask()));
+                AscensionBattlegroundCombat::StatTermReader const terms(player, info, index);
+                value += row.sp * std::max(0,terms.SpellPower(school)) +
+                    row.ap * terms.AttackPower(BASE_ATTACK) +
+                    row.rap * terms.AttackPower(RANGED_ATTACK) +
+                    row.healing * std::max(0,terms.HealingPower(info->GetSchoolMask()));
             }
         value = std::clamp(value,float(INT32_MIN / 2),float(INT32_MAX / 2));
     }

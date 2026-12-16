@@ -18,7 +18,7 @@ def extract(source, signature):
 
 
 def main():
-    source = (ROOT / "src/server/coa/AscensionFreepick.cpp").read_text()
+    source = (ROOT / "src/server/coa/AscensionRealmFreepick.cpp").read_text()
     reset = extract(source, "std::uint32_t PrestigeSpecialization(Player* player)")
     code = r'''#include "CoAPrestigeRules.h"
 #include <cassert>

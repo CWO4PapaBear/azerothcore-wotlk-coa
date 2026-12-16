@@ -1,5 +1,6 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
+#include "AscensionBattlegroundCombat.h"
 #include "AscensionNecromancer.h"
 #include "Creature.h"
 #include "ObjectAccessor.h"
@@ -12,6 +13,7 @@
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include <algorithm>
+#include <cmath>
 
 namespace AscensionNecromancer
 {
@@ -68,6 +70,8 @@ void Virulency(Player* player, Unit* target)
                     if (AuraEffect* effect = copy->GetEffect(index))
                     {
                         effect->ChangeAmount(saved.amounts[index]);
+                        if (saved.amplitudes[index] > 0)
+                            effect->SetAmplitude(saved.amplitudes[index]);
                         effect->SetPeriodicTimer(saved.timers[index]);
                     }
             }
@@ -87,12 +91,13 @@ void Virulency(Player* player, Unit* target)
         Aura* aura = application->GetBase();
         if (aura->GetCasterGUID() != player->GetGUID() || !Disease(aura->GetSpellInfo()))
             continue;
-        aura->RefreshDuration();
+        RefreshDisease(aura);
         DiseaseSnapshot saved = {aura->GetId(),
                                  aura->GetStackAmount(),
                                  aura->GetDuration(),
                                  aura->GetMaxDuration(),
                                  aura->GetScriptValue(801747),
+                                 {},
                                  {},
                                  {}};
         for (uint8 index = 0; index < MAX_SPELL_EFFECTS; ++index)
@@ -100,6 +105,7 @@ void Virulency(Player* player, Unit* target)
             {
                 saved.amounts[index] = effect->GetAmount();
                 saved.timers[index] = effect->GetPeriodicTimer();
+                saved.amplitudes[index] = effect->GetAmplitude();
             }
         state.diseases.push_back(saved);
     }
@@ -162,6 +168,19 @@ class necromancer_casts : public AllSpellScript
         if (Command(info) && (player->HasAura(500983) ||
             (!Named(info, 504868) && Minions(player).empty())))
             result = SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+        if ((id == 504316 || id == 504865) && result == SPELL_CAST_OK && target && player->IsValidAttackTarget(target))
+        {
+            bool abomination = false;
+            bool reach = false;
+            for (Creature* minion : Minions(player))
+                if (Responds(minion->GetEntry(), id))
+                {
+                    abomination = true;
+                    reach |= minion->IsWithinDistInMap(target, 60.0f) && minion->IsWithinLOSInMap(target, VMAP::ModelIgnoreFlags::M2);
+                }
+            if (!reach)
+                result = abomination ? SPELL_FAILED_LINE_OF_SIGHT : SPELL_FAILED_NO_PET;
+        }
         if ((id == 500443 || id == 801938) && !player->HasAura(803782) && !Diseases(player, target))
             result = SPELL_FAILED_TARGET_AURASTATE;
         if (id == 803781 && (!player->HasAura(803782) || State(player).diseases.empty()))
@@ -392,11 +411,13 @@ class spell_ascension_necromancer_ability : public SpellScript
             CorpseExplosion(player, player);
         if (Family(GetSpellInfo(), 2, 67108864))
         {
+            SpellInfo const* sacrificeHeal = sSpellMgr->GetSpellInfo(805031);
             for (Creature* minion : Minions(player))
             {
                 int32 heal = Amount(id, 0, player);
                 if (player->HasAura(704684))
-                    heal = player->CountPctFromMaxHealth(Amount(704684));
+                    heal = int32(std::llround(double(player->CountPctFromMaxHealth(Amount(704684))) *
+                        double(AscensionBattlegroundCombat::UnscaledFactor(player, player, sacrificeHeal, true))));
                 minion->KillSelf();
                 Copy(player, player, 805031, std::max(1, heal), 1);
             }
@@ -421,8 +442,6 @@ class spell_ascension_necromancer_ability : public SpellScript
         if (id == 500443 && target && Diseases(player, target))
         {
             Cast(player, target, 573233);
-            if (player->HasAura(300236))
-                ExtendWorms(player, target, Amount(300236) * 1000);
             if (target->HealthBelowPct(20) && player->HasAura(704598))
                 Spread(player, target, false, false, 3);
         }

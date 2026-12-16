@@ -89,6 +89,7 @@
 #include "Spell.h"
 #include "../../../src/server/scripts/EasternKingdoms/ZulGurub/zulgurub.h"
 #include "zg_coa_common.h"
+#include "zg_coa_leash.h"
 
 #include <algorithm>
 #include <array>
@@ -207,7 +208,10 @@ namespace
 
     struct boss_marli_coa : public BossAI
     {
-        boss_marli_coa(Creature* creature) : BossAI(creature, DATA_MARLI) { }
+        boss_marli_coa(Creature* creature) : BossAI(creature, DATA_MARLI)
+        {
+            SetBoundary(coa_zg::LeashFor(DATA_MARLI));
+        }
 
         void Reset() override
         {
@@ -249,6 +253,15 @@ namespace
             BossAI::JustDied(killer);
             _avatar.Release(me);
             Talk(SAY_DEATH);
+        }
+
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            EndDrainLifeSplash();
+            EndHunt();
+            ResetEncounter(me, why);
+            _avatar.Release(me);
+            BossAI::EnterEvadeMode(why);
         }
 
         void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType type, SpellSchoolMask school) override
@@ -754,7 +767,14 @@ namespace
         }
 
     private:
-        void Seal(bool sealed) { me->SetImmuneToPC(sealed); }
+        void Seal(bool sealed)
+        {
+            me->SetImmuneToPC(sealed);
+            if (sealed)
+                me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+            else
+                me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+        }
 
         InstanceScript* _instance;
         ObjectGuid _marli;
