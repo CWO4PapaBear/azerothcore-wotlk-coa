@@ -15,6 +15,7 @@ enum Spells : uint32
     PooledVitalitySpecialization = 680688,
     EmpoweredIndicator = 524899,
     EmpoweredMend = 680033,
+    EmpoweredCrimsonTide = 524896,
     VitalityForLater = 681026,
     VitalityHeal = 681025,
     NightFeast = 563736,
@@ -22,7 +23,8 @@ enum Spells : uint32
     HeartbreakBuff = 807563,
     VisceralPower = 807687,
     CursedFormCheck = 524861,
-    CursedForm = 802877
+    CursedForm = 802877,
+    NightmareTalent = 300226
 };
 
 constexpr uint32 BloodmageSpellFamily = 26;

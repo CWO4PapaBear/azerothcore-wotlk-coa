@@ -70,7 +70,8 @@ enum PermissionTypes
     RESTRICTED_PERMISSION               = 3,
     ROUND_ROBIN_PERMISSION              = 4,
     OWNER_PERMISSION                    = 5,
-    NONE_PERMISSION                     = 6
+    NONE_PERMISSION                     = 6,
+    QUEST_PERMISSION                    = 7
 };
 
 enum LootType
@@ -267,7 +268,8 @@ public:
     void CheckLootRefs(LootStore const& lootstore, uint32 Id, LootIdSet* ref_set) const;
     bool addConditionItem(Condition* cond);
     [[nodiscard]] bool isReference(uint32 id) const;
-    void CollectItems(std::vector<LootStoreItem const*>& out, uint8 depth = 0) const;
+    // Every item entry this template can drop, references followed (the pool of a boss's guaranteed drop)
+    void CollectItems(std::vector<LootStoreItem const*>& out, uint8 depth = 0, uint16 lootMode = 0) const;
 
 private:
     LootStoreItemList Entries;                          // not grouped only
@@ -332,6 +334,7 @@ struct Loot
 
     // GUID of container that holds this loot (item_instance.entry), set for items that can be looted
     ObjectGuid containerGUID;
+    uint32 sourceItemEntry{0};
     ObjectGuid sourceWorldObjectGUID;
     GameObject* sourceGameObject{nullptr};
 
@@ -364,6 +367,7 @@ struct Loot
         fixedMoneyLoot = false;
         items.clear();
         quest_items.clear();
+        sharedQuestLoot = false;
         gold = 0;
         unlootedCount = 0;
         roundRobinPlayer.Clear();
@@ -379,6 +383,7 @@ struct Loot
     void NotifyMoneyRemoved();
     void AddLooter(ObjectGuid GUID) { PlayersLooting.insert(GUID); }
     void RemoveLooter(ObjectGuid GUID) { PlayersLooting.erase(GUID); }
+    [[nodiscard]] bool HasLooters() const { return !PlayersLooting.empty(); }
 
     void generateMoneyLoot(uint32 minAmount, uint32 maxAmount);
     bool FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bool personal, bool noEmptyError = false, uint16 lootMode = LOOT_MODE_DEFAULT, WorldObject* lootSource = nullptr);

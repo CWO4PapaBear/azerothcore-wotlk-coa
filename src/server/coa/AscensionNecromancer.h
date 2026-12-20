@@ -18,6 +18,7 @@ class Spell;
 namespace AscensionNecromancer
 {
 constexpr uint32 SummonShield = 505224;
+constexpr uint32 DataExpellingPlague = 2;
 struct MinionRecord
 {
     ObjectGuid guid;
@@ -33,6 +34,7 @@ struct DiseaseSnapshot
     uint64 permafrost;
     std::array<int32, 3> amounts;
     std::array<int32, 3> timers;
+    std::array<int32, 3> amplitudes;
 };
 struct NecromancerState
 {
@@ -118,6 +120,7 @@ std::vector<Creature*> Minions(Player* player, bool raisedOnly = false);
 uint8 Cost(Player* player, uint32 spell);
 uint8 Capacity(Player* player);
 uint8 Used(Player* player);
+void Evict(Player* player, int32 needed);
 void Sync(Player* player);
 void Prune(Player* player, bool all = false);
 bool IsMinion(Player* player, Unit const* unit, bool raisedOnly = false);
@@ -136,6 +139,7 @@ bool Disease(SpellInfo const* info);
 uint32 Diseases(Player* player, Unit* target);
 void Plague(Player* player, Unit* target, uint8 stacks = 1);
 void ExtendWorms(Player* player, Unit* target, int32 milliseconds);
+void RefreshDisease(Aura* aura);
 void Spread(Player* player, Unit* source, bool refresh, bool allDiseases = true, uint32 limit = 0);
 void CorpseExplosion(Player* player, Unit* center);
 void ApplyContracts(SpellInfo* info);

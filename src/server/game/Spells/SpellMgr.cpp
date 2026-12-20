@@ -1,3 +1,5 @@
+#include "../../coa/Area52TrickShots.h"
+#include "../../coa/Area52MysticRealm.h"
 #include "../../coa/AscensionMysticEnchantCatalog.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
@@ -33,6 +35,7 @@
 #include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellAuraDefines.h"
+#include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "Tokenize.h"
 #include "World.h"
@@ -374,6 +377,41 @@ int32 GetDiminishingReturnsLimitDuration(DiminishingGroup group, SpellInfo const
 
     // Amphibimorph's tooltip specifies eight seconds against players, before diminishing returns.
     if (spellproto->SpellFamilyName == 19 && spellproto->Id == 500952)
+        return 8 * IN_MILLISECONDS;
+
+    // Hir'eek's Jinx's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 19 && spellproto->Id == 803325)
+        return 8 * IN_MILLISECONDS;
+
+    // Scarlet Delirium's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 26 && (spellproto->SpellFamilyFlags[2] & 0x100) &&
+        spellproto->Effects[EFFECT_0].IsAura(SPELL_AURA_MOD_FEAR))
+        return 8 * IN_MILLISECONDS;
+
+    // Blackjack's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 27 && spellproto->Id == 520568)
+        return 8 * IN_MILLISECONDS;
+
+    // Whipvine Arrow's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 27 && spellproto->Id == 806342)
+        return 8 * IN_MILLISECONDS;
+
+    if (spellproto->SpellFamilyName == 25 && spellproto->Id == 560963)
+        return 6 * IN_MILLISECONDS;
+
+    // Enslave Elemental's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 20 && spellproto->Id == 954534)
+        return 8 * IN_MILLISECONDS;
+
+    if (spellproto->SpellFamilyName == 33 && spellproto->Id == 570125)
+        return 8 * IN_MILLISECONDS;
+
+    // Call of the Maelstrom's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 22 && spellproto->Id == 654545)
+        return 8 * IN_MILLISECONDS;
+
+    // Skull Smash's tooltip specifies eight seconds against players, before diminishing returns.
+    if (spellproto->SpellFamilyName == 18 && spellproto->Id == 560532)
         return 8 * IN_MILLISECONDS;
 
     // Explicit diminishing duration
@@ -942,11 +980,223 @@ SpellGroupStackRule SpellMgr::GetSpellGroupStackRule(SpellGroup group) const
 
 SpellProcEntry const* SpellMgr::GetSpellProcEntryForActor(uint32 spellId, Player const* actor) const
 {
+    if (AscensionFreePick::Applies(actor) && GetSpellTwinSource(spellId) == 16305)
+        if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> thunderingProcs;
+            auto& adjusted = thunderingProcs[spellId];
+            adjusted = *original;
+            adjusted.ProcFlags = PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS | PROC_FLAG_DONE_SPELL_RANGED_DMG_CLASS |
+                PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_NEG | PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG |
+                PROC_FLAG_DONE_PERIODIC;
+            return &adjusted;
+        }
+
+    if (AscensionFreePick::Applies(actor) && GetSpellTwinSource(spellId) == 20230)
+    {
+        static SpellProcEntry const retaliation = []
+        {
+            SpellProcEntry proc{};
+            proc.ProcFlags = PROC_FLAG_TAKEN_MELEE_AUTO_ATTACK | PROC_FLAG_TAKEN_SPELL_MELEE_DMG_CLASS;
+            proc.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+            proc.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+            proc.HitMask = PROC_HIT_NORMAL | PROC_HIT_CRITICAL | PROC_HIT_BLOCK | PROC_HIT_ABSORB;
+            proc.DisableEffectsMask = (1u << EFFECT_1) | (1u << EFFECT_2);
+            proc.Chance = 100.0f;
+            proc.Cooldown = Milliseconds(1000);
+            return proc;
+        }();
+        return &retaliation;
+    }
+
+    uint32 const focusSource = GetSpellTwinSource(spellId);
+    if (AscensionFreePick::Applies(actor) && (focusSource == 16164 || focusSource == 816164))
+        if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+            if (SpellInfo const* info = GetSpellInfo(spellId))
+            {
+                static thread_local std::map<uint32, SpellProcEntry> focusProcs;
+                auto& adjusted = focusProcs[spellId];
+                adjusted = *original;
+                adjusted.SchoolMask = 28;
+                adjusted.SpellFamilyName = 0;
+                adjusted.SpellFamilyMask[0] = 0;
+                adjusted.SpellFamilyMask[1] = 0;
+                adjusted.SpellFamilyMask[2] = 0;
+                adjusted.ProcFlags = PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS | PROC_FLAG_DONE_SPELL_RANGED_DMG_CLASS |
+                    PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_NEG | PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG;
+                adjusted.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+                adjusted.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+                adjusted.HitMask = PROC_HIT_CRITICAL;
+                adjusted.Chance = info->ProcChance;
+                return &adjusted;
+            }
+
+    if (AscensionFreePick::Applies(actor) && GetSpellTwinSource(spellId) == 33757)
+        if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> windfuryProcs;
+            auto& adjusted = windfuryProcs[spellId];
+            adjusted = *original;
+            adjusted.Cooldown = Milliseconds(2000);
+            return &adjusted;
+        }
+
+    uint32 const masterySource = GetSpellTwinSource(spellId);
+    if (AscensionFreePick::Applies(actor) &&
+        ((masterySource >= 16578 && masterySource <= 16580) || masterySource == 453313))
+        if (SpellInfo const* info = GetSpellInfo(spellId))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> masteryProcs;
+            auto& adjusted = masteryProcs[spellId];
+            adjusted = SpellProcEntry{};
+            adjusted.ProcFlags = PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS | PROC_FLAG_DONE_SPELL_RANGED_DMG_CLASS |
+                PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_POS | PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_NEG |
+                PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_POS | PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG |
+                PROC_FLAG_DONE_PERIODIC;
+            adjusted.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+            adjusted.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+            adjusted.HitMask = PROC_HIT_CRITICAL;
+            adjusted.AttributesMask = PROC_ATTR_TRIGGERED_CAN_PROC;
+            if (masterySource == 453313)
+            {
+                Aura const* power = actor->GetAura(spellId, actor->GetGUID());
+                adjusted.Chance = power ? std::min(100.0f, 2.0f * power->GetStackAmount()) : 0.0f;
+                adjusted.DisableEffectsMask = 1u << EFFECT_0;
+            }
+            else
+                adjusted.Chance = info->ProcChance;
+            return &adjusted;
+        }
+
+    if (AscensionFreePick::Applies(actor) && spellId == 949379 && GetSpellInfo(spellId))
+    {
+        static SpellProcEntry const feralCharge = []
+        {
+            SpellProcEntry proc{};
+            proc.ProcFlags = PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS;
+            proc.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+            proc.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+            proc.HitMask = PROC_HIT_NORMAL | PROC_HIT_CRITICAL | PROC_HIT_ABSORB;
+            proc.AttributesMask = PROC_ATTR_REQ_SPELLMOD;
+            proc.Charges = 1;
+            proc.Chance = 100.0f;
+            return proc;
+        }();
+        return &feralCharge;
+    }
+    if (AscensionFreePick::Applies(actor) && spellId == 62606)
+        return nullptr;
+    if (AscensionFreePick::Applies(actor) && (spellId == 277401 || spellId == 277402 || spellId == 62600))
+        if (SpellInfo const* info = GetSpellInfo(spellId))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> savageDefense;
+            auto& adjusted = savageDefense[spellId];
+            adjusted = SpellProcEntry{};
+            adjusted.ProcFlags = PROC_FLAG_DONE_MELEE_AUTO_ATTACK | PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS |
+                PROC_FLAG_DONE_PERIODIC;
+            adjusted.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+            adjusted.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+            adjusted.HitMask = PROC_HIT_CRITICAL;
+            adjusted.Chance = info->ProcChance;
+            return &adjusted;
+        }
+
+    if (AscensionFreePick::Applies(actor) && spellId == 48491 && GetSpellInfo(spellId))
+    {
+        static SpellProcEntry const improvedMangle = []
+        {
+            SpellProcEntry proc{};
+            proc.ProcFlags = PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS;
+            proc.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+            proc.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+            proc.HitMask = PROC_HIT_NORMAL | PROC_HIT_CRITICAL | PROC_HIT_ABSORB;
+            proc.DisableEffectsMask = (1u << EFFECT_0) | (1u << EFFECT_1);
+            proc.Chance = 100.0f;
+            proc.Cooldown = Milliseconds(3000);
+            return proc;
+        }();
+        return &improvedMangle;
+    }
+
+    if (AscensionFreePick::Applies(actor) && (spellId == 16952 || spellId == 16954))
+        if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> primalFury;
+            auto& adjusted = primalFury[spellId];
+            adjusted = *original;
+            adjusted.ProcFlags = PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS;
+            adjusted.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+            adjusted.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+            adjusted.HitMask = PROC_HIT_CRITICAL;
+            adjusted.Chance = 50.0f;
+            adjusted.ProcsPerMinute = 0.0f;
+            return &adjusted;
+        }
+
+    if (AscensionFreePick::Applies(actor) && (spellId == 48483 || spellId == 48484 || spellId == 48485))
+        if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> infectedWounds;
+            auto& adjusted = infectedWounds[spellId];
+            adjusted = *original;
+            adjusted.SpellFamilyMask[1] |= 0x00100000;
+            adjusted.SpellFamilyMask[2] |= 0x00000400;
+            adjusted.Chance = 50.0f;
+            adjusted.ProcsPerMinute = 0.0f;
+            return &adjusted;
+        }
+
+    if (AscensionFreePick::Applies(actor) && (spellId == 56636 || spellId == 56637 || spellId == 56638))
+        if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> tasteForBlood;
+            auto& adjusted = tasteForBlood[spellId];
+            adjusted = *original;
+            adjusted.ProcFlags = PROC_FLAG_DONE_PERIODIC;
+            adjusted.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+            adjusted.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+            adjusted.HitMask = PROC_HIT_NORMAL | PROC_HIT_CRITICAL | PROC_HIT_ABSORB;
+            adjusted.DisableEffectsMask |= (1u << EFFECT_1);
+            adjusted.Cooldown = Milliseconds(0);
+            return &adjusted;
+        }
+
+    if (AscensionFreePick::Applies(actor) &&
+        (spellId == 979210 || spellId == 979211 || spellId == 979212 || spellId == 979209))
+        return nullptr;
+    if (spellId == 56453 && Area52TrickShots::Owns(actor))
+        return nullptr;
+    if (AscensionFreePick::Applies(actor) && (spellId == 56342 || spellId == 56343 || spellId == 56344))
+        if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> lockAndLoad;
+            auto& adjusted = lockAndLoad[spellId];
+            adjusted = *original;
+            adjusted.Cooldown = Milliseconds(15000);
+            adjusted.Chance = 100.0f;
+            adjusted.ProcsPerMinute = 0.0f;
+            adjusted.ProcFlags = PROC_FLAG_DONE_TRAP_ACTIVATION | PROC_FLAG_DONE_PERIODIC;
+            return &adjusted;
+        }
     return GetSpellProcEntry(spellId, AscensionFreePick::Applies(actor));
 }
 
 SpellProcEntry const* SpellMgr::GetSpellProcEntry(uint32 spellId, bool allowPlayerScopedOverrides) const
 {
+    if (allowPlayerScopedOverrides && AscensionFreePick::Enabled())
+    {
+        uint32 const root = GetFirstSpellInChain(GetSpellTwinSource(spellId));
+        if (root == 324 || root == 51525)
+            if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+            {
+                static thread_local std::map<uint32, SpellProcEntry> shieldProcs;
+                auto& adjusted = shieldProcs[spellId];
+                adjusted = *original;
+                adjusted.Cooldown = Milliseconds(root == 324 ? 3000 : 1500);
+                return &adjusted;
+            }
+    }
+
     if ((spellId == 51459 || spellId == 51462 || spellId == 51463 || spellId == 51464 || spellId == 51465) &&
         allowPlayerScopedOverrides && AscensionFreePick::Enabled() && GetSpellInfo(spellId))
     {
@@ -3087,9 +3337,35 @@ void SpellMgr::LoadSpellProcs()
     }
 
     RefreshArea52DanceOfDeathProc();
+    RefreshArea52CobraStrikesProc();
+    if (Area52MysticRealm::UsesFreePickEngine())
+        if (auto found = mSpellProcMap.find(15286); found != mSpellProcMap.end())
+        {
+            found->second.SchoolMask = 0;
+            found->second.SpellFamilyName = 0;
+            found->second.SpellFamilyMask = flag96(0, 0, 0);
+        }
 
     LOG_INFO("server.loading", ">> Generated spell proc data for {} spells in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
+}
+
+void SpellMgr::RefreshArea52CobraStrikesProc()
+{
+    if (!sConfigMgr->GetOption<bool>("CoA.Enable", true) ||
+        sConfigMgr->GetOption<std::string>("CoA.ClassModel", "coa") != "hero" ||
+        sConfigMgr->GetOption<std::string>("CoA.RealmType", "live") != "live" ||
+        (sConfigMgr->GetOption<uint32>("CoA.GameModeMask", 0) & ~uint32(0x400)))
+        return;
+    for (uint32 rank : {53256u, 53259u, 53260u})
+        if (auto found = mSpellProcMap.find(rank); found != mSpellProcMap.end())
+        {
+            found->second.ProcFlags |= PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS;
+            found->second.SpellFamilyMask[0] |= 0x00000002;
+            found->second.SpellFamilyMask[1] |= 0x00080000;
+            found->second.SpellFamilyMask[1] &= ~uint32(0x00800000);
+            found->second.SpellFamilyMask[2] |= 0x00400000;
+        }
 }
 
 void SpellMgr::RefreshArea52DanceOfDeathProc()
@@ -4498,6 +4774,51 @@ void SpellMgr::LoadSpellInfoCustomAttributes()
 
         // Module hooks can change effect targets after the initial mask was cached.
         spellInfo->_InitializeExplicitTargetMask();
+    }
+
+    // Propagate battleground catch-up skip masks from base spells to Warcraft Reborn twins and matching namesakes.
+    for (SpellInfo* info : mSpellInfoMap)
+    {
+        if (!info)
+            continue;
+
+        uint32 source = info->Id;
+        bool isNamesake = false;
+        uint8 propagated = BG_CATCH_UP_SKIP_NONE;
+        for (uint8 hop = 0; hop < 2; ++hop)
+        {
+            if (auto const itr = _spellTwinSources.find(source); itr != _spellTwinSources.end())
+                source = itr->second;
+            else if (auto const itr = _spellNamesakeSources.find(source); itr != _spellNamesakeSources.end())
+            {
+                source = itr->second;
+                isNamesake = true;
+            }
+            else
+                break;
+
+            SpellInfo const* base = GetSpellInfo(source);
+            if (!base || base->AscensionBattlegroundCatchUpSkip == BG_CATCH_UP_SKIP_NONE)
+                continue;
+
+            uint8 skip = base->AscensionBattlegroundCatchUpSkip;
+            if (isNamesake)
+            {
+                uint8 allowed = BG_CATCH_UP_SKIP_NONE;
+                if (info->HasEffect(SPELL_EFFECT_SCHOOL_DAMAGE) || info->HasEffect(SPELL_EFFECT_HEALTH_LEECH) ||
+                    info->HasAura(SPELL_AURA_PERIODIC_DAMAGE) || info->HasAura(SPELL_AURA_PERIODIC_LEECH))
+                    allowed |= BG_CATCH_UP_SKIP_DAMAGE;
+                if (info->HasEffect(SPELL_EFFECT_HEAL) || info->HasAura(SPELL_AURA_PERIODIC_HEAL))
+                    allowed |= BG_CATCH_UP_SKIP_HEAL;
+                if (info->HasAura(SPELL_AURA_SCHOOL_ABSORB) || info->HasAura(SPELL_AURA_MANA_SHIELD))
+                    allowed |= BG_CATCH_UP_SKIP_ABSORB;
+                skip &= allowed;
+            }
+
+            propagated |= skip;
+        }
+
+        info->AscensionBattlegroundCatchUpSkip |= propagated;
     }
 
     // Xinef: addition for binary spells, ommit spells triggering other spells

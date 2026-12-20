@@ -1,5 +1,6 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
+#include "AscensionBattlegroundCombat.h"
 #include "AscensionWitchDoctorCompletion.h"
 #include "AscensionWitchDoctorCoefficients.h"
 #include "CellImpl.h"
@@ -80,6 +81,11 @@ int32 Amount(uint32 id, uint8 effect, Unit* caster)
     SpellInfo const* info = sSpellMgr->GetSpellInfo(id);
     return info ? info->Effects[effect].CalcValue(caster) : 0;
 }
+float Radius(uint32 id, uint8 effect)
+{
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(id);
+    return info ? info->Effects[effect].CalcRadius() : 0.0f;
+}
 void Cast(Unit* caster, Unit* target, uint32 id)
 {
     if (caster && target && target->IsAlive())
@@ -129,7 +135,11 @@ void SyncSpirits(Player* player)
     if (count && player->HasAura(SpiritWalk))
     {
         if (Aura* speed = player->AddAura(SpiritSpeed, player))
+        {
+            speed->SetMaxDuration(-1);
+            speed->SetDuration(-1);
             speed->SetStackAmount(count);
+        }
     }
     else
         player->RemoveAurasDueToSpell(SpiritSpeed);
@@ -247,6 +257,12 @@ void ApplyContracts(SpellInfo* info)
         info->Effects[EFFECT_0].ApplyAuraName == SPELL_AURA_ADD_FLAT_MODIFIER &&
         info->Effects[EFFECT_0].MiscValue == SPELLMOD_EFFECT3)
         info->Effects[EFFECT_0].SpellClassMask = flag96(512, 0, 0);
+    if (id == Seeker && info->Effects[EFFECT_0].ApplyAuraName == SPELL_AURA_ADD_PCT_MODIFIER &&
+        info->Effects[EFFECT_0].MiscValue == SPELLMOD_COST)
+    {
+        info->Effects[EFFECT_0].SpellClassMask[0] |= 128;
+        info->Effects[EFFECT_0].SpellClassMask[1] |= 1048576;
+    }
     if (id == Mimic && info->Effects[EFFECT_2].Effect == SPELL_EFFECT_SUMMON)
         info->Effects[EFFECT_2].BasePoints = 1;
     if (Family(info, 0, 4))
@@ -254,12 +270,20 @@ void ApplyContracts(SpellInfo* info)
         info->Effects[EFFECT_0].Effect = SPELL_EFFECT_SCHOOL_DAMAGE;
         info->Effects[EFFECT_0].TriggerSpell = 0;
     }
+    if (Family(info, 1, 262144) && info->Effects[EFFECT_0].Effect == SPELL_EFFECT_SCHOOL_DAMAGE)
+        info->Effects[EFFECT_0].ChainTarget = 0;
     if (id == CallSseratus && info->Effects[EFFECT_1].TriggerSpell == TrueSpiritReady)
         info->Effects[EFFECT_1].Effect = 0;
     if (id == ShadowhunterCost)
         info->Effects[EFFECT_0].Effect = info->Effects[EFFECT_1].Effect = 0;
     if (id == Spirit)
         periodic(EFFECT_2, 500);
+    if ((id == PotentMixes || id == PotentMixesGreater) &&
+        info->Effects[EFFECT_1].ApplyAuraName == SPELL_AURA_MOD_TOTAL_THREAT)
+    {
+        info->Effects[EFFECT_1].ApplyAuraName = SPELL_AURA_MOD_THREAT;
+        info->Effects[EFFECT_1].MiscValue = SPELL_SCHOOL_MASK_ALL;
+    }
     if (id == SpiritCast || id == SpiritChance || id == SpiritVisual)
         for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
             dummy(i);
@@ -368,7 +392,7 @@ void ApplyContracts(SpellInfo* info)
     }
     if (id == PotionThistle || id == SplashThistle || id == ConcoctionsBuff || id == Devotion || id == BottleLink)
         dummy(EFFECT_0);
-    if (id == ThistleHeal || id == FrenzyHeal || id == ConcoctionsHeal)
+    if (id == FrenzyHeal || id == ConcoctionsHeal)
     {
         info->Effects[EFFECT_0].Effect = SPELL_EFFECT_HEAL;
         info->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_UNIT_CASTER);
@@ -392,6 +416,10 @@ void ApplyContracts(SpellInfo* info)
         info->StackAmount = 1;
         info->DurationEntry = sSpellDurationStore.LookupEntry(21);
     }
+    if (id == ThistleField)
+        info->PreventionType = SPELL_PREVENTION_TYPE_NONE;
+    if (id == BonesField)
+        info->SpellFamilyFlags[2] |= 128;
     if (id == Crystal)
         dummy(EFFECT_0);
     if (id == Beast)
@@ -406,7 +434,7 @@ void ApplyContracts(SpellInfo* info)
     if (id == Vigil)
         periodic(EFFECT_1, 1000);
     if (id == Slither)
-        info->Effects[EFFECT_2].Effect = 0;
+        info->AttributesCu &= ~SPELL_ATTR0_CU_NEGATIVE;
     if (id == StalkerSpeed)
         periodic(EFFECT_1, 500);
     if (id == Mirage)
@@ -425,6 +453,7 @@ void ApplyContracts(SpellInfo* info)
     {
         info->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_MOD_ROOT;
         info->Effects[EFFECT_1].Effect = info->Effects[EFFECT_2].Effect = 0;
+        info->DurationEntry = sSpellDurationStore.LookupEntry(31);
     }
     if (id == MarionetteStacks)
     {
@@ -511,11 +540,15 @@ void ApplyContracts(SpellInfo* info)
                         effect.Effect = SPELL_EFFECT_APPLY_AURA;
                     effect.TargetA = SpellImplicitTargetInfo(TARGET_UNIT_TARGET_ENEMY);
                     effect.TargetB = SpellImplicitTargetInfo();
+                    if (id == VoodooFire)
+                        effect.ChainTarget = 0;
                 }
     if (id == ShadowField)
     {
         info->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_MOD_CASTING_SPEED_NOT_STACK;
         info->Effects[EFFECT_1].Effect = 0;
+        info->AttributesEx5 &= ~SPELL_ATTR5_LIMIT_N;
+        info->AttributesEx |= SPELL_ATTR1_NO_THREAT;
     }
     if (id == WardHaste)
     {
@@ -598,6 +631,12 @@ void ApplyContracts(SpellInfo* info)
         info->Effects[EFFECT_0].TargetB = SpellImplicitTargetInfo();
         info->_InitializeExplicitTargetMask();
     }
+    if (id == CrystalShield)
+    {
+        info->AscensionInheritsResolvedAmount = true;
+        info->AscensionInheritsPowerScaling = true;
+        info->Effects[EFFECT_0].BonusMultiplier = 0.0f;
+    }
 }
 }
 
@@ -631,13 +670,17 @@ class witch_doctor_scaling : public UnitScript
         for (DoctorCoefficient const& c : DoctorCoefficients)
             if (c.id == info->Id && c.effect == index)
             {
-                float sp = float(c.healing        ? player->SpellBaseHealingBonusDone(SpellSchoolMask(c.school))
-                                 : c.school == 12 ? std::max(player->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_FIRE),
-                                                             player->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_NATURE))
-                                                  : player->SpellBaseDamageBonusDone(SpellSchoolMask(c.school)));
-                value += std::max(0.0f, sp) * c.sp + player->GetStat(STAT_SPIRIT) * c.spirit +
-                         player->GetTotalAttackPowerValue(RANGED_ATTACK) * c.rap +
-                         player->GetTotalAttackPowerValue(BASE_ATTACK) * c.ap;
+                AscensionBattlegroundCombat::StatTermReader const terms(player, info, index);
+                float sp = float(c.healing        ? terms.HealingPower(SpellSchoolMask(c.school))
+                                 : c.school == 12 ? std::max(terms.SpellPower(SPELL_SCHOOL_MASK_FIRE),
+                                                             terms.SpellPower(SPELL_SCHOOL_MASK_NATURE))
+                                                  : terms.SpellPower(SpellSchoolMask(c.school)));
+                float coefficient = c.sp;
+                if (AuraEffect const* juju = player->GetAuraEffect(OverflowingJuju, EFFECT_0))
+                    if (juju->IsAffectedOnSpell(info))
+                        coefficient *= 1.0f + float(juju->GetAmount()) / 100.0f;
+                value += std::max(0.0f, sp) * coefficient + terms.Stat(STAT_SPIRIT) * c.spirit +
+                         terms.AttackPower(RANGED_ATTACK) * c.rap + terms.AttackPower(BASE_ATTACK) * c.ap;
             }
     }
 };

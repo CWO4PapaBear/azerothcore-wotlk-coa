@@ -18,6 +18,7 @@
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
+#include "WorldPacket.h"
 #include <algorithm>
 namespace AscensionTinker
 {
@@ -170,7 +171,7 @@ void Summon(Player* player, Unit* target, uint32 spell, Position const* destinat
                 old->DespawnOrUnsummon();
                 return;
             }
-    Position origin = destination ? *destination : player->GetPosition();
+    Position origin = destination && spell != 500236 ? *destination : player->GetPosition();
     int32 modifiedDuration = info->GetDuration();
     player->ApplySpellMod(spell, SPELLMOD_DURATION, modifiedDuration);
     uint32 duration = uint32(std::max(1000, modifiedDuration));
@@ -188,6 +189,12 @@ void Summon(Player* player, Unit* target, uint32 spell, Position const* destinat
         if (TempSummon* device = player->SummonCreature(entry,position,TEMPSUMMON_TIMED_DESPAWN,duration,0,properties))
         {
             device->SetOwnerGUID(player->GetGUID());
+            device->SetCreatorGUID(player->GetGUID());
+            device->SetUInt32Value(UNIT_CREATED_BY_SPELL,spell);
+            WorldPacket log(SMSG_SPELLLOGEXECUTE,8 + 4 + 4 + 4 + 4 + 8);
+            log << player->GetPackGUID() << uint32(spell) << uint32(1) << uint32(SPELL_EFFECT_SUMMON) << uint32(1)
+                << device->GetPackGUID();
+            player->SendMessageToSet(&log,true);
             device->AI()->SetData(1,spell);
             if (target)
                 device->AI()->SetGUID(target->GetGUID(),1);
@@ -207,7 +214,7 @@ void Overcharge(Player* player, Creature* device)
     for (Unit* ally : Allies(player,device,entry == 50037 || entry == 500360 || entry == 500361 ? 15 : Radius(706829)))
     {
         if (entry == 50037)
-            Cast(player,ally,560710);
+            Cast(device,ally,560710);
         else if (entry == 500360)
             Mana(ally,CalculatePct(ally->GetMaxPower(POWER_MANA),Amount(560753)),player);
         else if (entry == 500361)
@@ -260,8 +267,14 @@ struct npc_ascension_tinker_pet : PetAI
                 initialized = true;
                 events.ScheduleEvent(1,1000ms);
                 if (me->GetEntry() == 500481)
-                    if (Unit* enemy = player->GetVictim(); enemy && player->IsValidAttackTarget(enemy))
+                {
+                    Unit* enemy = me->GetVictim();
+                    if (!enemy && !me->HasReactState(REACT_PASSIVE))
+                        if (Unit* ownerVictim = player->GetVictim(); ownerVictim && player->IsInCombatWith(ownerVictim))
+                            enemy = ownerVictim;
+                    if (enemy && player->IsValidAttackTarget(enemy))
                         Cast(me,enemy,520375);
+                }
             }
         }
         PetAI::UpdateAI(diff);
@@ -311,7 +324,7 @@ struct npc_ascension_tinker_device : ScriptedAI
         me->SetOwnerGUID(owner);
         player->m_Controlled.insert(me);
         me->SetFaction(player->GetFaction());
-        if (Turret(me->GetEntry()) || Explosive() || Beacon(me->GetEntry()))
+        if (Turret(me->GetEntry()) || Explosive() || Beacon(me->GetEntry()) || me->GetEntry() == 500711)
         {
             me->m_ControlledByPlayer = true;
             me->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
@@ -362,6 +375,14 @@ struct npc_ascension_tinker_device : ScriptedAI
         if (id == 1)
             spell = value;
     }
+    void OwnerAttacked(Unit* target) override
+    {
+        Player* player = ObjectAccessor::FindPlayer(owner);
+        if (!player || !target || !player->IsValidAttackTarget(target))
+            return;
+        focus = target->GetGUID();
+        State(player).focus = target->GetGUID();
+    }
     void SetGUID(ObjectGuid const& guid, int32 id) override
     {
         if (id == 1)
@@ -391,7 +412,11 @@ struct npc_ascension_tinker_device : ScriptedAI
             me->GetEntry() == 226312 ? 806074 : 801982;
         auto* info = sSpellMgr->GetSpellInfo(id);
         auto targets = Nearby(me,Radius(id));
-        targets.remove_if([player](Unit* enemy) { return !player->IsValidAttackTarget(enemy); });
+        targets.remove_if([this, player, id](Unit* enemy)
+        {
+            return !player->IsValidAttackTarget(enemy) ||
+                (id == 500601 && !me->IsWithinLOSInMap(enemy, VMAP::ModelIgnoreFlags::M2));
+        });
         if (info->MaxAffectedTargets && targets.size() > info->MaxAffectedTargets)
             targets.resize(info->MaxAffectedTargets);
         explosionTargets = uint32(targets.size());
@@ -418,7 +443,10 @@ struct npc_ascension_tinker_device : ScriptedAI
     {
         auto* info = sSpellMgr->GetSpellInfo(500601);
         auto targets = Nearby(me,Radius(500601));
-        targets.remove_if([player](Unit* enemy) { return !player->IsValidAttackTarget(enemy); });
+        targets.remove_if([this, player](Unit* enemy)
+        {
+            return !player->IsValidAttackTarget(enemy) || !me->IsWithinLOSInMap(enemy, VMAP::ModelIgnoreFlags::M2);
+        });
         if (info->MaxAffectedTargets && targets.size() > info->MaxAffectedTargets)
             targets.resize(info->MaxAffectedTargets);
         for (Unit* enemy : targets)
@@ -501,7 +529,10 @@ struct npc_ascension_tinker_device : ScriptedAI
         {
             Unit* target = ObjectAccessor::GetUnit(*me,focus);
             if (!target || !target->IsAlive() || !player->IsValidAttackTarget(target))
-                target = player->GetVictim();
+            {
+                Unit* victim = player->GetVictim();
+                target = victim && player->IsInCombatWith(victim) ? victim : nullptr;
+            }
             uint32 entry = me->GetEntry();
             if (event == 1)
             {

@@ -98,7 +98,7 @@ public:
     bool Create(ObjectGuid::LowType guidlow, Map* map, uint32 phaseMask, uint32 Entry, uint32 vehId, float x, float y, float z, float ang, CreatureData const* data = nullptr);
     bool LoadCreaturesAddon(bool reload = false);
     static void LoadDungeonHealthOverrides();
-    void SelectLevel(bool changelevel = true);
+    void SelectLevel(bool changelevel = true, bool resetPlayerDamageReq = true);
     void LoadEquipment(int8 id = 1, bool force = false);
 
     [[nodiscard]] ObjectGuid::LowType GetSpawnId() const { return m_spawnId; }
@@ -179,6 +179,8 @@ public:
 
     bool AIM_Initialize(CreatureAI* ai = nullptr);
     void Motion_Initialize();
+    void UpdateGameEventHookRegistration();
+    void UnregisterGameEventHook();
 
     [[nodiscard]] CreatureAI* AI() const { return (CreatureAI*)i_AI; }
 
@@ -292,10 +294,10 @@ public:
 
     [[nodiscard]] uint16 GetLootMode() const { return m_LootMode; }
     [[nodiscard]] bool HasLootMode(uint16 lootMode) const { return m_LootMode & lootMode; }
-    void SetLootMode(uint16 lootMode) { m_LootMode = lootMode; }
-    void AddLootMode(uint16 lootMode) { m_LootMode |= lootMode; }
+    void SetLootMode(uint16 lootMode);
+    void AddLootMode(uint16 lootMode);
     void RemoveLootMode(uint16 lootMode) { m_LootMode &= ~lootMode; }
-    void ResetLootMode() { m_LootMode = LOOT_MODE_DEFAULT; }
+    void ResetLootMode();
 
     SpellInfo const* reachWithSpellAttack(Unit* victim);
     SpellInfo const* reachWithSpellCure(Unit* victim);
@@ -430,6 +432,8 @@ public:
     [[nodiscard]] bool IsDamageEnoughForLootingAndReward() const;
     void LowerPlayerDamageReq(uint32 unDamage, bool damagedByPlayer = true, uint8 attackerLevel = 0);
     void ResetPlayerDamageReq();
+    void RescalePlayerDamageReq(uint32 previousMaxHealth);
+    [[nodiscard]] bool HasTakenPlayerDamage() const { return _damagedByPlayer; }
     [[nodiscard]] uint32 GetPlayerDamageReq() const;
     [[nodiscard]] uint8 GetHighestPlayerAttackerLevel() const { return _highestPlayerAttackerLevel; }
     void AddDirectPlayerAttacker(ObjectGuid guid) { _directPlayerAttackers.insert(guid); }
@@ -562,6 +566,7 @@ protected:
 
     Position m_homePosition;
     Position m_transportHomePosition;
+    Position LastMovementFlagsPos; // where UpdateMovementFlags() last ran while wandering (swim/fly flag refresh cadence)
 
     bool DisableReputationReward;
     bool DisableLootReward;
@@ -569,6 +574,9 @@ protected:
     CreatureTemplate const* m_creatureInfo;   // in difficulty mode > 0 can different from sObjectMgr->GetCreatureTemplate(GetEntry())
     CreatureData const* m_creatureData;
     std::unique_ptr<CreatureData> m_privateCreatureData;
+    mutable uint32 CachedScriptId = 0;      // GetScriptId() cache
+    mutable uint32 CachedScriptIdEntry = 0; // GetEntry() the cache was resolved for (0 = unresolved)
+    mutable uint32 CachedScriptIdGeneration = 0; // ObjectMgr creature template generation the cache was resolved at
 
     float m_detectionDistance;
     uint16 m_LootMode;  // bitmask, default LOOT_MODE_DEFAULT, determines what loot will be lootable
@@ -615,6 +623,7 @@ private:
     uint8 _highestPlayerAttackerLevel;
     GuidUnorderedSet _directPlayerAttackers;
     bool _isCombatMovementAllowed;
+    bool m_registeredGameEventHook;
 };
 
 class AssistDelayEvent : public BasicEvent

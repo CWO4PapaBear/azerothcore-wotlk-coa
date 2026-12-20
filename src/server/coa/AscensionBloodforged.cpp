@@ -12,6 +12,7 @@
 #include "Formulas.h"
 #include "Chat.h"
 #include "ChatCommand.h"
+#include "CoAEconomyLog.h"
 #include "CommandScript.h"
 #include "DBCStores.h"
 #include "MapMgr.h"
@@ -22,6 +23,7 @@
 #include "Item.h"
 #include "Group.h"
 #include "DatabaseEnv.h"
+#include "LocalLevelScaling.h"
 #include "Log.h"
 #include "LootMgr.h"
 #include "Map.h"
@@ -67,6 +69,7 @@ struct RaidGearEntry
     uint32 entry;
     uint32 mapId;
     uint32 requiredLevel;
+    uint32 itemLevel;
     bool heroic;
     uint32 quality;
 };
@@ -97,6 +100,7 @@ struct Options
     unsigned extraBluePercent = DefaultExtraBluePercent;
     unsigned extraBlueRaidItemPercent = DefaultExtraBlueRaidItemPercent;
     unsigned endgameRareMinRequiredLevel = DefaultEndgameRareMinRequiredLevel;
+    unsigned hiddenCacheBlueMinRequiredLevel = DefaultHiddenCacheBlueMinRequiredLevel;
     HiddenCacheChances rareHiddenCache = DefaultRareHiddenCache;
     HiddenCacheChances epicHiddenCache = DefaultEpicHiddenCache;
     std::array<float, 4> ephemeralKeyPercent = DefaultEphemeralKeyPercent;
@@ -161,10 +165,16 @@ Condition levelCondition = []
 
 bool EligiblePlayer(Player const* player, Creature const* creature)
 {
-    return player && player->GetSession() && !player->GetSession()->IsBot()
-        && player->GetLevel() >= 15 && player->HasAura(HighRiskAura)
-        && player->IsAtLootRewardDistance(creature)
-        && creature->GetLevel() > Acore::XP::GetGrayLevel(player->GetLevel());
+    if (!player || !player->GetSession() || player->GetSession()->IsBot()
+        || player->GetLevel() < 15 || !player->HasAura(HighRiskAura)
+        || !player->IsAtLootRewardDistance(creature))
+        return false;
+    uint8 const playerLevel = player->GetLevel();
+    bool const endgame = IsEndgameZone(creature->GetZoneId());
+    uint8 const scaledLevel = UsesScaledCreatureLevel(playerLevel, endgame)
+        ? LocalLevelScaling::ViewLevelFor(player, creature) : 0;
+    return EffectiveCreatureLevel(creature->GetLevel(), scaledLevel, playerLevel, endgame)
+        > Acore::XP::GetGrayLevel(playerLevel);
 }
 
 bool IsRare(uint32 rank)
@@ -266,7 +276,7 @@ std::vector<RaidGearEntry> LoadRaidGear(std::unordered_map<uint32, uint32> const
             || item.HasFlag(ITEM_FLAG_MULTI_DROP) || item.StartQuest || RequiresReputation(entry, &item))
             continue;
         if (uint32 mapId = RaidMapOf(entry, &item, raidItems))
-            gear.push_back({ entry, mapId, item.RequiredLevel, IsHeroicCopy(&item), item.Quality });
+            gear.push_back({ entry, mapId, item.RequiredLevel, item.ItemLevel, IsHeroicCopy(&item), item.Quality });
     }
     std::sort(gear.begin(), gear.end(), [](RaidGearEntry const& a, RaidGearEntry const& b) { return a.entry < b.entry; });
     return gear;
@@ -286,7 +296,7 @@ bool BuildPools(Settings& next, uint32 stage)
             {
                 if (!EligibleItem(item.requiredLevel, item.itemLevel, level)
                     || !WithinItemLevelCap(item.quality, item.itemLevel, blueCap, epicCap)
-                    || !AllowedInZone(item.requiredLevel, endgame, options.level60EndgameOnly))
+                    || !AllowedInZone(item.requiredLevel, item.itemLevel, endgame, options.level60EndgameOnly))
                     continue;
                 if (item.heroic)
                     pools.heroic.push_back(item.entry);
@@ -496,6 +506,8 @@ private:
             DefaultEliteEpicPercent);
         options.endgameRareMinRequiredLevel = std::min<uint32>(60, sConfigMgr->GetOption<uint32>(
             "Bloodforged.EndgameRareMinRequiredLevel", DefaultEndgameRareMinRequiredLevel));
+        options.hiddenCacheBlueMinRequiredLevel = std::min<uint32>(60, sConfigMgr->GetOption<uint32>(
+            "Bloodforged.HiddenCacheBlueMinRequiredLevel", DefaultHiddenCacheBlueMinRequiredLevel));
         options.eliteHeroicUpgradePercent = sConfigMgr->GetOption<float>("Bloodforged.EliteHeroicUpgradePercent",
             DefaultEliteHeroicUpgradePercent);
         options.highRiskEliteExtraKeyPercent = sConfigMgr->GetOption<float>(
@@ -610,7 +622,8 @@ uint32 PickRaidGear(Settings const& current, bool heroic, unsigned level, bool e
         if (gear.heroic == heroic && (!quality || gear.quality == quality)
             && RaidRelease::RaidLootStage(gear.mapId) <= current.stage
             && gear.requiredLevel <= level && gear.requiredLevel >= minRequiredLevel
-            && AllowedInZone(gear.requiredLevel, endgame, current.options.level60EndgameOnly))
+            && (level == 60 || gear.itemLevel <= MaxEligibleItemLevel(level))
+            && AllowedInZone(gear.requiredLevel, gear.itemLevel, endgame, current.options.level60EndgameOnly))
             candidates.push_back(gear.entry);
     return candidates.empty() ? 0 : Acore::Containers::SelectRandomContainerElement(candidates);
 }
@@ -669,13 +682,14 @@ int HiddenCacheTier(LootTemplate const* loot)
 
 void FillHiddenCache(Settings const& current, Loot& loot, int tier, Player* opener)
 {
-    AscensionBazaarTokenCap::Give(opener, current.options.hiddenCacheTokens[tier]);
+    CoAEconomyLog::AddTokensEarned(opener, int32(AscensionBazaarTokenCap::Give(opener,
+        current.options.hiddenCacheTokens[tier])), CoATokenSource::Cache);
     AddMarks(loot, current.options.hiddenCacheMarks[tier], current.options);
     LevelPools const& pools = current.pools[60][1];
     unsigned const level = 60;
     if (tier == 0)
     {
-        AddRareMobItem(loot, PickFrom(pools.normal[1], level));
+        AddRareMobItem(loot, PickFrom(pools.normal[1], current.options.hiddenCacheBlueMinRequiredLevel));
         return;
     }
     uint32 const epic = PickFrom(pools.normal[2], level);
@@ -754,11 +768,15 @@ public:
             {
                 for (auto* reference = group->GetFirstMember(); reference; reference = reference->next())
                     if (EligiblePlayer(reference->GetSource(), creature))
-                        AscensionBazaarTokenCap::Give(reference->GetSource(), tokens);
+                        CoAEconomyLog::AddTokensEarned(reference->GetSource(),
+                            int32(AscensionBazaarTokenCap::Give(reference->GetSource(), tokens)), CoATokenSource::Kill);
             }
             else
-                AscensionBazaarTokenCap::Give(eligibleOwner, tokens);
+                CoAEconomyLog::AddTokensEarned(eligibleOwner, int32(AscensionBazaarTokenCap::Give(eligibleOwner, tokens)),
+                    CoATokenSource::Kill);
         }
+        if (!DropsGearInZone(targetLevel, endgame, options.level60EndgameOnly))
+            return;
         if (highRiskElite && !IsRare(rank))
         {
             pools.eliteLoot->Process(*loot, store, lootMode, eligibleOwner);

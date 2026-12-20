@@ -328,6 +328,7 @@ public: /* PlayerScript */
     void OnPlayerUpdate(Player* player, uint32 p_time);
     void OnPlayerPVPKill(Player* killer, Player* killed);
     void OnPlayerPVPFlagChange(Player* player, bool state);
+    bool OnPlayerCanBePvPFlagged(Player* player);
     void OnPlayerCreatureKill(Player* killer, Creature* killed);
     void OnPlayerCreatureKilledByPet(Player* petOwner, Creature* killed);
     void OnPlayerKilledByCreature(Creature* killer, Player* killed);
@@ -339,11 +340,12 @@ public: /* PlayerScript */
     void OnPlayerMoneyChanged(Player* player, int32& amount);
     void OnPlayerBeforeLootMoney(Player* player, Loot* loot);
     void OnPlayerBeforeSendLoot(Player* player, ObjectGuid lootGuid, Loot* loot);
-    void OnPlayerGiveXP(Player* player, uint32& amount, Unit* victim, uint8 xpSource);
+    void OnPlayerGiveXP(Player* player, uint32& amount, Unit* victim, uint8 xpSource,
+        double groupAverageLevel = 0.0);
     uint8 GetMaxAllowedLevel(Player* player);
     bool OnPlayerHasNoBonusExperience(Player* player);
     bool OnPlayerHoldsTankOrHealerRole(Player const* player);
-    void OnPlayerHonorableKillingBlow(Player* killer, Player* victim);
+    void OnPlayerHonorableKillingBlow(Player* killer, Player* victim, bool directPlayerKill);
     bool OnPlayerReputationChange(Player* player, uint32 factionID, int32& standing, bool incremental);
     void OnPlayerReputationRankChange(Player* player, uint32 factionID, ReputationRank newRank, ReputationRank oldRank, bool increased);
     void OnPlayerGiveReputation(Player* player, int32 factionID, float& amount, ReputationSource repSource);
@@ -448,6 +450,7 @@ public: /* PlayerScript */
     void OnPlayerUpdateGatheringSkill(Player* player, uint32 skillId, uint32 currentLevel, uint32 gray, uint32 green, uint32 yellow, uint32& gain);
     void OnPlayerUpdateCraftingSkill(Player* player, SkillLineAbilityEntry const* skill, uint32 currentLevel, uint32& gain);
     bool OnPlayerUpdateFishingSkill(Player* player, int32 skill, int32 zone_skill, int32 chance, int32 roll);
+    void OnPlayerOpenWaterFishingCatch(Player* player, GameObject* bobber, int32 zone_skill);
     bool OnPlayerCanAreaExploreAndOutdoor(Player* player);
     void OnPlayerVictimRewardBefore(Player* player, Player* victim, uint32& killer_title, int32& victim_rank);
     void OnPlayerVictimRewardAfter(Player* player, Player* victim, uint32& killer_title, int32& victim_rank, float& honor_f);
@@ -455,6 +458,7 @@ public: /* PlayerScript */
     void OnPlayerCustomScalingStatValue(Player* player, ItemTemplate const* proto, uint32& statType, int32& val, uint8 itemProtoStatNumber, uint32 ScalingStatValue, ScalingStatValuesEntry const* ssv);
     void OnPlayerApplyItemModsBefore(Player* player, uint8 slot, bool apply, uint8 itemProtoStatNumber, uint32 statType, int32& val);
     void OnPlayerAfterApplyItemMods(Player* player, Item* item, uint8 slot, bool apply);
+    void OnPlayerAfterApplyEnchantment(Player* player, Item* item, EnchantmentSlot slot, bool apply);
     void OnPlayerApplyEnchantmentItemModsBefore(Player* player, Item* item, EnchantmentSlot slot, bool apply, uint32 enchant_spell_id, uint32& enchant_amount);
     void OnPlayerApplyWeaponDamage(Player* player, uint8 slot, ItemTemplate const* proto, float& minDamage, float& maxDamage, uint8 damageIndex);
     bool OnPlayerCanArmorDamageModifier(Player* player);
@@ -498,6 +502,13 @@ public: /* PlayerScript */
     bool OnPlayerCanUseChat(Player* player, uint32 type, uint32 language, std::string& msg, Group* group);
     bool OnPlayerCanUseChat(Player* player, uint32 type, uint32 language, std::string& msg, Guild* guild);
     bool OnPlayerCanUseChat(Player* player, uint32 type, uint32 language, std::string& msg, Channel* channel);
+    void OnPlayerAfterChat(Player* player, uint32 type, uint32 language, std::string const& msg);
+    void OnPlayerAfterChat(Player* player, uint32 type, uint32 language, std::string const& msg, Player* receiver);
+    void OnPlayerAfterChat(Player* player, uint32 type, uint32 language, std::string const& msg, Group* group);
+    void OnPlayerAfterChat(Player* player, uint32 type, uint32 language, std::string const& msg, Guild* guild);
+    void OnPlayerAfterChat(Player* player, uint32 type, uint32 language, std::string const& msg, Channel* channel);
+    void OnPlayerAfterSendMail(Player* player, ObjectGuid receiverGuid, uint32 receiverAccount, std::string const& receiverName, uint32 mailId,
+        std::string const& subject, std::string const& body);
     void OnPlayerLearnTalents(Player* player, uint32 talentId, uint32 talentRank, uint32 spellid);
     void OnPlayerEnterCombat(Player* player, Unit* enemy);
     void OnPlayerLeaveCombat(Player* player);
@@ -513,6 +524,7 @@ public: /* PlayerScript */
     void OnPlayerSetSkill(Player* player, uint32 skillId, uint32 value, uint32 max, uint32 step, uint32 newValue);
     bool OnPlayerCanResurrect(Player* player);
     bool OnPlayerCanEnterManastorm(Player* player);
+    bool OnPlayerCanReleaseSpirit(Player* player);
     void OnPlayerBankWithdraw(Player* player, uint8 kind);
     bool OnPlayerEnvironmentalDamage(Player* player, uint32 type, uint32 damage);
     bool OnPlayerBreathInverted(Player* player);
@@ -528,8 +540,17 @@ public: /* PlayerScript */
     void OnPlayerOpenTrainer(Player* player, Creature* trainer);
     void OnPlayerLearnTrainerSpell(Player* player, Creature* trainer, uint32 spellId);
     void OnPlayerTakeMailItem(Player* player, Mail const* mail, uint32 itemEntry);
+    void OnPlayerAfterDestroyItem(Player* player, uint32 itemEntry, ObjectGuid::LowType itemGuid, uint32 count);
+    void OnPlayerAfterSellItem(Player* player, uint32 itemEntry, ObjectGuid::LowType itemGuid, uint32 count, uint32 money, Creature* vendor);
+    void OnPlayerAfterBuyBackItem(Player* player, uint32 itemEntry, ObjectGuid::LowType itemGuid, uint32 count, uint32 price, Creature* vendor);
+    void OnPlayerAfterPlaceAuctionBid(Player* player, AuctionEntry const* auction, uint32 paid, bool buyout, CharacterDatabaseTransaction trans);
+    void OnPlayerAfterTakeMailItem(Player* player, Mail const* mail, uint32 itemEntry, ObjectGuid::LowType itemGuid, uint32 count, CharacterDatabaseTransaction trans);
+    void OnPlayerAfterTakeMailMoney(Player* player, Mail const* mail, uint32 money, CharacterDatabaseTransaction trans);
+    void OnPlayerAfterTradeItem(Player* receiver, Player* giver, uint32 itemEntry, ObjectGuid::LowType itemGuid, uint32 count);
+    void OnPlayerAfterTradeMoney(Player* receiver, Player* giver, uint32 money);
     bool OnPlayerCanTakeQuest(Player const* player, Quest const* quest);
     bool OnPlayerCanRewardQuest(Player const* player, Quest const* quest);
+    bool OnPlayerCanRepeatDailyQuest(Player const* player, Quest const* quest);
     bool OnPlayerQuestGiverChooseReward(Player* player, Object* questGiver, Quest const* quest, uint32 reward);
     bool OnPlayerRefreshQuestGiver(Player* player, Object* questGiver, Quest const* quest);
     void OnPlayerCoAProgress(Player* player, CoAProgressEvent event, uint32 value);
@@ -621,11 +642,13 @@ public: /* UnitScript */
     void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& damage, SpellInfo const* spellInfo);
     void ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage);
     void ModifyMeleeDamageRange(Unit* target, Unit* attacker, float& minDamage, float& maxDamage);
+    void OnUnitUpdateRunSpeed(Unit* unit, int32& mainSpeedMod, float& stackBonus, float& nonStackBonus);
     void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* spellInfo);
     void ModifySpellEffectBaseValue(Unit const* caster, SpellInfo const* spellInfo,
         uint8 effectIndex, float& value);
     void ResolveSpellCast(Unit* caster, SpellInfo const*& spellInfo, AuraEffect const* triggeredByAura);
-    void ModifyHealReceived(Unit* target, Unit* healer, uint32& addHealth, SpellInfo const* spellInfo);
+    void ModifyHealReceived(Unit* first, Unit* second, uint32& addHealth, SpellInfo const* spellInfo,
+        Unit* recipient = nullptr);
     void OnBeforeHealAbsorb(HealInfo& healInfo);
     void OnAfterAuraEffectCalculateAmount(AuraEffect const* effect, Unit* caster, int32& amount);
     uint32 DealDamage(Unit* AttackerUnit, Unit* pVictim, uint32 damage, DamageEffectType damagetype,
@@ -633,10 +656,12 @@ public: /* UnitScript */
     void OnBeforeRollMeleeOutcomeAgainst(Unit const* attacker, Unit const* victim, WeaponAttackType attType, int32& attackerMaxSkillValueForLevel, int32& victimMaxSkillValueForLevel, int32& attackerWeaponSkill, int32& victimDefenseSkill, int32& crit_chance, int32& miss_chance, int32& dodge_chance, int32& parry_chance, int32& block_chance);
     void OnAuraApply(Unit* /*unit*/, Aura* /*aura*/);
     void OnAuraRemove(Unit* unit, AuraApplication* aurApp, AuraRemoveMode mode);
+    void OnAuraStackAmountChange(Unit* unit, Aura* aura, uint8 oldStackAmount);
     void OnSendAuraUpdate(Unit* target, Player* receiver, AuraApplication const* application, bool remove);
     bool IfNormalReaction(Unit const* unit, Unit const* target, ReputationRank& repRank);
     bool CanUnitAttack(Unit const* attacker, Unit const* target, SpellInfo const* spell);
-    Unit* SpellMagnetTarget(Unit* attacker, Unit* victim, SpellInfo const* spell);
+    bool CanUnitAssist(Unit const* assister, Unit const* target, SpellInfo const* spell);
+    Unit* SpellMagnetTarget(Unit* attacker, Unit* victim, SpellInfo const* spell, bool& ignoreM2Los);
     bool CanSetPhaseMask(Unit const* unit, uint32 newPhaseMask, bool update);
     bool IsCustomBuildValuesUpdate(Unit const* unit, uint8 updateType, ByteBuffer& fieldBuffer, Player const* target, uint16 index);
     bool ShouldTrackValuesUpdatePosByIndex(Unit const* unit, uint8 updateType, uint16 index);
@@ -666,6 +691,33 @@ public: /* AllGameobjectScript */
 public: /* AllMapScript */
     void OnBeforeCreateInstanceScript(InstanceMap* instanceMap, InstanceScript** instanceData, bool load, std::string data, uint32 completedEncounterMask);
     void OnDestroyInstance(MapInstanced* mapInstanced, Map* map);
+
+public: /* CombatLogScript */
+    void OnCombatLogDamage(Map* map, Unit const* source, ObjectGuid sourceGuid, Unit const* target, uint32 spellId,
+        uint32 schoolMask, CombatLogDamageKind kind, uint32 amount, uint32 overkill, uint32 absorbed, uint32 resisted,
+        uint32 blocked, bool crit);
+    void OnCombatLogMiss(Map* map, Unit const* source, Unit const* target, uint32 spellId, bool isSpell,
+        uint8 missInfo, uint32 absorbed);
+    void OnCombatLogHeal(Map* map, Unit const* source, ObjectGuid sourceGuid, Unit const* target, uint32 spellId,
+        bool isPeriodic, uint32 amount, uint32 overheal, uint32 absorbed, bool crit);
+    void OnCombatLogAura(Map* map, Unit const* caster, ObjectGuid casterGuid, Unit const* target, uint32 spellId,
+        CombatLogAuraOp op, uint16 stacks, bool isDebuff);
+    void OnCombatLogCast(Map* map, Unit const* caster, Unit const* target, uint32 spellId, bool isGo);
+    void OnCombatLogDispel(Map* map, Unit const* caster, Unit const* target, uint32 spellId, uint32 extraSpellId,
+        CombatLogDispelOp op);
+    void OnCombatLogEnergize(Map* map, Unit const* source, ObjectGuid sourceGuid, Unit const* target, uint32 spellId,
+        uint8 powerType, uint32 amount);
+    void OnCombatLogDeath(Map* map, Unit const* victim, Unit const* killer);
+    void OnCombatLogEncounterState(Map* map, uint32 encounterId, uint32 bossEntry, char const* bossName, uint8 state);
+    void OnCombatLogMythicPlusStart(Map* map, uint32 lfgId, uint32 level, std::vector<uint32> const& affixes,
+        uint32 timeLimitMs, uint32 forcesReq);
+    void OnCombatLogMythicPlusEnd(Map* map, bool completed, bool timed, uint32 elapsedMs, uint32 forces,
+        uint32 forcesReq);
+    void OnCombatLogAbsorb(Map* map, Unit const* shieldCaster, ObjectGuid shieldCasterGuid, Unit const* victim,
+        uint32 shieldSpellId, uint32 absorbed, Unit const* attacker, ObjectGuid attackerGuid, uint32 attackSpellId);
+    void OnCombatLogOpenWorldEncounterStart(Map* map, uint32 virtualMapId, Creature const* boss,
+        float centerX, float centerY, float radius);
+    void OnCombatLogOpenWorldEncounterEnd(Map* map, uint32 virtualMapId, Creature const* boss, bool kill);
 
 public: /* BattlefieldScript */
     void OnBattlefieldPlayerEnterZone(Battlefield* bf, Player* player);
@@ -697,6 +749,7 @@ public: /* BGScript */
     void OnBattlegroundCreate(Battleground* bg);
     void OnBattlegroundSetup(Battleground* bg);
     void OnBattlegroundUpdatePlayerScore(Battleground* bg, Player* player, uint32 type, uint32 value);
+    void OnBattlegroundNodeCaptured(Battleground* bg, TeamId teamId);
     bool CanAddGroupToMatchingPool(BattlegroundQueue* queue, GroupQueueInfo* group, uint32 poolPlayerCount, Battleground* bg, BattlegroundBracketId bracketId);
     bool GetPlayerMatchmakingRating(ObjectGuid playerGuid, BattlegroundTypeId bgTypeId, float& outRating);
 
@@ -743,6 +796,7 @@ public: /* GameEventScript */
 
 public: /* MailScript */
     void OnBeforeMailDraftSendMailTo(MailDraft* mailDraft, MailReceiver const& receiver, MailSender const& sender, MailCheckMask& checked, uint32& deliver_delay, uint32& custom_expiration, bool& deleteMailItemsFromDB, bool& sendMail);
+    void OnAfterMailDraftAppendRows(MailDraft const* mailDraft, StagedMail const& staged, CharacterDatabaseTransaction trans);
 
 public: /* AchievementScript */
 
@@ -800,14 +854,14 @@ public: /* CommandSC */
 
 public: /* DatabaseScript */
 
-    bool OnDatabasesLoading();
+    bool OnModuleDatabasesLoading();
     void OnAfterDatabasesLoaded(uint32 updateFlags);
     void OnAfterDatabaseLoadCreatureTemplates(std::vector<CreatureTemplate*> creatureTemplateStore);
-    void OnDatabasesKeepAlive();
-    void OnDatabasesClosing();
+    void OnModuleDatabasesKeepAlive();
+    void OnModuleDatabasesClosing();
     void OnDatabaseWarnAboutSyncQueries(bool apply);
     void OnDatabaseSelectIndexLogout(Player* player, uint32& statementIndex, uint32& statementParam);
-    void OnDatabaseGetDBRevision(std::string& revision);
+    void OnDatabaseGetDBRevision(std::map<std::string, std::string>& revisions);
 
 public: /* WorldObjectScript */
 

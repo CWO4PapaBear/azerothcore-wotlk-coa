@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 from pathlib import Path
 import shutil
@@ -5,13 +6,14 @@ import sys
 import tempfile
 import unittest
 
-from behaviours import NotModelled, behaviour_entries
+from behaviours import NotModelled, behaviour_entries, behaviour_scenario
 from compare import Run, Verdict, evaluate, judge_behaviour
 from coverage import BEHAVIOUR, EVIDENCE
-from expiry import (BEHAVIOUR_EXPIRIES, BEHAVIOUR_EXPIRY, CLOCK_STEP_MS, LOCKOUT_METRIC, SCHOOL_LOCKOUT,
-                    act_margins_of, behaviour_expiry, expiry_arm, lands_within_its_cast_step, margins_of, pair_steps,
-                    school_lockout_scenario, shift_of, trigger_expiry)
-from hits import MAX_ACCELERATED_SCENARIO_MS
+from expiry import (APPLY_WITHIN_MS, BEHAVIOUR_EXPIRIES, BEHAVIOUR_EXPIRY, CLOCK_STEP_MS, LOCKOUT_METRIC,
+                    SCHOOL_LOCKOUT, TRAVEL_ANCHOR_ERROR_MS, TRAVEL_SHIFT_SHARE,
+                    act_margins_of, arm_model, behaviour_expiry, expiry_arm, lands_within_its_cast_step, margins_of,
+                    pair_steps, school_lockout_scenario, shift_of, trigger_expiry)
+from hits import MAX_ACCELERATED_SCENARIO_MS, TIMEOUT_MARGIN_MS, timed
 from profile import DBC_DIR, load_fixture_class_file
 from tooltip import Records
 from values import dataset
@@ -112,6 +114,27 @@ class MarginTest(unittest.TestCase):
         self.assertLess(after, shift_of(2600) - 4 * CLOCK_STEP_MS)
         with self.assertRaises(NotModelled):
             act_margins_of(2500)
+
+    def test_an_anchored_pair_clears_the_step_and_the_anchor_error_after_the_end(self):
+        before, after = margins_of(2500, [], TRAVEL_SHIFT_SHARE, TRAVEL_ANCHOR_ERROR_MS)
+        self.assertEqual((before, after), (126, 74))
+        self.assertGreaterEqual(after, CLOCK_STEP_MS + TRAVEL_ANCHOR_ERROR_MS)
+        self.assertLess(after + 5 * CLOCK_STEP_MS + TRAVEL_ANCHOR_ERROR_MS, shift_of(2500, TRAVEL_SHIFT_SHARE))
+
+    def test_an_anchored_pair_that_already_clears_the_anchor_error_keeps_its_margins(self):
+        self.assertEqual(margins_of(3000, [], TRAVEL_SHIFT_SHARE, TRAVEL_ANCHOR_ERROR_MS), (126, 99))
+
+    def test_an_anchored_pair_without_room_for_the_anchor_error_is_refused(self):
+        with self.assertRaises(NotModelled):
+            margins_of(1000, [], TRAVEL_SHIFT_SHARE, TRAVEL_ANCHOR_ERROR_MS)
+
+    def test_an_act_anchored_pair_at_ten_percent_fits_a_two_second_end_only_when_asked(self):
+        with self.assertRaises(NotModelled):
+            act_margins_of(2000)
+        self.assertEqual(act_margins_of(2000, TRAVEL_SHIFT_SHARE), (174, 26))
+        self.assertEqual(act_margins_of(3000), (124, 26))
+        with self.assertRaises(NotModelled):
+            act_margins_of(1000, TRAVEL_SHIFT_SHARE)
 
     def test_pair_reads_before_and_after_the_stated_end(self):
         arm = expiry_arm('1 2', 'with', 5100)
@@ -381,6 +404,154 @@ class SchoolLockoutTest(unittest.TestCase):
             school_lockout_scenario(CLASS_FILE, {**lockout_entry(), 'channel_spell': FROSTBOLT})
 
 
+THROATPUNCH = 500617
+
+
+def throatpunch_entry() -> dict:
+    return {'spell': THROATPUNCH, 'name': 'Throatpunch (2 sec school lockout)', 'kind': SCHOOL_LOCKOUT,
+            'variant': 'lockout', 'label_suffix': 'lockout',
+            'quote': "interrupting the enemy's spellcast, preventing any spell from that school of magic from being "
+                     "cast for $d.", 'interrupt_spell': THROATPUNCH, 'cast_spell': THROATPUNCH,
+            'channel_spell': EVOCATION, 'ten_percent_shift': True}
+
+
+def throatpunch_judged(ends: dict[str, float] | None = None, **options) -> Verdict:
+    scenario, expectations = school_lockout_scenario(CLASS_FILE, throatpunch_entry())
+    expectation = expectations[0]
+    stated = {arm['name']: arm['expected_ms'] for arm in expectation.model['arms']}
+    base = Verdict(expectation.label, 'alert', None, None, None, None, '', 'expiry-run', expectation.spell_id,
+                   expectation.rank_id, expectation.check)
+    return judge_behaviour(base, simulated(scenario, expectation, stated | (ends or {}), **options), expectation)
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class TwoSecondLockoutTest(unittest.TestCase):
+    def test_a_two_second_end_is_judged_at_ten_percent_where_five_percent_has_no_pair(self):
+        scenario, (expectation,) = school_lockout_scenario(CLASS_FILE, throatpunch_entry())
+        run.validate(scenario)
+        arm = expectation.model['arms'][0]
+        self.assertEqual((arm['expected_ms'], arm['before_margin_ms'], arm['after_margin_ms'], arm['shift_ms']),
+                         (2000.0, 174, 26, 200.0))
+        self.assertIn('judged at 10%: an end 200 ms off fails and one 5% off is not excluded', scenario['contract'])
+        self.assertEqual([step['ms'] for step in scenario['steps'][-4:] if step['action'] == 'wait'], [1826, 200])
+
+    def test_without_the_opt_in_a_two_second_end_stays_unmodelled(self):
+        entry = {key: value for key, value in throatpunch_entry().items() if key != 'ten_percent_shift'}
+        with self.assertRaises(NotModelled):
+            school_lockout_scenario(CLASS_FILE, entry)
+        for refused in ('yes', 1, None):
+            with self.assertRaises(ValueError):
+                school_lockout_scenario(CLASS_FILE, {**throatpunch_entry(), 'ten_percent_shift': refused})
+
+    def test_the_opt_in_changes_nothing_for_an_end_that_five_percent_brackets(self):
+        plain = school_lockout_scenario(CLASS_FILE, lockout_entry())
+        opted = school_lockout_scenario(CLASS_FILE, {**lockout_entry(), 'ten_percent_shift': True})
+        self.assertEqual(plain, opted)
+
+    def test_a_three_second_end_keeps_its_five_percent_pair_and_contract(self):
+        scenario, (expectation,) = school_lockout_scenario(CLASS_FILE, lockout_entry())
+        self.assertEqual(expectation.model['arms'][0]['shift_ms'], shift_of(3000))
+        self.assertNotIn('judged at', scenario['contract'])
+
+    def test_a_conformant_lockout_is_ok(self):
+        for gap in (0.0, CLOCK_STEP_MS):
+            with self.subTest(gap=gap):
+                self.assertEqual(throatpunch_judged(gap_ms=gap).status, 'ok')
+
+    def test_ends_ten_percent_off_alert(self):
+        for end in (1800.0, 2200.0, 0.0):
+            with self.subTest(end=end):
+                self.assertEqual(throatpunch_judged({'cast': end}).status, 'alert')
+
+    def test_a_server_five_percent_off_is_not_excluded(self):
+        for end in (1900.0, 2100.0):
+            with self.subTest(end=end):
+                self.assertEqual(throatpunch_judged({'cast': end}).status, 'ok')
+
+    def test_a_one_second_end_stays_unmodelled_with_the_opt_in(self):
+        entry = {**throatpunch_entry(), 'interrupt_spell': CUTTHROAT_STUN}
+        with self.assertRaises(NotModelled):
+            school_lockout_scenario(CLASS_FILE, entry)
+
+
+STUN_IMMUNITY = 57290
+
+
+def immune_lockout_entry() -> dict:
+    return {**lockout_entry(), 'target_auras': [[STUN_IMMUNITY, 1]]}
+
+
+def immune_lockout_judged(ends: dict[str, float] | None = None, values: dict[str, float] | None = None) -> Verdict:
+    scenario, expectations = school_lockout_scenario(CLASS_FILE, immune_lockout_entry())
+    expectation = expectations[0]
+    stated = {arm['name']: arm['expected_ms'] for arm in expectation.model['arms']}
+    base = Verdict(expectation.label, 'alert', None, None, None, None, '', 'expiry-run', expectation.spell_id,
+                   expectation.rank_id, expectation.check)
+    return judge_behaviour(base, simulated(scenario, expectation, stated | (ends or {}), values=values), expectation)
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class SchoolLockoutTargetAurasTest(unittest.TestCase):
+    def test_target_auras_are_set_on_the_dummy_before_its_channel_and_read_after_the_pair(self):
+        scenario, expectations = school_lockout_scenario(CLASS_FILE, immune_lockout_entry())
+        run.validate(scenario)
+        arm = expectations[0].model['arms'][0]
+        steps = scenario['steps']
+        fixture = next(index for index, step in enumerate(steps) if step.get('spell') == STUN_IMMUNITY)
+        channel = next(index for index, step in enumerate(steps) if step.get('spell') == EVOCATION)
+        after = next(index for index, step in enumerate(steps) if step.get('label') == arm['after_label'])
+        self.assertLess(fixture, channel)
+        self.assertEqual((steps[fixture]['action'], steps[fixture]['target'], steps[fixture]['stacks']),
+                         ('set_aura', 'dummy', 1))
+        self.assertEqual([(step['actor'], step['metric']) for step in steps[after + 1:]],
+                         [('dummy', 'stunned'), ('dummy', 'casting')])
+        self.assertEqual([[label.split()[-3:], value] for label, value in arm['requires'][2:]],
+                         [[['stun', 'after', 'cast'], 0.0], [['channel', 'after', 'cast'], 0.0]])
+        self.assertEqual((arm['before_margin_ms'], arm['after_margin_ms']), (124, 26))
+
+    def test_without_target_auras_the_scenario_is_unchanged(self):
+        plain, plain_expectations = school_lockout_scenario(CLASS_FILE, lockout_entry())
+        empty, empty_expectations = school_lockout_scenario(CLASS_FILE, {**lockout_entry(), 'target_auras': []})
+        self.assertEqual(json.dumps(plain, sort_keys=True), json.dumps(empty, sort_keys=True))
+        self.assertEqual(plain_expectations[0].model, empty_expectations[0].model)
+        self.assertNotIn('fixtures', plain_expectations[0].model)
+        self.assertNotIn('fixture: aura', lockout_judged().explanation)
+
+    def test_the_verdict_names_its_target_aura_fixture(self):
+        verdict = immune_lockout_judged()
+        self.assertEqual(verdict.status, 'ok')
+        self.assertTrue(verdict.explanation.endswith(
+            "; fixture: aura 57290 (1 stack) set by harness set_aura on the dummy (a precondition, not the claim's "
+            'subject)'))
+
+    def test_mutant_a_model_without_its_fixtures_does_not_name_them(self):
+        scenario, expectations = school_lockout_scenario(CLASS_FILE, immune_lockout_entry())
+        expectation = expectations[0]
+        stripped = replace(expectation, model={key: value for key, value in expectation.model.items()
+                                               if key != 'fixtures'})
+        stated = {arm['name']: arm['expected_ms'] for arm in expectation.model['arms']}
+        base = Verdict(expectation.label, 'alert', None, None, None, None, '', 'expiry-run', expectation.spell_id,
+                       expectation.rank_id, expectation.check)
+        found = simulated(scenario, expectation, stated)
+        named, mutant = judge_behaviour(base, found, expectation), judge_behaviour(base, found, stripped)
+        self.assertNotIn('fixture: aura', mutant.explanation)
+        self.assertEqual((mutant.status, mutant.measured, mutant.low, mutant.high),
+                         (named.status, named.measured, named.low, named.high))
+
+    def test_a_conformant_lockout_on_an_unstunned_dummy_is_ok(self):
+        self.assertEqual(immune_lockout_judged().status, 'ok')
+
+    def test_seeded_landed_stun_or_shortened_lockout_does_not_pass(self):
+        scenario, expectations = school_lockout_scenario(CLASS_FILE, immune_lockout_entry())
+        stun, channel = (label for label, _ in expectations[0].model['arms'][0]['requires'][2:])
+        self.assertEqual(immune_lockout_judged({'cast': 0.0}, {stun: 1.0}).status, 'unmeasured')
+        self.assertEqual(immune_lockout_judged({'cast': 0.0}).status, 'alert')
+        self.assertEqual(immune_lockout_judged(values={stun: 1.0}).status, 'unmeasured')
+        self.assertEqual(immune_lockout_judged(values={channel: 1.0}).status, 'unmeasured')
+        self.assertEqual(immune_lockout_judged({'cast': 3000.0 - shift_of(3000.0)}).status, 'alert')
+        self.assertEqual(immune_lockout_judged({'cast': 3000.0 + shift_of(3000.0)}).status, 'alert')
+
+
 @unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
 class GenerateExpiryTest(unittest.TestCase):
     def setUp(self):
@@ -421,6 +592,355 @@ class GenerateExpiryTest(unittest.TestCase):
         verdicts = [verdict for verdict in evaluate(manifest_path, self.out / 'results').verdicts
                     if verdict.check == BEHAVIOUR_EXPIRY]
         self.assertEqual([verdict.status for verdict in verdicts], ['ok'])
+
+
+CHAINS_OF_DARKNESS = 680521
+CHAINS_TAUNT = 680522
+TOXIC_DART = 807330
+BARBED_TOXIN = 807821
+
+
+def travelling_entry(**extra) -> dict:
+    return {'spell': CHAINS_OF_DARKNESS, 'name': 'Chains of Darkness (taunt duration)', 'kind': 'cast_applies_aura',
+            'label_suffix': 'taunt', 'quote': 'and taunting them for $680522d.', 'expected_ms': 3000,
+            'applied_aura': CHAINS_TAUNT, 'target': 'dummy', **extra}
+
+
+def travelling_run(scenario: dict, expectation, flight_ms: float, end_ms: float) -> Run:
+    arm = expectation.model['arms'][0]
+    clock, landing, steps, found = 0.0, None, [], {}
+    for index, step in enumerate(scenario['steps']):
+        clock += CLOCK_STEP_MS if index else 0.0
+        label = step.get('label', step['action'])
+        elapsed = float(step['ms']) if step['action'] == 'wait' else 0.0
+        if label == arm['act_label']:
+            landing = clock + flight_ms
+        if label == arm['applied_label']:
+            elapsed = max(0.0, landing - clock)
+        clock += elapsed
+        steps.append({'index': str(index), 'action': step['action'], 'label': label, 'elapsed_ms': str(elapsed)})
+        if label in (arm['before_label'], arm['after_label']):
+            found[label] = 1.0 if landing <= clock < landing + end_ms else 0.0
+    for requirement, value in arm['requires']:
+        found.setdefault(requirement, value)
+    return Run('travel-run', 'passed', '', found, steps, float(CLOCK_STEP_MS))
+
+
+def travelling_verdict(expectation, run: Run) -> Verdict:
+    base = Verdict(expectation.label, 'alert', None, None, None, None, '', run.key, expectation.spell_id,
+                   expectation.rank_id, expectation.check)
+    return judge_behaviour(base, run, expectation)
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class TravellingAuraExpiryTest(unittest.TestCase):
+    def built(self, **extra):
+        scenario, expectations = behaviour_expiry(CLASS_FILE, travelling_entry(read_after_ms=150, **extra))
+        return scenario, expectations[0]
+
+    def test_without_read_after_ms_the_travelling_end_stays_unmodelled(self):
+        scenario, expectations = behaviour_expiry(CLASS_FILE, travelling_entry())
+        self.assertIsNone(scenario)
+        self.assertEqual(expectations[0].check, 'unmodelled')
+
+    def test_the_arm_polls_the_landing_and_states_its_anchor_error_and_ten_percent_shift(self):
+        scenario, expectation = self.built()
+        run.validate(scenario)
+        arm = expectation.model['arms'][0]
+        self.assertEqual((arm['shift_ms'], arm['anchor_error_ms']), (300.0, CLOCK_STEP_MS))
+        self.assertEqual((arm['before_margin_ms'], arm['after_margin_ms']), (126, 99))
+        labels = [step.get('label') for step in scenario['steps']]
+        poll = scenario['steps'][labels.index(arm['applied_label'])]
+        self.assertEqual(labels.index(arm['applied_label']), labels.index(arm['act_label']) + 1)
+        self.assertEqual((poll['actor'], poll['spell'], poll['min']), ('dummy', CHAINS_TAUNT, 1))
+
+    def test_the_stated_end_after_any_flight_is_ok_and_its_interval_excludes_ten_percent_off(self):
+        scenario, expectation = self.built()
+        for flight in (0.0, 30.0, 80.0, 400.0):
+            verdict = travelling_verdict(expectation, travelling_run(scenario, expectation, flight, 3000.0))
+            self.assertEqual(verdict.status, 'ok', (flight, verdict.explanation))
+
+    def test_ends_ten_percent_off_alert(self):
+        scenario, expectation = self.built()
+        for end in (2700.0, 3300.0):
+            for flight in (0.0, 80.0):
+                verdict = travelling_verdict(expectation, travelling_run(scenario, expectation, flight, end))
+                self.assertEqual(verdict.status, 'alert', (end, flight, verdict.explanation))
+
+    def test_the_anchor_error_widens_the_bracket_until_it_reads_unmeasured(self):
+        scenario, expectation = self.built()
+        expectation.model['arms'][0]['anchor_error_ms'] = 200
+        verdict = travelling_verdict(expectation, travelling_run(scenario, expectation, 80.0, 3000.0))
+        self.assertEqual(verdict.status, 'unmeasured', verdict.explanation)
+
+    def test_an_arm_without_the_anchor_error_keeps_its_model_keys(self):
+        arm = expiry_arm('1 2', 'with', 60000)
+        self.assertNotIn('anchor_error_ms', arm_model(arm))
+        self.assertEqual(arm_model(arm)['shift_ms'], shift_of(60000))
+
+
+
+def toxic_dart_entry(**changes) -> dict:
+    return {'spell': TOXIC_DART, 'name': 'Toxic Dart (the silence lasts 2.5 s)', 'kind': 'cast_applies_aura',
+            'variant': 'silence', 'label_suffix': 'silence', 'quote': 'and silencing them for $807821d.',
+            'expected_ms': 2500, 'applied_aura': BARBED_TOXIN, 'target': 'dummy', 'cast_spell': TOXIC_DART,
+            'cast_target': 'dummy', 'caster_auras': [801345, 823764], 'dummy_distance': 10, 'read_after_ms': 400,
+            **changes}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class TwoAndAHalfSecondTravellingEndTest(unittest.TestCase):
+    def built(self):
+        scenario, (expectation,) = behaviour_expiry(CLASS_FILE, toxic_dart_entry())
+        return scenario, expectation
+
+    def test_the_after_read_clears_one_step_and_the_anchor_error(self):
+        scenario, expectation = self.built()
+        run.validate(scenario)
+        arm = expectation.model['arms'][0]
+        self.assertEqual((arm['before_margin_ms'], arm['after_margin_ms'], arm['anchor_error_ms'], arm['shift_ms']),
+                         (126, 74, TRAVEL_ANCHOR_ERROR_MS, 250.0))
+        self.assertGreaterEqual(arm['after_margin_ms'], CLOCK_STEP_MS + arm['anchor_error_ms'])
+
+    def test_the_stated_end_after_any_flight_is_ok(self):
+        scenario, expectation = self.built()
+        for flight in (0.0, 30.0, 80.0, 400.0):
+            verdict = travelling_verdict(expectation, travelling_run(scenario, expectation, flight, 2500.0))
+            self.assertEqual(verdict.status, 'ok', (flight, verdict.explanation))
+
+    def test_ends_ten_percent_off_alert(self):
+        scenario, expectation = self.built()
+        for end in (2250.0, 2750.0):
+            for flight in (0.0, 80.0):
+                verdict = travelling_verdict(expectation, travelling_run(scenario, expectation, flight, end))
+                self.assertEqual(verdict.status, 'alert', (end, flight, verdict.explanation))
+
+    def test_mutant_the_old_forty_nine_ms_after_read_is_unmeasured_by_one_millisecond(self):
+        scenario, expectation = self.built()
+        arm = expectation.model['arms'][0]
+        old = json.loads(json.dumps(scenario))
+        wait = next(step for step in old['steps'] if step.get('label') == f'{arm["after_label"]} wait')
+        wait['ms'] = arm['before_margin_ms'] + 49
+        verdict = travelling_verdict(expectation, travelling_run(old, expectation, 80.0, 2500.0))
+        self.assertEqual(verdict.status, 'unmeasured', verdict.explanation)
+        self.assertEqual(verdict.detail['expiry'][0]['after_ms'][0], 2500.0 + 49 - TRAVEL_ANCHOR_ERROR_MS)
+
+
+def bolt_entry(**extra) -> dict:
+    return {'spell': 807284, 'name': 'Heartseeking Bolt (healing debuff duration)', 'kind': 'cast_applies_aura',
+            'label_suffix': 'debuff_duration', 'quote': 'for $807316d.', 'expected_ms': 10000,
+            'applied_aura': 807316, 'target': 'dummy', 'cast_spell': 807284, 'cast_target': 'dummy', **extra}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class CastTimeAuraExpiryTest(unittest.TestCase):
+    def applied_poll(self, entry: dict) -> tuple[dict, dict, object]:
+        scenario, expectations = behaviour_expiry(CLASS_FILE, entry)
+        arm = expectations[0].model['arms'][0]
+        labels = [step.get('label') for step in scenario['steps']]
+        return scenario, scenario['steps'][labels.index(arm['applied_label'])], expectations[0]
+
+    def test_the_applied_poll_waits_out_the_cast_time_with_read_after_ms(self):
+        scenario, poll, _ = self.applied_poll(bolt_entry(read_after_ms=3200))
+        run.validate(scenario)
+        self.assertEqual(poll['within_ms'], APPLY_WITHIN_MS + 3000)
+
+    def test_an_instant_travelling_aura_keeps_the_plain_applied_window(self):
+        _, poll, _ = self.applied_poll(travelling_entry(read_after_ms=150))
+        self.assertEqual(poll['within_ms'], APPLY_WITHIN_MS)
+
+    def test_a_debuff_landing_at_the_cast_end_is_judged_and_ten_percent_off_alerts(self):
+        scenario, _, expectation = self.applied_poll(bolt_entry(read_after_ms=3200))
+        for flight in (2950.0, 3000.0, 3350.0):
+            verdict = travelling_verdict(expectation, travelling_run(scenario, expectation, flight, 10000.0))
+            self.assertEqual(verdict.status, 'ok', (flight, verdict.explanation))
+        for end in (9000.0, 11000.0):
+            verdict = travelling_verdict(expectation, travelling_run(scenario, expectation, 2950.0, end))
+            self.assertEqual(verdict.status, 'alert', (end, verdict.explanation))
+
+
+SNATCH = 803115
+SNATCH_DISARM = 803123
+CUTTHROAT = 800359
+CUTTHROAT_STUN = 805958
+
+
+def triggered_entry(spell: int, aura: int, expected_ms: int, quote: str) -> dict:
+    return {'spell': spell, 'name': f'{spell} triggered aura', 'kind': 'cast_applies_aura', 'label_suffix': 'triggered',
+            'quote': quote, 'expected_ms': expected_ms, 'applied_aura': aura, 'target': 'dummy',
+            'cast_spell': spell, 'cast_target': 'dummy'}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class TriggeredAuraExpiryTest(unittest.TestCase):
+    def test_an_aura_an_instant_cast_triggers_without_travel_lands_within_its_cast_step(self):
+        records = Records(dataset(DBC_DIR))
+        self.assertTrue(lands_within_its_cast_step(records, SNATCH, SNATCH_DISARM))
+        self.assertTrue(lands_within_its_cast_step(records, CUTTHROAT, CUTTHROAT_STUN))
+        self.assertFalse(lands_within_its_cast_step(records, SNATCH, CUTTHROAT_STUN))
+        self.assertFalse(lands_within_its_cast_step(records, BECKON, SACRED_RESTRAINT))
+
+    def test_a_triggered_four_second_disarm_is_timed_from_the_act(self):
+        scenario, (expectation,) = behaviour_expiry(
+            CLASS_FILE, triggered_entry(SNATCH, SNATCH_DISARM, 4000,
+                                        "Snatch an enemy's melee weapons, disarming them for $d."))
+        self.assertIsNotNone(scenario)
+        run.validate(scenario)
+        arm = expectation.model['arms'][0]
+        self.assertIsNone(arm['applied_label'])
+        self.assertEqual((arm['before_margin_ms'], arm['after_margin_ms']), act_margins_of(4000))
+        stated = {'cast': 4000.0}
+        base = Verdict(expectation.label, 'alert', None, None, None, None, '', 'expiry-run', expectation.spell_id,
+                       expectation.rank_id, expectation.check)
+        self.assertEqual(judge_behaviour(base, simulated(scenario, expectation, stated), expectation).status, 'ok')
+        for shifted in (4000.0 - shift_of(4000), 4000.0 + shift_of(4000)):
+            with self.subTest(shifted=shifted):
+                verdict = judge_behaviour(base, simulated(scenario, expectation, {'cast': shifted}), expectation)
+                self.assertEqual(verdict.status, 'alert')
+
+    def test_a_one_second_triggered_stun_stays_unmodelled(self):
+        scenario, (expectation,) = behaviour_expiry(
+            CLASS_FILE, triggered_entry(CUTTHROAT, CUTTHROAT_STUN, 1000, 'and stuns the target for $805958d.'))
+        self.assertIsNone(scenario)
+        self.assertEqual(expectation.check, 'unmodelled')
+
+
+SNATCH_ARMED_ENTRY = 38
+SNATCH_QUOTE = "Snatch an enemy's melee weapons, disarming them for $d."
+
+
+def snatch_entry(**changes) -> dict:
+    return {**triggered_entry(SNATCH, SNATCH_DISARM, 4000, SNATCH_QUOTE), **changes}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class CastAppliesAuraDummyEntryTest(unittest.TestCase):
+    def test_the_dummy_entry_changes_only_the_creature_entry_and_the_contract(self):
+        for build in (behaviour_scenario, behaviour_expiry):
+            with self.subTest(build=build.__name__):
+                plain, plain_expectations = build(CLASS_FILE, snatch_entry())
+                armed, armed_expectations = build(CLASS_FILE, snatch_entry(dummy_entry=SNATCH_ARMED_ENTRY))
+                run.validate(armed)
+                self.assertEqual([creature['entry'] for creature in plain['creatures']], [36])
+                self.assertEqual([creature['entry'] for creature in armed['creatures']], [SNATCH_ARMED_ENTRY])
+                self.assertEqual([{**creature, 'entry': 36} for creature in armed['creatures']], plain['creatures'])
+                self.assertEqual(armed['steps'], plain['steps'])
+                self.assertEqual(armed_expectations, plain_expectations)
+                self.assertTrue(armed['contract'].startswith(plain['contract']))
+                self.assertIn(f'creature entry {SNATCH_ARMED_ENTRY} instead of entry 36', armed['contract'])
+
+    def test_a_dummy_entry_that_is_not_a_positive_entry_or_has_no_dummy_target_is_refused(self):
+        for changes in ({'dummy_entry': 0}, {'dummy_entry': '38'}, {'dummy_entry': True},
+                        {'dummy_entry': SNATCH_ARMED_ENTRY, 'target': 'caster', 'cast_target': 'caster'}):
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):
+                    behaviour_scenario(CLASS_FILE, snatch_entry(**changes))
+
+    def test_the_unarmed_dummy_read_alerts_and_the_armed_read_is_ok(self):
+        _, (expectation,) = behaviour_scenario(CLASS_FILE, snatch_entry(dummy_entry=SNATCH_ARMED_ENTRY))
+        base = Verdict(expectation.label, 'alert', None, None, None, None, '', 'entry-run', expectation.spell_id,
+                       expectation.rank_id, expectation.check)
+        model = expectation.model
+        for after, status in ((0.0, 'alert'), (3988.0, 'ok')):
+            with self.subTest(after=after):
+                reads = Run('entry-run', 'passed', '', {model['before_label']: 0.0, model['after_label']: after},
+                            [], None)
+                self.assertEqual(judge_behaviour(base, reads, expectation).status, status)
+
+
+PRIMALIST_FIXTURE = {
+    'class_id': 31, 'name': 'Primalist', 'race': 1, 'level': 60,
+    'weapon': {'item': 2533, 'slot': 15, 'subclass': 5, 'min_damage': 84.53, 'max_damage': 119.41,
+               'speed_ms': 3300, 'inventory_type': 17, 'normalized_speed': 3.3, 'skill_line': 160},
+    'skill_lines': [110, 112, 114, 160, 496],
+    'ratings': {'spell_hit_rating': 10000, 'melee_hit_rating': 10000, 'expertise_rating': 10000},
+    'reference_stats': {'attack_power': 126.0, 'ranged_attack_power': 47.0,
+                        'spell_power 1': 0.0, 'spell_power 2': 0.0, 'spell_power 3': 0.0,
+                        'spell_power 4': 0.0, 'spell_power 5': 0.0, 'spell_power 6': 0.0,
+                        'stat 0': 73.0, 'stat 1': 57.0, 'stat 2': 75.0, 'stat 3': 100.0, 'stat 4': 108.0,
+                        'skill 110': 300.0, 'skill 112': 300.0, 'skill 114': 300.0, 'skill 160': 300.0,
+                        'skill 496': 300.0},
+}
+THROAT_CLAMP = 500764
+
+
+def throat_clamp_entry(**extra) -> dict:
+    return {'spell': THROAT_CLAMP, 'name': 'Throat Clamp (school lockout)', 'kind': 'school_lockout',
+            'label_suffix': 'lockout', 'quote': 'preventing any spell in that school from being cast for $d.',
+            'interrupt_spell': 500811, 'cast_spell': THROAT_CLAMP, 'channel_spell': 12051,
+            'cast_power': 2000, 'tamed_pet': {'entry': 1188, 'level': 19}, **extra}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class SchoolLockoutTamedPetTests(unittest.TestCase):
+    def test_tamed_pet_prepends_tame_steps_and_requires_ready_label(self):
+        scenario, [expectation] = school_lockout_scenario(PRIMALIST_FIXTURE, throat_clamp_entry())
+        run.validate(scenario)
+        self.assertEqual([creature['id'] for creature in scenario['creatures']], ['dummy', 'spirit'])
+        actions = [(step['action'], step.get('spell')) for step in scenario['steps']]
+        tame_idx = actions.index(('cast', 574301))
+        interrupt_idx = actions.index(('cast', THROAT_CLAMP))
+        self.assertLess(tame_idx, interrupt_idx)
+        arm = expectation.model['arms'][0]
+        self.assertIn([f'{THROAT_CLAMP} tamed_pet ready', 1188.0], arm['requires'])
+        self.assertIn('Tamed beast 1188', scenario['contract'])
+
+    def test_school_lockout_with_tamed_pet_judges_ok_alert_and_unmeasured_on_bad_pet(self):
+        scenario, [expectation] = school_lockout_scenario(PRIMALIST_FIXTURE, throat_clamp_entry())
+        arm = expectation.model['arms'][0]
+
+        def make_run(lockout_end_ms: float, ready_val: float = 1188.0) -> Run:
+            clock, acted, steps, found = 0.0, None, [], {}
+            for index, step in enumerate(scenario['steps']):
+                clock += CLOCK_STEP_MS if index else 0.0
+                label = step.get('label', step['action'])
+                elapsed = float(step['ms']) if step['action'] == 'wait' else 0.0
+                if label == arm['act_label']:
+                    acted = clock
+                clock += elapsed
+                steps.append({'index': str(index), 'action': step['action'], 'label': label,
+                              'elapsed_ms': str(elapsed)})
+                if label in (arm['before_label'], arm['after_label']):
+                    found[label] = 1.0 if acted is not None and clock < acted + lockout_end_ms else 0.0
+            for req, val in arm['requires']:
+                found[req] = ready_val if req.endswith('tamed_pet ready') else val
+            return Run('lockout-pet', 'passed', '', found, steps, float(CLOCK_STEP_MS))
+
+        self.assertEqual(travelling_verdict(expectation, make_run(3000.0)).status, 'ok')
+        self.assertEqual(travelling_verdict(expectation, make_run(2700.0)).status, 'alert')
+        self.assertEqual(travelling_verdict(expectation, make_run(3300.0)).status, 'alert')
+        self.assertEqual(travelling_verdict(expectation, make_run(3000.0, ready_val=0.0)).status, 'unmeasured')
+
+    def test_school_lockout_refuses_non_alive_or_metric_delta_pet_options(self):
+        from expiry import school_lockout_spec
+        for bad in (
+            {'tamed_pet': {'initial_state': 'dead'}},
+            {'tamed_pet': {'initial_state': 'dismissed'}},
+            {'tamed_pet': {'target_pet': True}},
+            {'tamed_pet': {'pet_attack_ms': 1000}},
+            {'tamed_pet': {'pet_casts': [{'spell': 585, 'delay_ms': 0}]}},
+            {'cast_power': -1},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                school_lockout_spec(throat_clamp_entry(**bad))
+
+
+class HourEndAcceleratedCapTest(unittest.TestCase):
+    def test_a_pair_around_an_hour_end_fits_only_the_two_hour_accelerated_cap(self):
+        self.assertEqual({MAX_ACCELERATED_SCENARIO_MS}, set(run.MAX_SIMULATED_TIMEOUT_MS.values()))
+        scenario = timed({'name': 'hour end', 'schema': 1, 'players': [{'id': 'caster'}], 'steps': []}, 3610000,
+                         MAX_ACCELERATED_SCENARIO_MS)
+        self.assertEqual(scenario['timeout_ms'], 3610000 + TIMEOUT_MARGIN_MS)
+        self.assertGreater(scenario['timeout_ms'], 3600000)
+        with self.assertRaisesRegex(ValueError, 'split its casts'):
+            timed(dict(scenario), MAX_ACCELERATED_SCENARIO_MS - TIMEOUT_MARGIN_MS + 1, MAX_ACCELERATED_SCENARIO_MS)
+
+
+def load_tests(loader, tests, pattern):
+    from importlib import import_module
+    for name in ('test_school_lockout_cast_end', 'test_school_lockout_talent_arm'):
+        tests.addTests(loader.loadTestsFromModule(import_module(name)))
+    return tests
 
 
 if __name__ == '__main__':

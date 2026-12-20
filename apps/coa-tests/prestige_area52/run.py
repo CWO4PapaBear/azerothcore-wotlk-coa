@@ -151,6 +151,7 @@ void SendSlots(Player* p) { ++p->notifications; }
 }
 namespace Area52Build
 {
+bool BeforeManualDraftChange(Player* p) { return p->buildReady; }
 bool CanSwitchSpecialization(Player* p) { return p->buildReady; }
 void PauseAutoLearnForReset(Player*) { }
 void RestoreSpecialization(Player*) { }

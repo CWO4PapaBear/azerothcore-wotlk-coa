@@ -56,6 +56,7 @@
 #include "SpellScriptLoader.h"
 #include "../../../src/server/scripts/EasternKingdoms/ZulGurub/zulgurub.h"
 #include "zg_coa_common.h"
+#include "zg_coa_leash.h"
 
 #include <algorithm>
 #include <array>
@@ -112,6 +113,7 @@ namespace
     constexpr uint32 POINT_SPEED_SLASH = 1;
 
     constexpr float CLEAVE_RANGE = 10.0f;
+    constexpr float TIGER_POST_RANGE = 15.0f;
     constexpr float CLEAVE_ARC   = float(M_PI) / 2;
 
     constexpr uint8 STORM_SHIELD_CHARGES = 20;
@@ -122,7 +124,10 @@ namespace
 
     struct boss_thekal_coa : public BossAI
     {
-        boss_thekal_coa(Creature* creature) : BossAI(creature, DATA_THEKAL) { }
+        boss_thekal_coa(Creature* creature) : BossAI(creature, DATA_THEKAL)
+        {
+            SetBoundary(coa_zg::LeashFor(DATA_THEKAL));
+        }
 
         void Reset() override
         {
@@ -163,6 +168,11 @@ namespace
         {
             _JustEngagedWith();
             _avatar.Restore(me);
+            _companions = Companions(me, NPC_ZULGURUB_TIGER, TIGER_POST_RANGE);
+            for (uint32 data : { DATA_LORKHAN, DATA_ZATH })
+                if (Creature* zealot = instance->GetCreature(data))
+                    if (zealot->GetSpawnId())
+                        _companions.push_back(zealot->GetSpawnId());
             scheduler.CancelAll();
             ScheduleTroll();
         }
@@ -306,6 +316,7 @@ namespace
         void EnterEvadeMode(EvadeReason why) override
         {
             _avatar.Release(me);
+            ResetEncounter(me, why, _companions);
             BossAI::EnterEvadeMode(why);
         }
 
@@ -356,6 +367,7 @@ namespace
     private:
         bool _drained = false;
         LoaAvatar _avatar{ NPC_AVATAR_OF_SHIRVALLAH, SPELL_DRAIN_POWER };
+        SpawnIds _companions;
     };
 
     // Zath's Sinister Strike and Blind are dummies with a cast bar; the hit lands with the cast.

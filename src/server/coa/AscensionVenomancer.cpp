@@ -1,5 +1,6 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 #include "AscensionVenomancer.h"
+#include "AscensionIncarnation.h"
 #include "AscensionVenomancerData.h"
 #include "CellImpl.h"
 #include "DynamicObject.h"
@@ -216,11 +217,18 @@ void Mana(Player* player, uint32 amount)
     if (amount)
         player->EnergizeBySpell(player, 681318, int32(std::min<uint32>(amount, INT32_MAX)), POWER_MANA);
 }
+bool Roll(Player* player, SpellInfo const* info)
+{
+    if (!player || !info)
+        return false;
+    float chance = float(info->ProcChance);
+    player->ApplySpellMod(info->Id, SPELLMOD_CHANCE_OF_SUCCESS, chance);
+    return roll_chance_f(std::clamp(chance, 0.0f, 100.0f));
+}
 bool Chance(Player* player, uint32 id, uint32 cooldown)
 {
     SpellInfo const* info = sSpellMgr->GetSpellInfo(id);
-    if (!info || !player->HasAura(id) || State(player).timers.HasTimeUntilEvent(id) ||
-        !roll_chance_i(std::min<uint32>(100, info->ProcChance)))
+    if (!info || !player->HasAura(id) || State(player).timers.HasTimeUntilEvent(id) || !Roll(player, info))
         return false;
     if (cooldown)
         State(player).timers.ScheduleEvent(id, Milliseconds(cooldown));
@@ -261,9 +269,9 @@ void Expose(Player* player, uint32 stacks, bool molt)
     uint32 healedStacks = applied > current ? applied - current : (molt ? 0 : 1);
     if (healedStacks && player->HasAura(CharmOfWarding))
     {
-        SpellInfo const* talent = sSpellMgr->GetSpellInfo(CharmOfWarding);
+        SpellInfo const* logged = sSpellMgr->GetSpellInfo(ExposedFleshHeal);
         HealInfo heal(player, player, player->CountPctFromMaxHealth(healedStacks * Amount(CharmOfWarding)),
-            talent, talent->GetSchoolMask());
+            logged, logged->GetSchoolMask());
         player->HealBySpell(heal);
     }
     if (!molt)
@@ -326,13 +334,24 @@ void Spread(Player* player, Unit* source, Unit* target, uint32 root)
         return;
     }
 }
-void ApplyVenoms(Player* player, Unit* target)
+void ApplyVenoms(Player* player, Unit* target, bool fromSpiderling)
 {
     for (auto [activation, helper] : {std::pair(630868u,630869u), std::pair(805731u,805895u),
         std::pair(805775u,805894u), std::pair(805776u,805896u), std::pair(805777u,805897u), std::pair(805778u,706000u)})
         if (player->HasAura(activation))
         {
-            if (helper == 805894)
+            if (fromSpiderling && helper == 706000)
+            {
+                SpellInfo const* info = sSpellMgr->GetSpellInfo(helper);
+                if (!info || !player->IsInWorld() || !target || !target->IsAlive())
+                    continue;
+                SpellCastTargets targets;
+                targets.SetUnitTarget(target);
+                Spell* venom = new Spell(player, info, TRIGGERED_FULL_MASK);
+                venom->SetScriptValue(SpiderlingVenomSource, 1);
+                venom->prepare(&targets);
+            }
+            else if (helper == 805894)
                 Cast(player, player, helper);
             else if (helper == 630869)
                 player->CastSpell(target->GetPositionX(),target->GetPositionY(),target->GetPositionZ(),helper,true);
@@ -342,7 +361,8 @@ void ApplyVenoms(Player* player, Unit* target)
 }
 void UpdateSpiderLordDisplay(Player* player)
 {
-    bool spiderLord = player->HasAura(Beetle) && player->HasAura(SpiderLord);
+    bool spiderLord = player->HasAura(Beetle) && player->HasAura(SpiderLord) &&
+        !AscensionIncarnation::HasActiveFormIncarnation(player);
     uint32 beetleDisplay = player->GetModelForForm(player->GetShapeshiftForm(), Beetle);
     if (spiderLord && beetleDisplay && player->GetDisplayId() == beetleDisplay)
     {
@@ -402,16 +422,17 @@ void Refresh(Player* player)
         else if (!enabled)
             player->removeSpell(active, SPEC_MASK_ALL, false);
     }
-    for (auto [root, replacement, enabled] : {std::tuple(800880u,504705u,
-             player->HasAura(807600) && Count(player,807244) >= 2),
-             std::tuple(800887u,504706u,player->HasAura(630932))})
+    bool widowsKiss = player->HasAura(807600);
+    for (auto [root, replacement, known, enabled] : {std::tuple(800880u,504705u,widowsKiss,
+             widowsKiss && Count(player,807244) >= 2),
+             std::tuple(800887u,504706u,player->HasAura(630932),player->HasAura(630932))})
     {
-        if (enabled && !player->HasSpell(replacement))
+        if (known && !player->HasSpell(replacement))
             player->learnSpell(replacement, true);
         for (auto const& pair : player->GetSpellMap())
             if (player->HasSpell(pair.first) && Named(sSpellMgr->GetSpellInfo(pair.first),root))
                 player->SetTemporarySpellReplacement(pair.first,enabled ? replacement : 0);
-        if (!enabled)
+        if (!known)
             player->removeSpell(replacement,SPEC_MASK_ALL,true);
     }
     if (!state.host.IsEmpty())
@@ -434,7 +455,15 @@ namespace
 class venomancer_player : public PlayerScript
 {
 public:
-    venomancer_player() : PlayerScript("venomancer_player", {PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGOUT}) { }
+    venomancer_player()
+        : PlayerScript("venomancer_player",
+                       {PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_PLAYER_HAS_ACTIVE_POWER_TYPE})
+    {
+    }
+    bool OnPlayerHasActivePowerType(Player const* player, Powers power) override
+    {
+        return player && player->getClass() == CLASS_PROPHET && power == POWER_MANA;
+    }
     void OnPlayerUpdate(Player* player, uint32 diff) override
     {
         using namespace AscensionVenomancer;

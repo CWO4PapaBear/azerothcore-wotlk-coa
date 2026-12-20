@@ -8,6 +8,8 @@
 #include <vector>
 #include <set>
 
+struct CoAEconomyRow;
+struct ItemTemplate;
 class Item;
 class Player;
 enum InventoryResult : uint8;
@@ -31,7 +33,9 @@ struct Reward
     int32 randomPropertyId = 0;
 };
 
-bool Deliver(Player* player, std::vector<Reward> const& rewards, Item* cache);
+bool CanWield(Player const* player, ItemTemplate const* proto);
+
+bool Deliver(Player* player, std::vector<Reward> const& rewards, Item* cache, CoAEconomyRow const* tag = nullptr);
 bool DeliverReserved(Player* player, Area52CacheAttempt::State& attempt, Item* cache);
 bool PopulateInventoryAndBankOwnership(Player* player, std::vector<Area52CacheSelection::Candidate>& candidates);
 InventoryResult CheckVisibleBagSpace(Player* player, std::vector<Reward> const& rewards);

@@ -29,7 +29,8 @@ namespace AscensionTaming
 {
 bool IsArea52Domination(Unit const* caster, std::uint32_t spell)
 {
-    return (spell == 891 || spell == 899) && caster && AscensionFreePick::Applies(caster->ToPlayer());
+    return (spell == 891 || spell == 899 || spell == 91606 || spell == 93569) &&
+        caster && AscensionFreePick::Applies(caster->ToPlayer());
 }
 
 bool HasDominationAttention(Unit const* caster, Unit const* target, std::uint32_t spell)
@@ -337,11 +338,12 @@ char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t 
     bool const replaceCurrent = hasCurrent && (out ? ofKind(out->GetEntry()) :
         stable.CurrentPet->Type != HUNTER_PET || ofKind(stable.CurrentPet->CreatureId));
     std::optional<std::size_t> slot, unslotted;
-    for (std::size_t index = 0; !replaceCurrent && !slot && index < stable.StabledPets.size(); ++index)
+    for (std::size_t index = 0; sorted && !replaceCurrent && !slot && index < stable.StabledPets.size(); ++index)
         if (stable.StabledPets[index] && stable.StabledPets[index]->Type == HUNTER_PET &&
             ofKind(stable.StabledPets[index]->CreatureId))
             slot = index;
-    for (std::size_t index = 0; !replaceCurrent && !slot && !unslotted && index < stable.UnslottedPets.size(); ++index)
+    for (std::size_t index = 0; sorted && !replaceCurrent && !slot && !unslotted && index < stable.UnslottedPets.size();
+         ++index)
         if (stable.UnslottedPets[index].Type == HUNTER_PET && ofKind(stable.UnslottedPets[index].CreatureId))
             unslotted = index;
 

@@ -6,7 +6,7 @@ a=source.index('    float coeff = spellProto->Effects[effIndex].BonusMultiplier;
 code=Path(__file__).with_name('coefficient-harness.cpp').read_text();code=code[:code.index('struct Spell{Unit*m_caster;')]
 code=code.replace('unsigned Calculate(SpellInfo const*spellProto){','unsigned Calculate(SpellInfo const*spellProto,unsigned effIndex,int damagetype,bool heal){')
 code=code.replace('Unit*victim=this;unsigned effIndex=0,stack=1;int damagetype=0;','Unit*victim=this;unsigned stack=1,healamount=0;')
-code=code.replace('@NATIVE@','if(heal){'+healing+'}else{'+damage+'}')
+code='// No coefficient auras or battleground adjustment in these fixtures.\nfloat ApplyAscensionCoefficientMods(void const*, bool, bool, float value) { return value; }\nnamespace AscensionBattlegroundCombat {\n    float StatTermAttackPower(void const*, void const*, unsigned, int, float value) { return value; }\n}\n'+code.replace('@NATIVE@','if(heal){'+healing+'}else{'+damage+'}')
 cases=[]
 def f(v):return repr(float(v))+'f'
 for row in json.loads(Path(__file__).with_name('coefficient-cases.json').read_text()):

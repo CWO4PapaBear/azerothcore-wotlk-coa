@@ -1,6 +1,6 @@
 from pathlib import Path
 import subprocess,tempfile,json
-R=Path(__file__).resolve().parents[3];s=(R/'src/server/game/Entities/Unit/Unit.cpp').read_text();a=s.index('    if (bonus)\n',s.index('uint32 Unit::SpellDamageBonusDone(',s.index('uint32 Unit::SpellDamageBonusDone(')+1));b=s.index('    if (agilityDamage)\n        *agilityDamage *= DoneTotalMod;',a);native=s[a:b]
+R=Path(__file__).resolve().parents[3];s=(R/'src/server/game/Entities/Unit/Unit.cpp').read_text();a=s.index('    float apCoeff = 0.0f;\n',s.index('uint32 Unit::SpellDamageBonusDone(',s.index('uint32 Unit::SpellDamageBonusDone(')+1));b=s.index('    if (agilityDamage)\n        *agilityDamage *= DoneTotalMod;',a);native=s[a:b]
 rows=json.loads(Path(__file__).with_name('bonus.json').read_text())
 init='\n'.join('{Info info;info.Id=%d;info.root=%d;Bonus bonus{%sf,%sf,%sf,%sf};check(info,bonus);}'%(x[0],x[1],*(str(float(v)) for v in x[2:])) for x in rows)
 code=r"""
@@ -10,6 +10,11 @@ code=r"""
 #include <initializer_list>
 using uint32=unsigned;using int32=int;using WeaponAttackType=int;constexpr int DOT=1,SPELL_DAMAGE_CLASS_MELEE=2,SPELL_DAMAGE_CLASS_NONE=0,RANGED_ATTACK=1,BASE_ATTACK=0,SPELL_AURA_MELEE_ATTACK_POWER_ATTACKER_BONUS=1,SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS=2,SPELLMOD_BONUS_MULTIPLIER=3,EFFECT_0=0;
 struct Info{unsigned Id=0,root=0;int DmgClass=1,SpellFamilyName=5;bool UseRangedAttackPowerForDamage=false;bool IsRangedWeaponSpell()const{return false;}};struct Bonus{float direct_damage,dot_damage,ap_bonus,ap_dot_bonus;};struct AuraEffect{int GetAmount()const{return 0;}};
+// No coefficient auras or battleground adjustment in these fixtures.
+float ApplyAscensionCoefficientMods(void const*, bool, bool, float value) { return value; }
+namespace AscensionBattlegroundCombat {
+    float StatTermAttackPower(void const*, void const*, unsigned, int, float value) { return value; }
+}
 struct Unit;namespace AscensionFreePick{bool Applies(Unit*);float AgilityAttackPower(Unit*,bool){return 0;}}
 struct Manager{unsigned GetFirstSpellInChain(unsigned id){return id;}}manager;auto sSpellMgr=&manager;
 template<class T>void AddPct(T&v,float pct){v+=v*pct/100;}

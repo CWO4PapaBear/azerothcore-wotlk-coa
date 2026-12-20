@@ -82,11 +82,32 @@ public:
             return;
         switch (info->Id)
         {
+            case 816947:
+            case 816948:
+            case 816949:
+                info->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN;
+                info->Effects[EFFECT_0].MiscValue = SPELL_SCHOOL_MASK_ALL;
+                info->Effects[EFFECT_0].SpellClassMask = flag96(0, 0, 0);
+                info->Effects[EFFECT_1].ApplyAuraName = SPELL_AURA_MOD_DAMAGE_PERCENT_DONE;
+                info->Effects[EFFECT_1].MiscValue = SPELL_SCHOOL_MASK_ALL;
+                info->Effects[EFFECT_1].SpellClassMask = flag96(0, 0, 0);
+                break;
+            case 960503:
+                info->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_DUMMY;
+                info->Effects[EFFECT_0].MiscValue = 0;
+                info->Effects[EFFECT_0].SpellClassMask = flag96(0, 0, 0);
+                break;
+
+            case 953241:
+                info->Effects[EFFECT_1].Effect = SPELL_EFFECT_APPLY_AURA;
+                info->Effects[EFFECT_1].SpellClassMask[0] |= 0x00001000;
+                break;
             case 53241:
             case 53243:
             case 53244:
             case 53245:
             case 53246:
+                info->Effects[EFFECT_0].SpellClassMask[1] |= 0x00000800;
                 info->Effects[EFFECT_0].SpellClassMask[2] |= 0x00400000;
                 break;
             case 35098:

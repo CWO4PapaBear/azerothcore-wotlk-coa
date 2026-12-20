@@ -19,6 +19,7 @@
 
 #include "GridNotifiers.h"
 #include "../../coa/AscensionFreePick.h"
+#include "../../coa/Area52MysticRealm.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
@@ -35,6 +36,7 @@
 enum ShamanSpells
 {
     SPELL_SHAMAN_GLYPH_OF_FERAL_SPIRIT          = 63271,
+    SPELL_SHAMAN_GLYPH_OF_FERAL_SPIRIT_HERO     = 118767, // classless glyph
     SPELL_SHAMAN_ANCESTRAL_AWAKENING_PROC       = 52752,
     SPELL_SHAMAN_BIND_SIGHT                     = 6277,
     SPELL_SHAMAN_CLEANSING_TOTEM_EFFECT         = 52025,
@@ -49,6 +51,7 @@ enum ShamanSpells
     SPELL_SHAMAN_GLYPH_OF_EARTH_SHIELD          = 63279,
     SPELL_SHAMAN_GLYPH_OF_HEALING_STREAM_TOTEM  = 55456,
     SPELL_SHAMAN_GLYPH_OF_MANA_TIDE             = 55441,
+    SPELL_SHAMAN_GLYPH_OF_MANA_TIDE_HERO        = 118126, // classless glyph
     SPELL_SHAMAN_GLYPH_OF_STONECLAW_TOTEM       = 63298,
     SPELL_SHAMAN_GLYPH_OF_THUNDERSTORM          = 62132,
     SPELL_SHAMAN_ITEM_LIGHTNING_SHIELD          = 23552,
@@ -69,6 +72,7 @@ enum ShamanSpells
     SPELL_SHAMAN_TOTEM_HEALING_STREAM_HEAL      = 52042,
     SPELL_SHAMAN_BLESSING_OF_THE_ETERNALS_R1    = 51554,
     SPELL_SHAMAN_BLESSING_OF_THE_ETERNALS_ME    = 951554,
+    SPELL_SHAMAN_BLESSING_OF_THE_ETERNALS_HERO  = 951554, // classless copy, another layout
     SPELL_SHAMAN_STORMSTRIKE                    = 17364,
     SPELL_SHAMAN_LAVA_LASH                      = 60103,
     SPELL_SHAMAN_LIGHTNING_BOLT_OVERLOAD        = 45284,
@@ -239,7 +243,10 @@ class spell_sha_feral_spirit_scaling : public AuraScript
         if (Unit* owner = GetUnitOwner()->GetOwner())
         {
             int32 modifier = 30;
+            // the twin lookup already finds the classless copy when it is registered as a twin; count it once
             if (AuraEffect const* gofsEff = owner->GetAuraEffectOfRankedSpellOrTwin(SPELL_SHAMAN_GLYPH_OF_FERAL_SPIRIT, EFFECT_0))
+                modifier += gofsEff->GetAmount();
+            else if (AuraEffect const* gofsEff = owner->GetAuraEffect(SPELL_SHAMAN_GLYPH_OF_FERAL_SPIRIT_HERO, EFFECT_0))
                 modifier += gofsEff->GetAmount();
 
             amount = CalculatePct(std::max<int32>(0, owner->GetTotalAttackPowerValue(BASE_ATTACK)), modifier);
@@ -252,7 +259,10 @@ class spell_sha_feral_spirit_scaling : public AuraScript
         if (Unit* owner = GetUnitOwner()->GetOwner())
         {
             int32 modifier = 30;
+            // the twin lookup already finds the classless copy when it is registered as a twin; count it once
             if (AuraEffect const* gofsEff = owner->GetAuraEffectOfRankedSpellOrTwin(SPELL_SHAMAN_GLYPH_OF_FERAL_SPIRIT, EFFECT_0))
+                modifier += gofsEff->GetAmount();
+            else if (AuraEffect const* gofsEff = owner->GetAuraEffect(SPELL_SHAMAN_GLYPH_OF_FERAL_SPIRIT_HERO, EFFECT_0))
                 modifier += gofsEff->GetAmount();
 
             amount = CalculatePct(std::max<int32>(0, owner->GetTotalAttackPowerValue(BASE_ATTACK)), modifier);
@@ -456,6 +466,12 @@ class spell_sha_astral_shift : public AuraScript
 
     void Absorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
     {
+        if (AscensionFreePick::Applies(GetTarget()->ToPlayer()) &&
+            GetTarget()->HasAura(411252, GetTarget()->GetGUID()))
+        {
+            absorbAmount = 0;
+            return;
+        }
         // reduces all damage taken while stun, fear or silence
         if (GetTarget()->GetUnitFlags() & (UNIT_FLAG_FLEEING | UNIT_FLAG_SILENCED) || (GetTarget()->GetUnitFlags() & (UNIT_FLAG_STUNNED) && GetTarget()->HasAuraWithMechanic(1 << MECHANIC_STUN)))
             absorbAmount = CalculatePct(dmgInfo.GetDamage(), absorbPct);
@@ -482,18 +498,55 @@ class spell_sha_bloodlust : public SpellScript
     {
         targets.remove_if(Acore::UnitAuraCheck(true, SPELL_SHAMAN_SATED));
         targets.remove_if(Acore::UnitAuraCheck(true, SPELL_SHAMAN_EXHAUSTION));
+        if (Area52MysticRealm::UsesFreePickEngine())
+        {
+            targets.remove_if(Acore::UnitAuraCheck(true, 2825));
+            targets.remove_if(Acore::UnitAuraCheck(true, 32182));
+        }
     }
 
     void ApplyDebuff()
     {
-        if (Unit* target = GetHitUnit())
-            target->CastSpell(target, SPELL_SHAMAN_SATED, true);
+        if (!Area52MysticRealm::UsesFreePickEngine())
+            if (Unit* target = GetHitUnit())
+                target->CastSpell(target, SPELL_SHAMAN_SATED, true);
     }
 
     void Register() override
     {
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_sha_bloodlust::RemoveInvalidTargets, EFFECT_ALL, TARGET_UNIT_CASTER_AREA_RAID);
         AfterHit += SpellHitFn(spell_sha_bloodlust::ApplyDebuff);
+    }
+};
+
+class aura_area52_bloodlust_sated : public AuraScript
+{
+    PrepareAuraScript(aura_area52_bloodlust_sated);
+
+    bool _satedApplied = false;
+
+    bool Load() override
+    {
+        return Area52MysticRealm::UsesFreePickEngine();
+    }
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({SPELL_SHAMAN_SATED});
+    }
+
+    void ApplySated(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (_satedApplied || !GetTarget())
+            return;
+        _satedApplied = true;
+        GetTarget()->CastSpell(GetTarget(), SPELL_SHAMAN_SATED, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(aura_area52_bloodlust_sated::ApplySated,
+            EFFECT_0, SPELL_AURA_MOD_CASTING_SPEED_NOT_STACK, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -740,7 +793,10 @@ class spell_sha_earthliving_weapon : public AuraScript
             }
         }
 
-        if (AuraEffect const* aurEff = caster->GetAuraEffectOfRankedSpellOrTwin(SPELL_SHAMAN_BLESSING_OF_THE_ETERNALS_R1, EFFECT_1, caster->GetGUID()))
+        AuraEffect const* aurEff = caster->GetAuraEffectOfRankedSpellOrTwin(SPELL_SHAMAN_BLESSING_OF_THE_ETERNALS_R1, EFFECT_1, caster->GetGUID());
+        if (!aurEff && !AscensionFreePick::Applies(caster->ToPlayer()))
+            aurEff = caster->GetAuraEffect(SPELL_SHAMAN_BLESSING_OF_THE_ETERNALS_HERO, EFFECT_1, caster->GetGUID());
+        if (aurEff)
         {
             if (eventInfo.GetProcTarget()->HasAuraState(AURA_STATE_HEALTHLESS_35_PERCENT))
             {
@@ -905,6 +961,11 @@ class spell_sha_heroism : public SpellScript
     void RemoveInvalidTargets(std::list<WorldObject*>& targets)
     {
         targets.remove_if(Acore::UnitAuraCheck(true, SPELL_SHAMAN_EXHAUSTION));
+        if (Area52MysticRealm::UsesFreePickEngine())
+        {
+            targets.remove_if(Acore::UnitAuraCheck(true, 2825));
+            targets.remove_if(Acore::UnitAuraCheck(true, 32182));
+        }
         targets.remove_if(Acore::UnitAuraCheck(true, SPELL_SHAMAN_SATED));
     }
 
@@ -1002,6 +1063,12 @@ class spell_sha_item_mana_surge : public AuraScript
 class spell_sha_elemental_focus : public AuraScript
 {
     PrepareAuraScript(spell_sha_elemental_focus);
+
+    bool Load() override
+    {
+        Unit* owner = GetUnitOwner();
+        return GetId() != 816164 || (owner && AscensionFreePick::Applies(owner->ToPlayer()));
+    }
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
@@ -1143,8 +1210,12 @@ class spell_sha_mana_tide_totem : public SpellScript
                     int32 effValue = GetEffectValue();
                     // Glyph of Mana Tide
                     if (Unit* owner = caster->GetOwner())
+                    {
                         if (AuraEffect* dummy = owner->GetAuraEffect(SPELL_SHAMAN_GLYPH_OF_MANA_TIDE, 0))
                             effValue += dummy->GetAmount();
+                        if (AuraEffect* dummy = owner->GetAuraEffect(SPELL_SHAMAN_GLYPH_OF_MANA_TIDE_HERO, 0))
+                            effValue += dummy->GetAmount();
+                    }
                     // Regenerate 6% of Total Mana Every 3 secs
                     int32 effBasePoints0 = int32(CalculatePct(unitTarget->GetMaxPower(POWER_MANA), effValue));
                     caster->CastCustomSpell(unitTarget, SPELL_SHAMAN_MANA_TIDE_TOTEM, &effBasePoints0, nullptr, nullptr, true, nullptr, nullptr, GetOriginalCaster()->GetGUID());
@@ -1898,9 +1969,9 @@ class spell_sha_lightning_shield : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        if (eventInfo.GetActionTarget())
-            return true;
-        return false;
+        Unit* const shieldOwner = GetTarget();
+        Unit* const attacker = eventInfo.GetActor();
+        return shieldOwner && attacker && attacker != shieldOwner && eventInfo.GetActionTarget() == shieldOwner;
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
@@ -1908,7 +1979,7 @@ class spell_sha_lightning_shield : public AuraScript
         PreventDefaultAction();
         uint8 const rank = sSpellMgr->GetSpellInfo(sSpellMgr->GetSpellTwinSource(aurEff->GetId()))->GetRank();
         uint32 triggerSpell = sSpellMgr->GetSpellTwinFor(sSpellMgr->GetSpellWithRank(SPELL_SHAMAN_LIGHTNING_SHIELD_DAMAGE_R1, rank), aurEff->GetId());
-        eventInfo.GetActionTarget()->CastSpell(eventInfo.GetActor(), triggerSpell, aurEff);
+        GetTarget()->CastSpell(eventInfo.GetActor(), triggerSpell, aurEff);
     }
 
     void Register() override
@@ -1940,6 +2011,10 @@ class spell_sha_static_shock : public AuraScript
         uint8 const rank = sSpellMgr->GetSpellInfo(sSpellMgr->GetSpellTwinSource(lightningShield->GetId()))->GetRank();
         uint32 spellId = sSpellMgr->GetSpellTwinFor(sSpellMgr->GetSpellWithRank(SPELL_SHAMAN_LIGHTNING_SHIELD_DAMAGE_R1, rank), lightningShield->GetId());
         eventInfo.GetActor()->CastSpell(eventInfo.GetActionTarget(), spellId, true, nullptr, aurEff);
+        if (AscensionFreePick::Applies(caster->ToPlayer()) && lightningShield->GetBase()->GetCharges() == 1)
+            if (Spell const* cast = eventInfo.GetProcSpell(); cast &&
+                cast->GetScriptValue(982876) == lightningShield->GetId())
+                const_cast<Spell*>(cast)->SetScriptValue(251529, lightningShield->GetId());
         lightningShield->GetBase()->DropCharge();
     }
 
@@ -2168,6 +2243,17 @@ bool HasArea52WindfuryHandler()
     return std::any_of(first, last, [script](auto const& entry) { return entry.second == script; });
 }
 
+static SpellInfo const* Area52WindfuryEnchantSpell(Item const* item)
+{
+    uint32 const enchantment = item ? item->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) : 0;
+    if (!enchantment)
+        return nullptr;
+    for (uint32 spell = SPELL_SHAMAN_WINDFURY_WEAPON_R1; spell; spell = sSpellMgr->GetNextSpellInChain(spell))
+        if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spell))
+            if (info->Effects[EFFECT_0].MiscValue == int32(enchantment))
+                return info;
+    return nullptr;
+}
 
 class spell_sha_windfury_weapon : public AuraScript
 {
@@ -2191,6 +2277,8 @@ class spell_sha_windfury_weapon : public AuraScript
 
         Item* item = player->GetItemByGuid(GetAura()->GetCastItemGUID());
         if (!item || !item->IsEquipped())
+            return false;
+        if (AscensionFreePick::Applies(player) && !Area52WindfuryEnchantSpell(item))
             return false;
 
         WeaponAttackType attType = Player::GetAttackBySlot(item->GetSlot());
@@ -2221,9 +2309,12 @@ class spell_sha_windfury_weapon : public AuraScript
         bool mainHand = slot == EQUIPMENT_SLOT_MAINHAND;
         uint32 spellId = mainHand ? SPELL_SHAMAN_WINDFURY_ATTACK_MH : SPELL_SHAMAN_WINDFURY_ATTACK_OH;
 
-        SpellInfo const* windfurySpellInfo = sSpellMgr->GetSpellInfo(SPELL_SHAMAN_WINDFURY_WEAPON_R1);
+        bool const area52 = AscensionFreePick::Applies(player);
+        SpellInfo const* windfurySpellInfo = area52 ? Area52WindfuryEnchantSpell(item) :
+            sSpellMgr->GetSpellInfo(SPELL_SHAMAN_WINDFURY_WEAPON_R1);
         int32 bonus = windfurySpellInfo ? windfurySpellInfo->Effects[EFFECT_1].CalcValue(player) : 0;
-        bonus = int32(bonus * player->GetAttackTime(mainHand ? BASE_ATTACK : OFF_ATTACK) / 1000.f);
+        bonus = int32(bonus * player->GetAttackTime(mainHand ? BASE_ATTACK : OFF_ATTACK) /
+            (area52 ? 14000.f : 1000.f));
 
         ApplyArea52DesolateWindfury(GetTarget()->ToPlayer(), eventInfo.GetActionTarget());
         uint32 attacks = 2;
@@ -2244,6 +2335,39 @@ class spell_sha_windfury_weapon : public AuraScript
     }
 };
 
+class spell_area52_windfury_damage : public SpellScript
+{
+    PrepareSpellScript(spell_area52_windfury_damage);
+
+    bool Load() override
+    {
+        Unit* caster = GetCaster();
+        return caster && AscensionFreePick::Applies(caster->ToPlayer());
+    }
+
+    void HandleHit()
+    {
+        Item* item = GetCastItem();
+        Unit* target = GetHitUnit();
+        if (!item || !target || GetHitDamage() <= 0 || item->GetTemplate()->InventoryType != INVTYPE_2HWEAPON)
+            return;
+        if (target->IsControlledByPlayer())
+        {
+            SetHitDamage(CalculatePct(GetHitDamage(), 80));
+            return;
+        }
+        Player* player = GetCaster()->ToPlayer();
+        WeaponAttackType const other = item->GetSlot() == EQUIPMENT_SLOT_MAINHAND ? OFF_ATTACK : BASE_ATTACK;
+        if (target->IsCreature() && !player->GetWeaponForAttack(other, true))
+            SetHitDamage(CalculatePct(GetHitDamage(), 130));
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_area52_windfury_damage::HandleHit);
+    }
+};
+
 void AddSC_shaman_spell_scripts()
 {
     RegisterArea52WindfuryReadiness(HasArea52WindfuryHandler);
@@ -2256,6 +2380,7 @@ void AddSC_shaman_spell_scripts()
     RegisterSpellScript(spell_sha_ancestral_awakening_proc);
     RegisterSpellScript(spell_sha_astral_shift);
     RegisterSpellScript(spell_sha_bloodlust);
+    RegisterSpellScript(aura_area52_bloodlust_sated);
     RegisterSpellScript(spell_sha_chain_heal);
     RegisterSpellScript(spell_sha_cleansing_totem_pulse);
     RegisterSpellScript(spell_sha_earth_shield);
@@ -2304,4 +2429,5 @@ void AddSC_shaman_spell_scripts()
     RegisterSpellScript(spell_sha_t9_elemental_4p_bonus);
     RegisterSpellScript(spell_sha_tidal_force_dummy);
     RegisterSpellScript(spell_sha_windfury_weapon);
+    RegisterSpellScript(spell_area52_windfury_damage);
 }

@@ -253,10 +253,49 @@ void DeliverAccountGift(Player* player, uint32 campaign, std::string const& subj
     player->AddMItem(item.release());
 }
 
+void DeliverTesterCache(Player* player)
+{
+    if (!AscensionFreePick::Applies(player) || player->GetSession()->IsBot() ||
+        !sConfigMgr->GetOption<bool>("Area52.TesterCache.Enabled", false))
+        return;
+    uint32 const guid = player->GetGUID().GetCounter();
+    uint32 const account = player->GetSession()->GetAccountId();
+    auto character = CharacterDatabase.Query(
+        "SELECT COALESCE(UNIX_TIMESTAMP(c.creation_date), 0), COALESCE(d.delivered_at, 0) "
+        "FROM characters c LEFT JOIN area52_tester_cache_delivery d ON d.guid = c.guid "
+        "WHERE c.guid = {} AND c.account = {}", guid, account);
+    if (!character)
+        return;
+    uint64 const created = character->Fetch()[0].Get<uint64>();
+    uint64 const delivered = character->Fetch()[1].Get<uint64>();
+    uint64 const now = uint64(GameTime::GetGameTime().count());
+    if (!created || created > now || delivered >= created)
+        return;
+    Item* item = Item::CreateItem(TesterCache, 1, player);
+    if (!item)
+        return;
+    auto trans = CharacterDatabase.BeginTransaction();
+    trans->Append("DELETE FROM area52_tester_cache_delivery WHERE guid = {} AND delivered_at < {}",
+        guid, created);
+    trans->Append("INSERT INTO area52_tester_cache_delivery (guid, delivered_at) VALUES ({}, {})", guid, now);
+    item->SaveToDB(trans);
+    MailDraft draft("Area 52 Experimental Supply Crate",
+        "Unstable ideas. Unlimited possibilities. Supplies for your Area 52 alpha testing adventures.");
+    draft.AddItem(item);
+    auto const staged = draft.StageMailTo(trans, guid, MailSender(player));
+    if (!staged || !CharacterDatabase.AsyncCommitTransaction(trans).m_future.get())
+    {
+        draft.DiscardItems();
+        return;
+    }
+    draft.PublishStagedMail(*staged, player);
+}
+
 class Area52TesterSupplies : public PlayerScript
 {
 public:
-    Area52TesterSupplies() : PlayerScript("Area52TesterSupplies", {PLAYERHOOK_ON_LOGIN}) { }
+    Area52TesterSupplies() : PlayerScript("Area52TesterSupplies",
+        {PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_DELETE_FROM_DB}) { }
 
     void OnPlayerLogin(Player* player) override
     {
@@ -264,23 +303,12 @@ public:
             "A gift for your Area 52 account. Enjoy your Fel Enchanted Warchest!");
         DeliverAccountGift(player, 1999401, "Luna, The Chronicler's Carapace",
             "Thank you for helping shape Area 52. Please enjoy Luna, The Chronicler's Carapace, a mount for your collection.");
-        if (!AscensionFreePick::Applies(player) || player->GetSession()->IsBot() ||
-            !sConfigMgr->GetOption<bool>("Area52.TesterCache.Enabled", false))
-            return;
-        uint32 const guid = player->GetGUID().GetCounter();
-        if (CharacterDatabase.Query("SELECT guid FROM area52_tester_cache_delivery WHERE guid = {}", guid))
-            return;
-        Item* item = Item::CreateItem(TesterCache, 1);
-        if (!item)
-            return;
-        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-        trans->Append("INSERT INTO area52_tester_cache_delivery (guid, delivered_at) VALUES ({}, {})",
-            guid, uint32(GameTime::GetGameTime().count()));
-        item->SaveToDB(trans);
-        MailDraft("Area 52 Experimental Supply Crate",
-            "Unstable ideas. Unlimited possibilities. Supplies for your Area 52 alpha testing adventures.")
-            .AddItem(item).SendMailTo(trans, MailReceiver(player), MailSender(player));
-        CharacterDatabase.CommitTransaction(trans);
+        DeliverTesterCache(player);
+    }
+
+    void OnPlayerDeleteFromDB(CharacterDatabaseTransaction trans, uint32 guid) override
+    {
+        trans->Append("DELETE FROM area52_tester_cache_delivery WHERE guid = {}", guid);
     }
 };
 

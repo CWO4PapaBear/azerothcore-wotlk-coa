@@ -32,6 +32,9 @@ ARCHIVED_NODES = {707717: 707876}
 REPLACEMENT_ROOTS = {
     (14, 9, 520853, 500028): 500610,
     (17, 18, 570727, 801059): 802581,
+    (17, 17, 807587, 801059): 520292,
+    (12, 1, 707661, 804136): 504217,
+    (20, 99, 92114, 562720): 800157,
     (17, 17, 301302, 801016): 804353,
     (17, 17, 706755, 804883): 707666,
     (16, 13, 707615, 800227): 802354,
@@ -44,6 +47,7 @@ REPLACEMENT_ROOTS = {
     (20, 27, 504710, 562720): 562572,
     (22, 32, 707430, 520175): 801291,
     (22, 33, 804478, 804418): 561284,
+    (22, 31, 555737, 806299): 572378,
     (30, 56, 805708, 500376): 572382,
     (30, 56, 504269, 803985): 807234,
 }
@@ -79,7 +83,12 @@ def check_data(header, catalog, replacement_header, dbc, trainer):
     assert replacement_roots == REPLACEMENT_ROOTS, (replacement_roots, REPLACEMENT_ROOTS)
     children = {spell for _, _, _, ranks in replacements for spell, _ in ranks}
     assert not children & {value for _, parent, original, _ in replacements for value in (parent, original)}
-    assert not children & {entry[4] for entry in entries}, "Replacement and taught ownership must be disjoint"
+    # Eternal Curse is taught only when Blood Curse cannot be replaced.
+    overlaps = {(cls, spec, level, parent, child) for cls, spec, level, parent, child in entries
+                if child in children}
+    assert overlaps == {(20, 99, 10, 92114, 800157)}, overlaps
+    assert [(cls, parent, original) for cls, parent, original, ranks in replacements
+            for child, _ in ranks if child == 800157] == [(20, 92114, 562720)]
     if trainer:
         import json
         policy = json.loads(trainer.read_text(encoding="utf-8"))
@@ -121,7 +130,12 @@ def check_data(header, catalog, replacement_header, dbc, trainer):
     for _, parent, original, ranks in replacements:
         root = rows[ranks[0][0]]
         description = text(rows[parent][170])
-        assert f"@s:{root[0]}:0@" in description and text(rows[original][136]) in description, parent
+        assert f"@s:{root[0]}:0@" in description, parent
+        if parent == 92114:
+            assert text(rows[original][136]) == "Blood Curse"
+            assert text(root[136]) == "Eternal Curse" and "Eternal Curse" in description
+        else:
+            assert text(rows[original][136]) in description, parent
         assert rows[parent][208] == (27 if parent == 804478 else root[208]), parent
         for spell, level in ranks:
             row = rows[spell]
@@ -178,8 +192,10 @@ def main():
         ("PLAYER", "\n".join((add, remove, method(player, "void Player::learnSpell("),
             method(player, "void Player::learnSpellWithoutAnnouncement("),
             method(player, "void Player::_learnSpell("),
-            method(player, "bool Player::HasSpell("), method(player, "bool Player::HasActiveSpell("),
+            method(player, "bool Player::HasSpell("), method(player, "bool Player::HasStoredActiveSpell("),
+            method(player, "bool Player::HasActiveSpell("),
             method(storage, "void Player::_SaveSpells("), method(player, "void Player::SetTemporarySpellReplacement("),
+            method(player, "void Player::SetTemporarySpellReplacements("),
             method(player, "uint32 Player::GetTemporarySpellReplacement(")))),
     ):
         harness = harness.replace("// ACTUAL_" + marker, code)
