@@ -12,9 +12,11 @@
  *   Fierce Draconic Strike  every 24.8s   tank
  *   Freezing Breath         every 20s     2s cast, six pulses in a 30-yard cone:
  *                                         frost damage and -15% speed per pulse;
- *                                         six stacks freeze the target solid
+ *                                         six stacks freeze the target solid;
+ *                                         pets and guardians count, and the cone
+ *                                         follows a taunt
  *   Chill                   every 31s     the stock aura, kept by Ascension
- *   Blizzard                every 25s     2s cast at a player; 10 seconds of ice
+ *   Blizzard                every 15s     2s cast at a player; 30 seconds of ice
  *                                         shards at that spot
  *   Reflection              every 62s     the stock spell reflection
  *   Ice Spikes              every 60s     six players: a 4s warning, then the
@@ -31,15 +33,16 @@
  *                                         for 60s; with none left they explode
  *   Void Bolt               every 10.6s   the tank
  *   Shadow Bolt Volley      every 5.1s
- *   Twisted Reflection      every 15.1s   a random player; his hits on them heal
- *                                         him, up to 50,000 a hit
+ *   Twisted Reflection      every 15.1s   a random player, a Magic debuff; if they
+ *                                         die still under it he heals up to 50,000
  *   DOOM!                   every 46s     a random player explodes after 4s,
  *                                         2500 in 15 yards, throwing allies away
  *   Fierce Blow             every 8.7s    tank
  *   Capture Soul            on death      a dying player heals him for up to 75,000
+ *   Berserk                 at 10 minutes
  *
  * Not in the logs, therefore not here: Azuregos' Warp (it sits in his spell
- * block but never fired), Kazzak's berserk.
+ * block but never fired).
  *
  * Health: both kills ended at the same pool - 38.76 and 38.78 million with 24
  * and 23 players. Flex would have put them 4% apart; they are 0.04% apart. So
@@ -125,6 +128,7 @@ namespace
         me->SetStatFlatModifier(UNIT_MOD_HEALTH, BASE_VALUE, float(health));
         me->UpdateMaxHealth();
         me->SetHealth(std::max<uint32>(1, uint32(me->GetMaxHealth() * pct / 100.0f)));
+        me->ResetPlayerDamageReq();
     }
 
     class coa_world_boss_loader : public WorldScript
@@ -146,6 +150,26 @@ namespace
         return out;
     }
 
+    std::vector<Unit*> TargetsNear(Creature* me, float range, std::function<bool(Unit*)> const& accept = nullptr)
+    {
+        std::vector<Unit*> out;
+        auto add = [&](Unit* u)
+        {
+            if (u && u->IsAlive() && me->IsWithinDistInMap(u, range) && (!accept || accept(u))
+                && std::find(out.begin(), out.end(), u) == out.end())
+                out.push_back(u);
+        };
+        me->GetMap()->DoForAllPlayers([&](Player* p)
+        {
+            if (p->IsGameMaster())
+                return;
+            add(p);
+            for (Unit* controlled : p->m_Controlled)
+                add(controlled);
+        });
+        return out;
+    }
+
     constexpr float CONE_ARC = float(M_PI) / 2;
 
     // A shared base: world bosses fight on a clock and keep a separate one for
@@ -158,6 +182,7 @@ namespace
         {
             events.Reset();
             _clock.Reset();
+            _facingLocked = false;
             ApplyWorldHealth(me);
         }
 
@@ -182,7 +207,12 @@ namespace
                 Tick(tick);
 
             if (me->HasUnitState(UNIT_STATE_CASTING))
+            {
+                Unit* victim = me->GetVictim();
+                if (!_facingLocked && victim && !me->HasInArc(float(M_PI) / 3, victim))
+                    me->SetFacingToObject(victim);
                 return;
+            }
 
             while (uint32 eventId = events.ExecuteEvent())
             {
@@ -203,6 +233,7 @@ namespace
     protected:
         EventMap events;
         EventMap _clock;
+        bool _facingLocked = false;
     };
 
     // --------------------------------------------------------------- Azuregos
@@ -248,7 +279,7 @@ namespace
             events.ScheduleEvent(EV_FIERCE, 11600ms);
             events.ScheduleEvent(EV_BREATH, 15s);
             events.ScheduleEvent(EV_REFLECTION, 20s);
-            events.ScheduleEvent(EV_BLIZZARD, 25s);
+            events.ScheduleEvent(EV_BLIZZARD, 15s);
             events.ScheduleEvent(EV_ICE_SPIKES, 64s);
             events.ScheduleEvent(EV_TAIL, 12s);
             events.ScheduleEvent(EV_VACUUM, 30s);
@@ -272,7 +303,7 @@ namespace
                         _blizzardSpot = target->GetPosition();
                         DoCast(target, SPELL_BLIZZARD_CAST);
                     }
-                    events.Repeat(25s);
+                    events.Repeat(15s);
                     break;
                 case EV_ICE_SPIKES:
                 {
@@ -296,20 +327,30 @@ namespace
             if (spell->Id == SPELL_FREEZING_BREATH_CAST)
             {
                 _pulses = 6;
+                if (Unit* victim = me->GetVictim())
+                    _breathAngle = me->GetAngle(victim);
+                else
+                    _breathAngle = me->GetOrientation();
+                _facingLocked = true;
+                me->SetFacingTo(_breathAngle);
+                me->SetOrientation(_breathAngle);
                 DoCastVictim(SPELL_FROST_BREATH_CONE, true);
+                _breathTarget = me->GetVictim() ? me->GetVictim()->GetGUID() : ObjectGuid::Empty;
+                for (Unit* u : TargetsNear(me, 30.0f))
+                    u->RemoveAurasDueToSpell(SPELL_FROST_BREATH_CONE);
                 _clock.ScheduleEvent(TK_BREATH_PULSE, 0ms);
             }
             else if (spell->Id == SPELL_BLIZZARD_CAST)
             {
                 if (Creature* spot = me->SummonCreature(NPC_INVISIBLE_TRIGGER, _blizzardSpot,
-                        TEMPSUMMON_TIMED_DESPAWN, 21000))
+                        TEMPSUMMON_TIMED_DESPAWN, 31000))
                 {
                     spot->SetFaction(me->GetFaction());
                     SpellCastTargets targets;
                     targets.SetDst(_blizzardSpot);
                     CustomSpellValues values;
                     values.AddSpellMod(SPELLVALUE_RADIUS_MOD, 20000);
-                    values.AddSpellMod(SPELLVALUE_AURA_DURATION, 20000);
+                    values.AddSpellMod(SPELLVALUE_AURA_DURATION, 30000);
                     spot->CastSpell(targets, sSpellMgr->GetSpellInfo(SPELL_BLIZZARD_AREA), &values,
                         TRIGGERED_FULL_MASK, nullptr, nullptr, me->GetGUID());
                 }
@@ -323,7 +364,24 @@ namespace
                 case TK_BREATH_PULSE:
                 {
                     uint32 const slow = sSpellMgr->GetSpellIdForDifficulty(SPELL_FREEZING_BREATH_SLOW, me);
-                    for (Player* p : PlayersNear(me, 30.0f, [&](Player* x) { return me->isInFront(x, CONE_ARC); }))
+                    for (Unit* u : TargetsNear(me, 30.0f))
+                        u->RemoveAurasDueToSpell(SPELL_FROST_BREATH_CONE);
+                    Unit* victim = me->GetVictim();
+                    if (victim && victim->GetGUID() != _breathTarget)
+                    {
+                        _breathTarget = victim->GetGUID();
+                        _breathAngle = me->GetAngle(victim);
+                        me->SetFacingTo(_breathAngle);
+                        me->SetOrientation(_breathAngle);
+                    }
+                    auto inCone = [&](Unit* x)
+                    {
+                        float diff = std::fabs(Position::NormalizeOrientation(me->GetAngle(x) - _breathAngle));
+                        if (diff > float(M_PI))
+                            diff = 2 * float(M_PI) - diff;
+                        return diff <= CONE_ARC / 2;
+                    };
+                    for (Unit* p : TargetsNear(me, 30.0f, inCone))
                     {
                         me->CastSpell(p, SPELL_FREEZING_BREATH_HIT, true);
                         Aura* a = p->GetAura(slow);
@@ -331,7 +389,7 @@ namespace
                         if (stacks >= 6)
                         {
                             p->RemoveAurasDueToSpell(slow);
-                            me->CastSpell(p, SPELL_FROZEN_SOLID, true);
+                            me->AddAura(SPELL_FROZEN_SOLID, p);
                         }
                         else if (a)
                         {
@@ -339,10 +397,12 @@ namespace
                             a->RefreshDuration();
                         }
                         else
-                            me->CastSpell(p, slow, true);
+                            me->AddAura(slow, p);
                     }
                     if (--_pulses)
                         _clock.ScheduleEvent(TK_BREATH_PULSE, 500ms);
+                    else
+                        _facingLocked = false;
                     break;
                 }
                 case TK_ICE_SPIKES:
@@ -368,6 +428,8 @@ namespace
 
     private:
         uint8 _pulses = 0;
+        float _breathAngle = 0.0f;
+        ObjectGuid _breathTarget;
         Position _blizzardSpot;
         std::vector<Position> _spikes;
     };
@@ -386,11 +448,12 @@ namespace
         SPELL_VOID_BOLT             = 21066,
         SPELL_SHADOW_BOLT_VOLLEY    = 21341,
         SPELL_FIERCE_BLOW           = 975011,
+        SPELL_KAZZAK_BERSERK        = 26662,
     };
 
     enum KazzakEvents
     {
-        EK_THUNDERCLAP = 1, EK_CLEAVE, EK_MARK, EK_VOID_BOLT, EK_VOLLEY, EK_REFLECTION, EK_DOOM, EK_FIERCE,
+        EK_THUNDERCLAP = 1, EK_CLEAVE, EK_MARK, EK_VOID_BOLT, EK_VOLLEY, EK_REFLECTION, EK_DOOM, EK_FIERCE, EK_BERSERK,
         TK_SECOND, TK_DOOM,
     };
 
@@ -402,6 +465,13 @@ namespace
     {
         explicit boss_kazzak_coa(Creature* creature) : world_boss_coa(creature) { }
 
+        void Reset() override
+        {
+            world_boss_coa::Reset();
+            _marked.clear();
+            _reflected.clear();
+        }
+
         void Schedule() override
         {
             events.ScheduleEvent(EK_THUNDERCLAP, 6s);
@@ -412,6 +482,7 @@ namespace
             events.ScheduleEvent(EK_VOLLEY, 11500ms);
             events.ScheduleEvent(EK_REFLECTION, 12s);
             events.ScheduleEvent(EK_FIERCE, 13s);
+            events.ScheduleEvent(EK_BERSERK, 10min);
             _clock.ScheduleEvent(TK_SECOND, 1s);
         }
 
@@ -424,6 +495,7 @@ namespace
                 case EK_VOID_BOLT:   DoCastVictim(SPELL_VOID_BOLT);           events.Repeat(10600ms); break;
                 case EK_VOLLEY:      DoCastAOE(SPELL_SHADOW_BOLT_VOLLEY);     events.Repeat(5100ms);  break;
                 case EK_FIERCE:      DoCastVictim(SPELL_FIERCE_BLOW);         events.Repeat(8700ms);  break;
+                case EK_BERSERK:     DoCastSelf(SPELL_KAZZAK_BERSERK, true);                          break;
                 case EK_MARK:
                     if (Unit* t = RandomNonTank())
                     {
@@ -481,18 +553,28 @@ namespace
                 me->CastSpell(p, SPELL_DOOM_EXPLOSION, true);
                 it = _marked.erase(it);
             }
-            _clock.ScheduleEvent(TK_SECOND, 1s);
-        }
 
-        // Twisted Reflection: his hits on the marked player heal him.
-        void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask school) override
-        {
-            world_boss_coa::DamageDealt(victim, damage, type, school);
-            if (damage && victim && victim->HasAura(SPELL_TWISTED_REFLECTION))
+            me->GetMap()->DoForAllPlayers([&](Player* p)
             {
-                int32 heal = std::min<int32>(int32(damage), TWISTED_HEAL_CAP);
-                me->CastCustomSpell(me, SPELL_TWISTED_HEAL, &heal, nullptr, nullptr, true);
+                if (p->IsAlive() && p->HasAura(SPELL_TWISTED_REFLECTION, me->GetGUID()))
+                    _reflected.insert(p->GetGUID());
+            });
+            for (auto it = _reflected.begin(); it != _reflected.end();)
+            {
+                Player* p = ObjectAccessor::GetPlayer(*me, *it);
+                if (p && p->IsAlive() && p->HasAura(SPELL_TWISTED_REFLECTION))
+                {
+                    ++it;
+                    continue;
+                }
+                if (p && !p->IsAlive())
+                {
+                    int32 heal = std::min<int32>(int32(p->GetMaxHealth()), TWISTED_HEAL_CAP);
+                    me->CastCustomSpell(me, SPELL_TWISTED_HEAL, &heal, nullptr, nullptr, true);
+                }
+                it = _reflected.erase(it);
             }
+            _clock.ScheduleEvent(TK_SECOND, 1s);
         }
 
         // Capture Soul: every player he kills heals him.
@@ -500,12 +582,14 @@ namespace
         {
             if (!victim->IsPlayer())
                 return;
+            _reflected.erase(victim->GetGUID());
             int32 heal = std::min<int32>(int32(victim->GetMaxHealth()), CAPTURE_SOUL_CAP);
             me->CastCustomSpell(me, SPELL_CAPTURE_SOUL, &heal, nullptr, nullptr, true);
         }
 
     private:
         std::set<ObjectGuid> _marked;
+        std::set<ObjectGuid> _reflected;
         ObjectGuid _doom;
     };
 
@@ -537,4 +621,6 @@ void AddCoaWorldBossScripts()
     new coa_world_boss_loader();
     new boss_azuregos_coa_script();
     new boss_kazzak_coa_script();
+    void AddCoaKazzakInstanceScripts();
+    AddCoaKazzakInstanceScripts();
 }

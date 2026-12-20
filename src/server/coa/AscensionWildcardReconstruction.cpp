@@ -20,6 +20,7 @@
 #include "Spell.h"
 #include "SpellMgr.h"
 #include <string_view>
+#include <vector>
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
@@ -777,9 +778,12 @@ class aura_wildcard_raging_momentum : public AuraScript
                 choices[index++] = name;
         std::string_view const selected = choices[urand(0, uint32(choices.size() - 1))];
         Player* owner = GetTarget()->ToPlayer();
+        std::vector<uint32> matching;
         for (auto const& [id, cooldown] : owner->GetSpellCooldownMap())
             if (ReconstructionName(sSpellMgr->GetSpellInfo(id)) == selected)
-                owner->ModifySpellCooldown(id, -3000);
+                matching.push_back(id);
+        for (uint32 id : matching)
+            owner->ModifySpellCooldown(id, -3000);
     }
     void Register() override
     {
@@ -1290,6 +1294,14 @@ public:
         {
             info->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_DEST_TARGET_ENEMY);
             info->Effects[EFFECT_0].TargetB = SpellImplicitTargetInfo(TARGET_UNIT_DEST_AREA_ENEMY);
+            info->AttributesEx3 |= SPELL_ATTR3_SUPPRESS_CASTER_PROCS;
+        }
+        if (info->Id == 276069 || info->Id == 270272)
+            info->AttributesEx3 &= ~SPELL_ATTR3_CAN_PROC_FROM_PROCS;
+        if (info->Id == 277787 || info->Id == 276075 || info->Id == 270279 || info->Id == 270280 || info->Id == 270281)
+        {
+            info->AttributesEx3 &= ~SPELL_ATTR3_CAN_PROC_FROM_PROCS;
+            info->AttributesEx3 |= SPELL_ATTR3_SUPPRESS_CASTER_PROCS;
         }
         if (info->Id == 271315 && info->Effects[EFFECT_1].IsAura(SPELL_AURA_MOD_DAMAGE_FROM_CASTER))
             info->Effects[EFFECT_1].ApplyAuraName = SPELL_AURA_MOD_HEALING_RECEIVED;

@@ -23,7 +23,10 @@
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
+#include "UnitScript.h"
+#include <climits>
 #include <algorithm>
+#include <array>
 #include <list>
 #include <set>
 
@@ -286,10 +289,11 @@ struct npc_ascension_summoned_effect : public ScriptedAI
                 events.ScheduleEvent(EVENT_ACT, Milliseconds(row->Milliseconds));
                 break;
             case Behaviour::Attack:
-                if (Unit* victim = owner->GetVictim())
+                if (Unit* victim = owner->GetVictim(); victim && (!owner->IsPlayer() || owner->IsInCombatWith(victim)))
                     targetGuid = victim->GetGUID();
                 else if (Player* player = owner->ToPlayer())
-                    targetGuid = player->GetTarget();
+                    if (Unit* selected = player->GetSelectedUnit(); selected && player->IsInCombatWith(selected))
+                        targetGuid = selected->GetGUID();
                 if (row->Extra)
                     me->CastSpell(me, row->Extra, true);
                 me->SetReactState(REACT_DEFENSIVE);
@@ -443,7 +447,15 @@ struct npc_ascension_summoned_effect : public ScriptedAI
         Unit* victim = ObjectAccessor::GetUnit(*me, targetGuid);
         if (!victim || !victim->IsAlive() || !me->IsValidAttackTarget(victim))
         {
-            victim = owner->GetVictim();
+            victim = me->GetVictim();
+            if (!victim || !victim->IsAlive() || !me->IsValidAttackTarget(victim))
+            {
+                victim = nullptr;
+                if (Unit* ownerVictim = owner->GetVictim();
+                    ownerVictim && ownerVictim->IsAlive() && me->IsValidAttackTarget(ownerVictim) &&
+                    (!owner->IsPlayer() || owner->IsInCombatWith(ownerVictim)))
+                    victim = ownerVictim;
+            }
             targetGuid = victim ? victim->GetGUID() : ObjectGuid::Empty;
         }
 
@@ -877,8 +889,9 @@ void RefreshArea52DruidControlContracts()
 {
     if (!AscensionFreePick::Enabled())
         return;
-    if (SpellInfo* info = const_cast<SpellInfo*>(sSpellMgr->GetSpellInfo(954507)))
-        info->AttributesEx7 |= SPELL_ATTR7_NO_ATTACK_MISS;
+    for (uint32 id : {954507u, 5211u, 6798u, 8983u})
+        if (SpellInfo* info = const_cast<SpellInfo*>(sSpellMgr->GetSpellInfo(id)))
+            info->AttributesEx7 |= SPELL_ATTR7_NO_ATTACK_MISS;
     if (SpellInfo* info = const_cast<SpellInfo*>(sSpellMgr->GetSpellInfo(954499)))
         info->AttributesEx4 &= ~SPELL_ATTR4_NO_CAST_LOG;
 }
@@ -895,15 +908,63 @@ public:
         ApplyArea52StewardTalentContract(info);
         if (!AscensionFreePick::Enabled())
             return;
-        if (info->Id == 954507)
+        if (info->Id == 954507 || info->Id == 5211 || info->Id == 6798 || info->Id == 8983)
             info->AttributesEx7 |= SPELL_ATTR7_NO_ATTACK_MISS;
         if (info->Id == 954499)
             info->AttributesEx4 &= ~SPELL_ATTR4_NO_CAST_LOG;
     }
 };
 
+class area52_soothe_level_cap final : public AllSpellScript
+{
+public:
+    area52_soothe_level_cap() : AllSpellScript("area52_soothe_level_cap", {ALLSPELLHOOK_ON_SPELL_CHECK_CAST}) { }
+
+    void OnSpellCheckCast(Spell* spell, bool, SpellCastResult& result) override
+    {
+        if (!spell || result != SPELL_CAST_OK)
+            return;
+        Unit* caster = spell->GetCaster();
+        SpellInfo const* info = spell->GetSpellInfo();
+        Unit* target = spell->m_targets.GetUnitTarget();
+        if (!AscensionFreePick::Applies(caster ? caster->ToPlayer() : nullptr) || !info || !target ||
+            sSpellMgr->GetFirstSpellInChain(info->Id) != 2908 || !info->MaxTargetLevel ||
+            !info->CheckTargetCreatureType(target))
+            return;
+        if (target->GetLevel() > info->MaxTargetLevel)
+            result = SPELL_FAILED_HIGHLEVEL;
+    }
+};
+
+class area52_explosive_shot_splash final : public AllSpellScript
+{
+public:
+    area52_explosive_shot_splash() : AllSpellScript("area52_explosive_shot_splash",
+        {ALLSPELLHOOK_ON_CALCULATED_TARGET}) { }
+
+    void OnSpellCalculatedTarget(Spell* spell, Unit* target, TargetInfo& hit) override
+    {
+        Player* owner = spell && spell->GetCaster() ? spell->GetCaster()->ToPlayer() : nullptr;
+        if (!AscensionFreePick::Applies(owner) || !target || hit.damage <= 0 ||
+            spell->GetSpellInfo()->Id != 53352 || !spell->m_targets.GetUnitTargetGUID() ||
+            target->GetGUID() == spell->m_targets.GetUnitTargetGUID())
+            return;
+        hit.damage = int32(float(hit.damage) * 0.4f);
+        hit.damageBeforeTakenMods = int32(float(hit.damageBeforeTakenMods) * 0.4f);
+        hit.area52AgilityCriticalDamage *= 0.4f;
+    }
+};
+
+#include "Area52CarnageAbilities.inc"
+
 void AddSC_AscensionSummonedEffects()
 {
+    new Area52CarnageAbilityMetadata();
+    new Area52EnrageMaulCleave();
+    new Area52IronfurApplications();
+    RegisterSpellScript(spell_area52_feral_charge_critical);
+    new area52_explosive_shot_splash();
+    new area52_soothe_level_cap();
     RegisterCreatureAI(npc_ascension_summoned_effect);
     RegisterSpellScript(spell_area52_arcane_orb_damage);
     RegisterSpellScript(aura_ascension_summoned_effect_tick);

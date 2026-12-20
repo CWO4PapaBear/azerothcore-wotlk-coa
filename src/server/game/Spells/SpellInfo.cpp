@@ -1,3 +1,4 @@
+#include "../../coa/Area52TrickShots.h"
 #include "../../coa/Area52BulwarkRules.h"
 #include "../../coa/Area52HolyContracts.h"
 /*
@@ -22,9 +23,11 @@
 #include "SpellInfo.h"
 #include "../../coa/Area52CrusaderAbilityRules.h"
 #include "../../coa/AscensionMysticEnchant.h"
+#include "AscensionBattlegroundCombat.h"
 #include "Chat.h"
 #include "ConditionMgr.h"
 #include "Corpse.h"
+#include "CtfBattlegroundData.h"
 #include "DBCStores.h"
 #include "LootMgr.h"
 #include "Player.h"
@@ -36,6 +39,8 @@
 #include <algorithm>
 #include <set>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 
 uint32 GetTargetFlagMask(SpellTargetObjectTypes objType)
 {
@@ -371,6 +376,10 @@ bool SpellEffectInfo::IsEffect(SpellEffects effectName) const
 
 uint32 SpellEffectInfo::GetItemArmorSubclassMask() const
 {
+    if (_spellInfo && _spellInfo->SpellFamilyName == 7 &&
+        (_spellInfo->Id == 1178 || _spellInfo->Id == 9635))
+        return EffectIndex == EFFECT_0 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
+            MiscValue == SPELL_SCHOOL_MASK_NORMAL && MiscValueB == 6 ? 6 : 0;
     if (_spellInfo && _spellInfo->SpellFamilyName == 37 &&
         (_spellInfo->Id == 706161 || _spellInfo->Id == 707808))
         return EffectIndex == EFFECT_2 && IsAura(SPELL_AURA_MOD_BASE_RESISTANCE_PCT) &&
@@ -519,6 +528,9 @@ int32 SpellEffectInfo::CalcValue(Unit const* caster, int32 const* bp, Unit const
             basePoints += randvalue;
             break;
     }
+
+    if (caster && (!bp || *bp == BasePoints))
+        basePoints = AscensionBattlegroundCombat::RankCatchUpBasePoints(caster, _spellInfo, EffectIndex, basePoints);
 
     float value = float(basePoints);
 
@@ -1267,10 +1279,15 @@ bool SpellInfo::ComputeIsStackableWithRanks() const
     if (SpellName[0] && std::string_view(SpellName[0]).starts_with(RunicTattoos))
         return false;
 
-    // Pyromancer Ascensions (Executus, Ragnaros) are stance-bar spells whose ranks replace each other.
+    // Pyromancer Descensions/Ascensions (Executus, Ragnaros) are stance-bar spells whose ranks replace each other.
     constexpr std::string_view Ascensions = "Ascension of ";
-    if (SpellName[0] && std::string_view(SpellName[0]).starts_with(Ascensions))
-        return false;
+    constexpr std::string_view Descensions = "Descension of ";
+    if (SpellName[0])
+    {
+        std::string_view const name(SpellName[0]);
+        if (name.starts_with(Ascensions) || name.starts_with(Descensions))
+            return false;
+    }
 
     if (IsPassive())
         return false;
@@ -1367,6 +1384,9 @@ bool SpellInfo::IsPassiveStackableWithRanks() const
 
 bool SpellInfo::IsMultiSlotAura() const
 {
+    if (Id == 760101 && AscensionFreePick::Enabled())
+        return true;
+
     return IsPassive() || Id == 40075; // No other way to make 40075 have more than 1 copy of aura
 }
 
@@ -1542,6 +1562,15 @@ namespace
     }
 }
 
+bool AscensionReach::IsReachModifier(SpellModifier const* mod)
+{
+    if (mod->op != SPELLMOD_RANGE || mod->type != SPELLMOD_FLAT)
+        return false;
+
+    return std::find(DamagingSpells.begin(), DamagingSpells.end(), mod->spellId) != DamagingSpells.end() ||
+        std::find(CastTimeSpells.begin(), CastTimeSpells.end(), mod->spellId) != CastTimeSpells.end();
+}
+
 bool SpellInfo::IsAffectedBySpellMods() const
 {
     return !(AttributesEx3 & SPELL_ATTR3_IGNORE_CASTER_MODIFIERS);
@@ -1549,6 +1578,19 @@ bool SpellInfo::IsAffectedBySpellMods() const
 
 bool SpellInfo::IsAffectedBySpellMod(SpellModifier const* mod) const
 {
+    if (AscensionFreePick::Enabled() && mod->spellId == 58923 && mod->op == SPELLMOD_COST)
+    {
+        auto const& targets = SpellAffectTargets();
+        auto const named = targets.find(mod->spellId);
+        if (named != targets.end())
+        {
+            uint32 const root = sSpellMgr->GetFirstSpellInChain(Id);
+            if (std::any_of(named->second.begin(), named->second.end(), [&](int32 target)
+                { return target < 0 ? uint32(-int64(target)) == root : uint32(target) == Id; }))
+                return true;
+        }
+    }
+
     if (AscensionFreePick::Enabled() && mod->spellId == 781474)
         return Id == 781300 && (mod->op == SPELLMOD_EFFECT1 || mod->op == SPELLMOD_EFFECT2);
 
@@ -1589,6 +1631,24 @@ bool SpellInfo::IsAffectedBySpellMod(SpellModifier const* mod) const
     if (mod->targetSpellId && mod->targetSpellId != Id)
         return false;
 
+    // Reach talents name every damaging spell of their owner, not one spell family; the cast-time ones leave instant
+    // spells alone. A channel such as Arcane Missiles deals its damage through the spell its periodic trigger casts.
+    if (AscensionReach::IsReachModifier(mod))
+    {
+        if (std::find(AscensionReach::CastTimeSpells.begin(), AscensionReach::CastTimeSpells.end(), mod->spellId) ==
+            AscensionReach::CastTimeSpells.end())
+            return DealsDamage(this);
+        if (!IsChanneled() && !(CastTimeEntry && CastTimeEntry->CastTime > 0))
+            return false;
+        if (DealsDamage(this))
+            return true;
+        for (SpellEffectInfo const& effect : GetEffects())
+            if (effect.ApplyAuraName == SPELL_AURA_PERIODIC_TRIGGER_SPELL)
+                if (SpellInfo const* triggered = sSpellMgr->GetSpellInfo(effect.TriggerSpell))
+                    if (DealsDamage(triggered))
+                        return true;
+        return false;
+    }
     bool const camouflage = mod->spellId == 13975 || mod->spellId == 14062 ||
         mod->spellId == 14063 || mod->spellId == 975907;
     uint32 const camouflageRoot = camouflage ? sSpellMgr->GetFirstSpellInChain(Id) : 0;
@@ -1624,12 +1684,6 @@ bool SpellInfo::IsAffectedBySpellMod(SpellModifier const* mod) const
 
     if (auto const target = AscensionMageTalentTarget(mod->spellId, Id))
         return *target;
-
-    // Flame Throwing has no SpellAffect.dbc row and a zero class mask, so the generic lookup below
-    // would match nothing for its range modifier; its tooltip names every damaging spell of its
-    // owner, not one spell family. Its other (undocumented) modifier effect is left alone.
-    if ((mod->spellId == 11100 || mod->spellId == 12353) && mod->op == SPELLMOD_RANGE)
-        return DealsDamage(this);
 
     if (SpellFamilyName == 31 && affectSpell->SpellFamilyName == 31)
     {
@@ -1941,7 +1995,8 @@ SpellCastResult SpellInfo::CheckLocation(uint32 map_id, uint32 zone_id, uint32 a
     {
         case 23333:                                         // Warsong Flag
         case 23335:                                         // Silverwing Flag
-            return map_id == MAP_WARSONG_GULCH && player && player->InBattleground() ? SPELL_CAST_OK : SPELL_FAILED_REQUIRES_AREA;
+            return (map_id == MAP_WARSONG_GULCH || Ctf::IsCaptureTheFlagMap(map_id)) && player
+                && player->InBattleground() ? SPELL_CAST_OK : SPELL_FAILED_REQUIRES_AREA;
         case 34976:                                         // Netherstorm Flag
             return map_id == MAP_EYE_OF_THE_STORM && player && player->InBattleground() ? SPELL_CAST_OK : SPELL_FAILED_REQUIRES_AREA;
         case 2584:                                          // Waiting to Resurrect
@@ -2804,12 +2859,11 @@ void SpellInfo::_LoadImmunityInfo()
             }
             case SPELL_AURA_MECHANIC_IMMUNITY:
             {
-                switch (Id)
+                switch (sSpellMgr->GetSpellTwinSource(Id) == 19574 ? 19574 : Id)
                 {
                     case 34471: // The Beast Within
                     case 19574: // Bestial Wrath
                     case 42292: // PvP trinket
-                    case 1142292: // PvP Trinket (Ascension)
                     case 46227: // Medallion of Immunity
                     case 59752: // Every Man for Himself
                     case 53490: // Bullheaded
@@ -2819,6 +2873,10 @@ void SpellInfo::_LoadImmunityInfo()
                     case 195710: // Honorable Medallion
                     case 208683: // Gladiator's Medallion
                         mechanicImmunityMask |= IMMUNE_TO_MOVEMENT_IMPAIRMENT_AND_LOSS_CONTROL_MASK;
+                        break;
+                    case 1142292: // PvP Trinket (Ascension): its tooltip also names disarms and silences
+                        mechanicImmunityMask |= IMMUNE_TO_MOVEMENT_IMPAIRMENT_AND_LOSS_CONTROL_MASK |
+                            (1ULL << MECHANIC_SILENCE) | (1ULL << MECHANIC_DISARM);
                         break;
                     case 54508: // Demonic Empowerment
                         mechanicImmunityMask |= (1ULL << MECHANIC_SNARE) | (1ULL << MECHANIC_ROOT) | (1ULL << MECHANIC_STUN);
@@ -3158,17 +3216,8 @@ uint32 SpellInfo::CalcCastTime(Unit* caster, Spell* spell) const
         return 0;
 
     int32 castTime = serpent ? 1000 : CastTimeEntry->CastTime;
-    // Ascension channels ranged-slot spells without a base cast time, such as Tinker's Gatling Gun, at once.
-    bool const artificersWand = SpellFamilyName == 28 && (Id == 561284 || (Id >= 561354 && Id <= 561357));
-    bool tinkerShot = false;
-    if (SpellFamilyName == 34)
-    {
-        uint32 const firstRank = GetFirstRankSpell()->Id;
-        tinkerShot = firstRank == 500549 || firstRank == 500235;
-    }
-    if (HasAttribute(SPELL_ATTR0_USES_RANGED_SLOT) && !artificersWand && !tinkerShot &&
-        (!IsAutoRepeatRangedSpell()) && (castTime || !IsChanneled()))
-        castTime += 500;
+    // Ascension's Extensions.dll NOPs the client's +500 ms ranged preparation at 0x007FF2A5
+    // (SpellRec::GetCastTime), so DBC CastTimeEntry is the exact unhasted baseline for all ranged-slot spells.
 
     if (caster)
         caster->ModSpellCastTime(this, castTime, spell);
@@ -3303,7 +3352,7 @@ int32 SpellInfo::CalcPowerCost(Unit const* caster, SpellSchoolMask schoolMask, S
         {
             // health as power used
             case POWER_HEALTH:
-                powerCost += int32(CalculatePct(caster->GetCreateHealth(), ManaCostPercentage));
+                powerCost += int32(CalculatePct(UsesMaxHealthForCost ? caster->GetMaxHealth() : caster->GetCreateHealth(), ManaCostPercentage));
                 break;
             case POWER_MANA:
                 powerCost += int32(CalculatePct(UsesMaxManaForCost ? caster->GetMaxPower(POWER_MANA) : caster->GetCreateMana(), ManaCostPercentage));
@@ -3373,7 +3422,7 @@ int32 SpellInfo::CalcPowerCost(Unit const* caster, SpellSchoolMask schoolMask, S
     if (PowerType == POWER_MANA && caster->IsPlayer() && caster->getClass() == CLASS_CULTIST && SpellFamilyName == 31)
     {
         uint32 insanity = caster->GetAura(500706) ? caster->GetAura(500706)->GetStackAmount() : 0;
-        if (Id == 801153 && insanity >= 60)
+        if (Id == 801153 && insanity > 60)
             return 0;
         if (!IsChanneled() && (!CastTimeEntry || CastTimeEntry->CastTime == 0))
             if (AuraEffect const* talent = caster->GetAuraEffect(582307, EFFECT_0))
@@ -3406,6 +3455,9 @@ int32 SpellInfo::CalcPowerCost(Unit const* caster, SpellSchoolMask schoolMask, S
         powerCost = 0;
     if (PowerType == POWER_MANA && caster->HasAura(27727) &&
         AscensionFreePick::Applies(caster->ToPlayer()) && Area52SpiritHealing(this, caster->ToPlayer(), spell))
+        return 0;
+    if (PowerType == POWER_MANA && spell && spell->GetSpellInfo() == this &&
+        Area52TrickShots::UsesLockAndLoad(spell))
         return 0;
     return AscensionFreePick::ApplyAgileStrikes(caster, this, powerCost);
 }

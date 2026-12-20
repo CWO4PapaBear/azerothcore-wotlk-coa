@@ -22,6 +22,7 @@
 #include "ScriptMgr.h"
 #include "SpellMgr.h"
 #include "WorldPacket.h"
+#include "World.h"
 #include "WorldSession.h"
 #include <algorithm>
 #include <atomic>
@@ -118,6 +119,10 @@ void SendFeaturedOwnershipCapability(WorldSession* session)
     variants << uint32(1999798) << uint32(3) << uint32(0) << uint32(0);
     variants << "AREA52_FEATURED_SET_VARIANTS" << "1";
     session->SendPacket(&variants);
+    WorldPacket level(0x676, 64);
+    level << uint32(1999797) << uint32(3) << uint32(0) << uint32(0);
+    level << "AREA52_BUILD_MAX_LEVEL" << std::to_string(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
+    session->SendPacket(&level);
 }
 
 void PublishResult(WorldSession* session, uint16 opcode, char const* result, Entry const& entry)

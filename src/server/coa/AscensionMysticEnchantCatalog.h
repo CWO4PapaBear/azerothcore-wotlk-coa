@@ -15,6 +15,7 @@ namespace Area52Build { struct Enchant; }
 
 class Unit;
 class Spell;
+class Aura;
 
 namespace AscensionMysticEnchant
 {
@@ -59,6 +60,11 @@ void RefreshEpicReplacements(Player* player);
 bool HasGlacialLight(Unit const* target);
 void ConsumeGlacialLightFingersForCast(Spell* spell);
 bool GrantsActive(Player const* player, std::uint32_t enchant);
+bool BeastAndBladePet(Unit const* unit);
+void BeastAndBladeComboSpent(Spell* spell, std::uint32_t points);
+void BeastAndBladeCaptureAura(Spell* spell, Aura* aura);
+std::uint32_t BeastAndBladePeriodicBonus(Aura const* aura, Unit const* target, std::uint32_t damage);
+void BeastAndBladePeriodicHit(Aura const* aura, Unit* caster, std::uint32_t damage);
 void SetGrantedSpell(Player* player, std::uint32_t enchant, std::uint32_t spell, bool enabled, bool announce = true);
 using Slots = std::array<std::uint32_t, 17>;
 

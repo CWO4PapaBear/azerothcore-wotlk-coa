@@ -184,12 +184,28 @@ void BuffArmy(Player* player, uint32 spell, bool owner)
     for (Creature* unit : Minions(player))
         Cast(player, unit, spell);
 }
+void Evict(Player* player, int32 needed)
+{
+    auto& minions = State(player).minions;
+    while (int32(Capacity(player)) - Used(player) < needed)
+    {
+        auto oldest = std::find_if(minions.begin(), minions.end(),
+                                   [](MinionRecord const& row) { return row.cost != 0; });
+        if (oldest == minions.end())
+            return;
+        ObjectGuid guid = oldest->guid;
+        minions.erase(oldest);
+        if (Creature* unit = player->FindMap() ? ObjectAccessor::GetCreature(*player, guid) : nullptr)
+            unit->DespawnOrUnsummon();
+    }
+}
 void Sync(Player* player)
 {
     if (!player || !player->IsInWorld() || !player->IsAlive() || State(player).syncing)
         return;
     auto& state = State(player);
     state.syncing = true;
+    Evict(player, 0);
     uint8 capacity = Capacity(player);
     int32 free = std::max(0, int32(capacity) - Used(player));
     if (Aura* total = player->GetAura(805011) ? player->GetAura(805011) : player->AddAura(805011, player))
@@ -271,7 +287,10 @@ void ExtendWorms(Player* player, Unit* target, int32 milliseconds)
     for (auto const& [key, application] : target->GetAppliedAuras())
         if (Aura* aura = application->GetBase(); aura->GetCasterGUID() == player->GetGUID() &&
                                                  Named(aura->GetSpellInfo(), 500338) && aura->GetDuration() > 0)
+        {
             aura->SetDuration(int32(std::min<int64>(int64(aura->GetDuration()) + milliseconds, INT32_MAX)));
+            aura->SetMaxDuration(int32(std::min<int64>(int64(aura->GetMaxDuration()) + milliseconds, INT32_MAX)));
+        }
 }
 void Plague(Player* player, Unit* target, uint8 stacks)
 {
@@ -289,6 +308,12 @@ void Plague(Player* player, Unit* target, uint8 stacks)
     if (player->HasAura(300965))
         ExtendWorms(player, target, std::abs(Amount(301337, 0, player)));
 }
+void RefreshDisease(Aura* aura)
+{
+    if (Named(aura->GetSpellInfo(), 500338))
+        aura->SetMaxDuration(aura->CalcMaxDuration());
+    aura->RefreshDuration();
+}
 void Spread(Player* player, Unit* source, bool refresh, bool allDiseases, uint32 limit)
 {
     if (!source)
@@ -302,7 +327,7 @@ void Spread(Player* player, Unit* source, bool refresh, bool allDiseases, uint32
         {
             ids.push_back(aura->GetId());
             if (refresh)
-                aura->RefreshDuration();
+                RefreshDisease(aura);
         }
     }
     uint32 count = 0;
@@ -345,9 +370,15 @@ class necromancer_sessions : public PlayerScript
 {
   public:
     necromancer_sessions()
-        : PlayerScript("necromancer_sessions", {PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_PVP_KILL,
-                                                PLAYERHOOK_ON_CREATURE_KILL, PLAYERHOOK_ON_CREATURE_KILLED_BY_PET})
+        : PlayerScript("necromancer_sessions",
+                       {PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_PVP_KILL,
+                        PLAYERHOOK_ON_CREATURE_KILL, PLAYERHOOK_ON_CREATURE_KILLED_BY_PET,
+                        PLAYERHOOK_ON_PLAYER_HAS_ACTIVE_POWER_TYPE})
     {
+    }
+    bool OnPlayerHasActivePowerType(Player const* player, Powers power) override
+    {
+        return player && player->getClass() == CLASS_NECROMANCER && power == POWER_MANA;
     }
     void OnPlayerLogin(Player* player) override
     {

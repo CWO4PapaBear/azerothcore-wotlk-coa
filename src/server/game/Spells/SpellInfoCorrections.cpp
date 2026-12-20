@@ -144,6 +144,16 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_0].TargetB = SpellImplicitTargetInfo(0);
     });
 
+    ApplySpellFix({ 313223 }, [](SpellInfo* spellInfo)
+    {
+        SpellEffectInfo& effect = spellInfo->Effects[EFFECT_0];
+        if (!effect.IsAura(SPELL_AURA_DUMMY) || effect.TriggerSpell)
+            return;
+        effect.ApplyAuraName = SPELL_AURA_PERIODIC_TRIGGER_SPELL;
+        effect.Amplitude = 6000;
+        effect.TriggerSpell = 313224;
+    });
+
     ApplySpellFix({
         467,    // Thorns (Rank 1)
         782,    // Thorns (Rank 2)
@@ -5639,17 +5649,57 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_0].BasePoints = 353;
     });
 
-    // CoA: Fierce Blow (the dungeon and raid bosses' kit strike): it takes the place of the next
-    // melee swing instead of landing on top of one, and never goes off while another spell is cast.
-    ApplySpellFix({ 975011 }, [](SpellInfo* spellInfo)
+    // Ascension's cast-time Reach talents carry their range bonus on an unmasked EFFECT1 modifier with no
+    // SpellAffect.dbc row, which matches nothing; it is the range modifier SpellInfo::IsAffectedBySpellMod limits to
+    // damaging spells with a cast time or channel.
+    for (uint32 spellId : AscensionReach::CastTimeSpells)
+        ApplySpellFix({ spellId }, [](SpellInfo* spellInfo)
+        {
+            for (SpellEffectInfo& effect : spellInfo->Effects)
+                if (effect.ApplyAuraName == SPELL_AURA_ADD_FLAT_MODIFIER && effect.MiscValue == SPELLMOD_EFFECT1 &&
+                    effect.SpellClassMask == flag96(0, 0, 0))
+                    effect.MiscValue = SPELLMOD_RANGE;
+        });
+
+    // Resilient Constitution: neutralize DBC auras so Bronzebeard 552011 never alters spell modifiers and CoA 560034
+    // never leaks PvP-only avoidance reductions (aura 248) into PvE; Unit.cpp handles 560034 against players.
+    ApplySpellFix({ 552011 }, [](SpellInfo* spellInfo)
     {
-        spellInfo->Attributes |= SPELL_ATTR0_ON_NEXT_SWING;
+        spellInfo->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_DUMMY;
+        spellInfo->Effects[EFFECT_1].ApplyAuraName = SPELL_AURA_DUMMY;
+    });
+    ApplySpellFix({ 560034 }, [](SpellInfo* spellInfo)
+    {
+        for (SpellEffectInfo& effect : spellInfo->Effects)
+            if (effect.Effect)
+                effect.ApplyAuraName = SPELL_AURA_DUMMY;
+        spellInfo->AttributesEx3 |= SPELL_ATTR3_ALLOW_AURA_WHILE_DEAD;
     });
 
-    // CoA: Summon Eye of Immol'thar puts the eyes anywhere up to 30 yards away; keep them close around him.
-    ApplySpellFix({ 2100246 }, [](SpellInfo* spellInfo)
+    // Descension's patch-ZG.MPQ baked +500 ms into 39 CoA ranged-slot spells compared to final live Ascension
+    // (ascension-last-live-patch-T, 2026-09-03). Restore their exact live CastTimeEntry here and stream it to clients.
+    ApplySpellFix({ 500075, 572108, 572109, 572110, 572111, 572112, 572113 }, [](SpellInfo* spellInfo)
     {
-        spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS);
+        if (SpellCastTimesEntry const* entry = sSpellCastTimesStore.LookupEntry(14))
+            spellInfo->CastTimeEntry = entry; // Precision Shot R1-R7: 3000 ms
+    });
+    ApplySpellFix({ 504582, 806288, 680902, 680903, 680904, 680905, 572343, 572344, 572345, 572383 },
+        [](SpellInfo* spellInfo)
+        {
+            if (SpellCastTimesEntry const* entry = sSpellCastTimesStore.LookupEntry(23))
+                spellInfo->CastTimeEntry = entry; // Spirit Volley & Reclamation R1-R9: 1800 ms
+        });
+    ApplySpellFix({ 524870, 804136, 806876, 806877, 806878, 806879, 806880, 806881, 572614,
+                    680220, 680586, 680587, 680588, 680589 },
+        [](SpellInfo* spellInfo)
+        {
+            if (SpellCastTimesEntry const* entry = sSpellCastTimesStore.LookupEntry(5))
+                spellInfo->CastTimeEntry = entry; // Incendiary Shot, Throw Weapon R1-R8, Huntress Shot R1-R5: 2000 ms
+        });
+    ApplySpellFix({ 801978, 804463, 804464, 804465, 804466, 804467, 804468, 804469 }, [](SpellInfo* spellInfo)
+    {
+        if (SpellCastTimesEntry const* entry = sSpellCastTimesStore.LookupEntry(19))
+            spellInfo->CastTimeEntry = entry; // Starfire Shot R1-R8: 2500 ms
     });
 
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)

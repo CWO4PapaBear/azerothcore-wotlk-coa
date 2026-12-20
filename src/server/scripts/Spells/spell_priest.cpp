@@ -17,7 +17,11 @@
 
 #include "Config.h"
 #include "../../coa/AscensionFreePick.h"
+#include "AscensionBattlegroundCombat.h"
+#include "CellImpl.h"
+#include "../../coa/AscensionMysticEnchantCatalog.h"
 #include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
 #include "ScriptMgr.h"
@@ -25,6 +29,7 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "TemporarySummon.h"
+#include <limits>
 /*
  * Scripts for spells with SPELLFAMILY_PRIEST and SPELLFAMILY_GENERIC spells used by priest players.
  * Ordered alphabetically using scriptname.
@@ -221,15 +226,19 @@ class spell_pri_divine_aegis : public AuraScript
     {
         PreventDefaultAction();
 
+        Unit* target = eventInfo.GetProcTarget();
         int32 absorb = CalculatePct(int32(eventInfo.GetHealInfo()->GetHeal()), aurEff->GetAmount());
 
         // Multiple effects stack, so let's try to find this aura.
-        if (AuraEffect const* aegis = eventInfo.GetProcTarget()->GetAuraEffect(SPELL_PRIEST_DIVINE_AEGIS, EFFECT_0))
+        if (AuraEffect const* aegis = target->GetAuraEffect(SPELL_PRIEST_DIVINE_AEGIS, EFFECT_0))
             absorb += aegis->GetAmount();
 
-        absorb = std::min(absorb, eventInfo.GetProcTarget()->GetLevel() * 125);
+        uint32 const level = std::max<uint32>(target->GetLevel(),
+            AscensionBattlegroundCombat::SharedTopLevel(GetTarget(), target));
+        absorb = std::min<int32>(absorb, int32(level * 125));
 
-        GetTarget()->CastCustomSpell(SPELL_PRIEST_DIVINE_AEGIS, SPELLVALUE_BASE_POINT0, absorb, eventInfo.GetProcTarget(), true, nullptr, aurEff);
+        GetTarget()->CastCustomSpell(SPELL_PRIEST_DIVINE_AEGIS, SPELLVALUE_BASE_POINT0, absorb, target, true, nullptr,
+            aurEff);
     }
 
     void Register() override
@@ -812,6 +821,12 @@ class spell_pri_power_word_shield : public SpellScript
         {
             int32 newAmount = GetSpellInfo()->Effects[EFFECT_0].CalcValue(caster, nullptr, nullptr);
             newAmount = CalculateSpellAmount(caster, target, newAmount, GetSpellInfo(), aurEff);
+            if (newAmount > 0)
+            {
+                uint32 const scaled = AscensionBattlegroundCombat::ScaledOutput(
+                    caster, target, uint32(newAmount), GetSpellInfo(), true, true);
+                newAmount = int32(std::min<uint32>(scaled, uint32(std::numeric_limits<int32>::max())));
+            }
 
             if (aurEff->GetAmount() > newAmount)
                 return SPELL_FAILED_AURA_BOUNCED;
@@ -1087,6 +1102,69 @@ class spell_pri_shadowfiend_death : public AuraScript
     }
 };
 
+// Ascension talents that change Vampiric Embrace
+enum PriestAscensionVampiricEmbrace
+{
+    SPELL_PRIEST_VAMPIRIC_EMBRACE                   = 15286,
+    SPELL_PRIEST_VAMPIRISM                          = 277003,
+    SPELL_PRIEST_TWILIGHT                           = 84471
+};
+
+// Vampirism's heal adds healing power at the coefficient of an instant direct heal (1.5 sec / 3.5 sec): the talent
+// names no coefficient (tools/dummy_census/SYSTEMS-ASSUMPTIONS.md)
+constexpr float VAMPIRISM_HEALING_POWER_COEFFICIENT = 1500.0f / 3500.0f;
+constexpr int32 VAMPIRISM_HEAL_CAP_PCT = 5;
+
+// Vampiric Embrace heals pct% of `damage`: the priest pct% and the party a fifth of that. With Vampirism it "scales
+// with Healing Power and heals the lowest-health ally in your party or raid. It no longer provides additional healing
+// to you. Targets do not need to be in your party or raid. Each heal cannot exceed 5% of your maximum health."
+static void HealFromVampiricEmbrace(Unit* priest, uint32 damage, int32 pct, AuraEffect const* embrace)
+{
+    uint64 const rawSelf = uint64(damage) * std::max(0, pct) / 100;
+    uint32 const limit = AscensionFreePick::Applies(priest->ToPlayer()) ? priest->GetMaxHealth() / 20 : INT32_MAX;
+    int32 selfHeal = int32(std::min<uint64>(rawSelf, limit));
+    if (!priest->HasAura(SPELL_PRIEST_VAMPIRISM))
+    {
+        int32 partyHeal = int32(std::min<uint64>(rawSelf / 5, limit));
+        priest->CastCustomSpell(priest, SPELL_PRIEST_VAMPIRIC_EMBRACE_HEAL, &partyHeal, &selfHeal, nullptr, true, nullptr, embrace);
+        return;
+    }
+
+    SpellInfo const* healSpell = sSpellMgr->GetSpellInfo(sSpellMgr->GetSpellTwinFor(SPELL_PRIEST_VAMPIRIC_EMBRACE_HEAL, embrace->GetId()));
+    if (!healSpell)
+        return;
+
+    float const radius = healSpell->Effects[EFFECT_0].CalcRadius(priest);
+    std::list<Unit*> allies;
+    Acore::AnyFriendlyUnitInObjectRangeCheck check(priest, priest, radius);
+    Acore::UnitListSearcher<Acore::AnyFriendlyUnitInObjectRangeCheck> searcher(priest, allies, check);
+    Cell::VisitObjects(priest, searcher, radius);
+
+    Unit* lowest = nullptr;
+    for (Unit* ally : allies)
+        if (ally != priest && ally->IsControlledByPlayer() && !ally->IsFullHealth() &&
+            (!lowest || ally->GetHealthPct() < lowest->GetHealthPct()))
+            lowest = ally;
+    if (!lowest)
+        return;
+
+    int32 bonus = int32(
+        priest->SpellBaseHealingBonusDone(healSpell->GetSchoolMask()) * VAMPIRISM_HEALING_POWER_COEFFICIENT);
+    if (bonus > 0)
+        bonus = int32(std::min<uint32>(
+            AscensionBattlegroundCombat::ScaledOutput(priest, lowest, uint32(bonus), nullptr, true),
+            uint32(std::numeric_limits<int32>::max())));
+    int32 heal = selfHeal + bonus;
+    if (heal > 0)
+        heal = int32(lowest->SpellHealingBonusTaken(priest, healSpell, uint32(heal), HEAL));
+    heal = std::min<int32>(heal, priest->CountPctFromMaxHealth(VAMPIRISM_HEAL_CAP_PCT));
+    if (heal <= 0)
+        return;
+
+    HealInfo healInfo(priest, lowest, heal, healSpell, healSpell->GetSchoolMask());
+    priest->HealBySpell(healInfo);
+}
+
 // 15286 - Vampiric Embrace
 class spell_pri_vampiric_embrace : public AuraScript
 {
@@ -1099,12 +1177,26 @@ class spell_pri_vampiric_embrace : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        // Not proc from Mind Sear
         SpellInfo const* procSpell = eventInfo.GetSpellInfo();
-        if (!procSpell)
+        DamageInfo const* damage = eventInfo.GetDamageInfo();
+        Unit* owner = GetTarget();
+        if (!procSpell || !damage || !damage->GetDamage() || eventInfo.GetActor() != owner)
             return false;
 
-        return !(procSpell->SpellFamilyFlags[1] & 0x80000);
+        if (procSpell->SpellFamilyName == SPELLFAMILY_PRIEST &&
+            (procSpell->SpellFamilyFlags[1] & 0x80000))
+            return false;
+
+        if ((damage->GetSchoolMask() & SPELL_SCHOOL_MASK_SHADOW) &&
+            procSpell->IsAffected(SPELLFAMILY_PRIEST, flag96(41984016, 9218, 8)))
+            return true;
+
+        Player* player = owner->ToPlayer();
+        return player && AscensionFreePick::Applies(player) && GetCasterGUID() == player->GetGUID() &&
+            player->GetAura(84471, player->GetGUID()) &&
+            AscensionMysticEnchant::GrantsActive(player, 84471) &&
+            (eventInfo.GetTypeMask() & PROC_FLAG_DONE_PERIODIC) &&
+            (procSpell->GetAllEffectsMechanicMask() & (uint64(1) << MECHANIC_BLEED));
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
@@ -1114,18 +1206,64 @@ class spell_pri_vampiric_embrace : public AuraScript
         if (!damageInfo || !damageInfo->GetDamage())
             return;
 
-        uint64 const rawSelf = uint64(damageInfo->GetDamage()) * std::max(0, aurEff->GetAmount()) / 100;
-        uint32 const limit = AscensionFreePick::Applies(GetTarget()->ToPlayer())
-            ? GetTarget()->GetMaxHealth() / 20 : INT32_MAX;
-        int32 selfHeal = int32(std::min<uint64>(rawSelf, limit));
-        int32 partyHeal = int32(std::min<uint64>(rawSelf / 5, limit));
-        GetTarget()->CastCustomSpell(GetTarget(), SPELL_PRIEST_VAMPIRIC_EMBRACE_HEAL, &partyHeal, &selfHeal, nullptr, true, nullptr, aurEff);
+        HealFromVampiricEmbrace(GetTarget(), damageInfo->GetDamage(), aurEff->GetAmount(), aurEff);
     }
 
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_pri_vampiric_embrace::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_pri_vampiric_embrace::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 15290 - Vampiric Embrace (heal): effect 0 heals "other party members" a fifth, effect 1 the priest. The party
+// search includes the caster, who was healed by both (18% instead of 15%).
+class spell_pri_vampiric_embrace_target : public SpellScript
+{
+    PrepareSpellScript(spell_pri_vampiric_embrace_target);
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove(GetCaster());
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pri_vampiric_embrace_target::FilterTargets, EFFECT_0, TARGET_UNIT_CASTER_AREA_PARTY);
+    }
+};
+
+// 84471 - Twilight (Ascension Mystic Enchant): "Your Vampiric Embrace now also heals from your bleeds"; the heal is
+// Twilight's s1% of the bleed damage, given out the way Vampiric Embrace gives out its own
+class spell_pri_twilight : public AuraScript
+{
+    PrepareAuraScript(spell_pri_twilight);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_VAMPIRIC_EMBRACE, SPELL_PRIEST_VAMPIRIC_EMBRACE_HEAL });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* procSpell = eventInfo.GetSpellInfo();
+        DamageInfo* damageInfo = eventInfo.GetDamageInfo();
+        return procSpell && damageInfo && damageInfo->GetDamage() &&
+            (procSpell->GetAllEffectsMechanicMask() & (1ULL << MECHANIC_BLEED)) &&
+            GetTarget()->GetAuraEffectOfRankedSpellOrTwin(SPELL_PRIEST_VAMPIRIC_EMBRACE, EFFECT_0);
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        if (AuraEffect const* embrace = GetTarget()->GetAuraEffectOfRankedSpellOrTwin(SPELL_PRIEST_VAMPIRIC_EMBRACE, EFFECT_0))
+            HealFromVampiricEmbrace(GetTarget(), eventInfo.GetDamageInfo()->GetDamage(), aurEff->GetAmount(), embrace);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_pri_twilight::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_pri_twilight::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
@@ -1627,6 +1765,8 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_t4_4p_bonus);
     RegisterSpellScript(spell_pri_shadowfiend_death);
     RegisterSpellScript(spell_pri_vampiric_embrace);
+    RegisterSpellScript(spell_pri_vampiric_embrace_target);
+    RegisterSpellScript(spell_pri_twilight);
     RegisterSpellScript(spell_pri_glyph_of_dispel_magic);
     RegisterSpellScript(spell_pri_body_and_soul);
     RegisterSpellScript(spell_pri_improved_shadowform);

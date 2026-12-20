@@ -1,12 +1,21 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
+#include "AscensionBattlegroundCombat.h"
+#include "CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 
 #include <algorithm>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
 
 namespace
 {
@@ -17,6 +26,30 @@ enum LifeSpiritEntries : uint32
     EternallyChosen = 802888,
     ChosenSummon = 572826,
     LesserSpiritCharge = 572830
+};
+
+constexpr size_t MaxLifeSpirits = 6;
+std::mutex LifeSpiritMutex;
+std::unordered_map<ObjectGuid, std::vector<ObjectGuid>> ActiveLifeSpirits;
+
+bool IsLiveLifeSpirit(Creature* creature, ObjectGuid ownerGuid)
+{
+    TempSummon const* temp = creature ? creature->ToTempSummon() : nullptr;
+    return temp && creature->IsInWorld() && creature->IsAlive() &&
+        temp->GetSummonType() != TEMPSUMMON_DESPAWNED &&
+        creature->GetEntry() == SpiritOfLife && creature->GetOwnerGUID() == ownerGuid;
+}
+
+class primalist_life_spirit_lifecycle : public PlayerScript
+{
+public:
+    primalist_life_spirit_lifecycle() : PlayerScript("primalist_life_spirit_lifecycle", {PLAYERHOOK_ON_LOGOUT}) { }
+
+    void OnPlayerLogout(Player* player) override
+    {
+        std::lock_guard<std::mutex> lock(LifeSpiritMutex);
+        ActiveLifeSpirits.erase(player->GetGUID());
+    }
 };
 
 class spell_ascension_primordial_spirit : public SpellScript
@@ -40,23 +73,59 @@ class spell_ascension_primordial_spirit : public SpellScript
         Player* owner = GetCaster()->ToPlayer();
         WorldLocation const* destination = GetHitDest();
         int32 duration = GetSpellInfo()->GetDuration();
-        if (!destination || duration <= 0)
+        if (!owner || !destination || duration <= 0)
             return;
+
+        ObjectGuid const ownerGuid = owner->GetGUID();
+        std::vector<ObjectGuid> tracked;
+        {
+            std::lock_guard<std::mutex> lock(LifeSpiritMutex);
+            auto itr = ActiveLifeSpirits.find(ownerGuid);
+            if (itr != ActiveLifeSpirits.end())
+                tracked = itr->second;
+        }
+
+        std::vector<Creature*> liveSpirits;
+        liveSpirits.reserve(tracked.size() + 2);
+        for (ObjectGuid guid : tracked)
+            if (Creature* creature = ObjectAccessor::GetCreature(*owner, guid))
+                if (IsLiveLifeSpirit(creature, ownerGuid))
+                    liveSpirits.push_back(creature);
 
         for (int32 i = 0; i < std::clamp(GetEffectValue(), 1, 2); ++i)
         {
             if (TempSummon* spirit = owner->SummonCreature(SpiritOfLife, *destination,
                 TEMPSUMMON_TIMED_DESPAWN, uint32(duration)))
             {
-                spirit->SetOwnerGUID(owner->GetGUID());
+                spirit->SetOwnerGUID(ownerGuid);
                 spirit->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
                 spirit->SetFaction(owner->GetFaction());
                 spirit->SetLevel(owner->GetLevel());
                 spirit->SetReactState(REACT_PASSIVE);
                 spirit->SetUInt32Value(UNIT_CREATED_BY_SPELL, GetSpellInfo()->Id);
-                spirit->CastSpell(nullptr, LesserSpiritCharge, TRIGGERED_FULL_MASK, nullptr, nullptr, owner->GetGUID());
+                spirit->CastSpell(nullptr, LesserSpiritCharge, TRIGGERED_FULL_MASK, nullptr, nullptr, ownerGuid);
+                if (IsLiveLifeSpirit(spirit, ownerGuid))
+                    liveSpirits.push_back(spirit);
+            }
+
+            while (liveSpirits.size() > MaxLifeSpirits)
+            {
+                liveSpirits.front()->DespawnOrUnsummon();
+                liveSpirits.erase(liveSpirits.begin());
             }
         }
+
+        std::vector<ObjectGuid> kept;
+        kept.reserve(liveSpirits.size());
+        for (Creature* creature : liveSpirits)
+            if (IsLiveLifeSpirit(creature, ownerGuid))
+                kept.push_back(creature->GetGUID());
+
+        std::lock_guard<std::mutex> lock(LifeSpiritMutex);
+        if (owner->IsInWorld() && !kept.empty())
+            ActiveLifeSpirits[ownerGuid] = std::move(kept);
+        else
+            ActiveLifeSpirits.erase(ownerGuid);
     }
 
     void IgnoreLegacyCooldown(SpellEffIndex index)
@@ -102,17 +171,48 @@ public:
         if (!owner || !owner->IsPlayer() || owner->getClass() != CLASS_WILDWALKER)
             return;
 
-        value += 0.2f * (std::max(0, const_cast<Unit*>(owner)->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_NATURE)) +
-            std::max(0.0f, owner->GetTotalAttackPowerValue(BASE_ATTACK)));
+        AscensionBattlegroundCombat::StatTermReader const terms(const_cast<Unit*>(owner)->ToPlayer(), info, index);
+        value += 0.2f * (std::max(0, terms.SpellPower(SPELL_SCHOOL_MASK_NATURE)) +
+            std::max(0.0f, terms.AttackPower(BASE_ATTACK)));
     }
+};
+
+class NearestPartyUnitOtherThanSpiritCheck
+{
+public:
+    NearestPartyUnitOtherThanSpiritCheck(float range, Unit* caster, SpellInfo const* info, ConditionList* conditions)
+        : _partyCheck(range, caster, info, TARGET_CHECK_PARTY, conditions) { }
+
+    bool operator()(WorldObject* object)
+    {
+        return !(object->IsCreature() && object->GetEntry() == SpiritOfLife) && _partyCheck(object);
+    }
+
+private:
+    Acore::WorldObjectSpellNearbyTargetCheck _partyCheck;
 };
 
 class spell_ascension_lesser_spirit_charge : public SpellScript
 {
     PrepareSpellScript(spell_ascension_lesser_spirit_charge);
 
+    WorldObject* NearestPartyUnitOtherThanSpirit()
+    {
+        Unit* caster = GetCaster();
+        float range = GetSpellInfo()->GetMaxRange(true, caster, GetSpell());
+        NearestPartyUnitOtherThanSpiritCheck check(range, caster, GetSpellInfo(),
+            GetSpellInfo()->Effects[EFFECT_0].ImplicitTargetConditions);
+        WorldObject* nearest = nullptr;
+        Acore::WorldObjectLastSearcher<NearestPartyUnitOtherThanSpiritCheck> searcher(caster, nearest, check,
+            GRID_MAP_TYPE_MASK_CREATURE | GRID_MAP_TYPE_MASK_PLAYER);
+        Cell::VisitObjects(caster, searcher, range);
+        return nearest;
+    }
+
     void SelectDestination(WorldObject*& target)
     {
+        if (target && target->IsCreature() && target->GetEntry() == SpiritOfLife)
+            target = NearestPartyUnitOtherThanSpirit();
         if (!target)
             return;
 
@@ -124,6 +224,8 @@ class spell_ascension_lesser_spirit_charge : public SpellScript
     {
         OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_ascension_lesser_spirit_charge::SelectDestination,
             EFFECT_0, TARGET_UNIT_NEARBY_PARTY);
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_ascension_lesser_spirit_charge::SelectDestination,
+            EFFECT_1, TARGET_UNIT_NEARBY_PARTY);
     }
 };
 }
@@ -131,6 +233,7 @@ class spell_ascension_lesser_spirit_charge : public SpellScript
 void AddSC_AscensionPrimalistLifeSpirit()
 {
     new primalist_life_spirit_scaling();
+    new primalist_life_spirit_lifecycle();
     RegisterSpellScript(spell_ascension_primordial_spirit);
     RegisterSpellScript(aura_ascension_eternally_chosen);
     RegisterSpellScript(spell_ascension_lesser_spirit_charge);

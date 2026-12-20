@@ -13,16 +13,22 @@
  * Speaker dies (live: he engaged 4.1-5.5s after the Speaker's death in 6 of 6
  * pulls); he engages the moment his ride down ends (tester video, 2026-11-15).
  *
- *   Berserker Charge  first 10s, every 25s   a random player out of his melee
- *                                            range he can see, knocked down;
+ *   Berserker Charge  first 10s, then 25s     he casts it himself (1s) at a
+ *                     and 50s apart in turn   random player out of his melee
+ *                     while Ohgan lives       range he can see, knocked down;
  *                                            the tank keeps his threat (the
  *                                            live log: 21 charges, never on
- *                                            his victim, 13 on ranged players)
+ *                                            his victim, 13 on ranged players);
+ *                                            a charge due while he rides
+ *                                            dismounts him first
  *   Whirlwind         as the charge lands     a 6s spin, 100% weapon damage
  *                                            (2118409) every second to all
  *                                            within 5 yards, 1-6s in (live
- *                                            logs); in the charge's place
- *                                            when no one stands out of melee
+ *                                            logs); every 25s in the
+ *                                            charge's place in the slot
+ *                                            between charges, once Ohgan is
+ *                                            dead or when no one stands out
+ *                                            of melee
  *   Mortal Strike     first 8s,  every 12s   the tank in melee range, -25%
  *                                            healing, stacks 3; it and
  *                                            Decapitate always hit (live:
@@ -42,11 +48,11 @@
  *                                            rarer than on the other bosses
  *   Level Up!         +4% damage for every player who dies near him
  *   Frenzy            when Ohgan dies
- *   Mounted           when Ohgan comes within 10 yards: Mandokir rides
- *                     Ohgan's display 215271 with Mounted 2118412 (+20%
- *                     damage done, -20% taken) for 30s, while Ohgan keeps
- *                     fighting beside him with Mounted 2118411 on his
- *                     rider's target; again 30s after he dismounts
+ *   Mounted           from 55s, when Ohgan is within 15 yards: Mandokir sits
+ *                     on Ohgan's back (vehicle seat) with Mounted 2118412
+ *                     (+20% damage done, -20% taken) for 30s, while Ohgan
+ *                     carries him and fights with Mounted 2118411 on his
+ *                     rider's target; again 45s after he dismounts
  *   Bloodlord's Presence  at the pull, on enemies within 30 yards: no
  *                     durability loss; taken off when the fight ends
  *
@@ -58,9 +64,17 @@
  *   - Bloodlord's Presence once at the pull; its aura lasts until removed;
  *   - he stands unmounted before the pull (tester and user, 2026-11-13);
  *   - he mounts Ohgan in the fight, and both stay selectable and attackable
- *     (tester video and user, 2026-11-15); neither Mounted aura is in any
- *     live log, so the 10 yard reach and the 30s before he mounts again are
- *     estimated, and the 30s ride is the tester's measure from the video;
+ *     (tester video and user, 2026-11-15); he sits on Ohgan's back instead
+ *     of a second raptor (testers, 2026-11-16); the seat, vehicle 485 of
+ *     Zul'tore's Mount, is a stand-in, as no live log carries vehicle data;
+ *   - he charges on foot (user, 2026-11-16): in the live log of 2026-08-02
+ *     he casts all six charges himself while Ohgan keeps hitting his own
+ *     tank; they come 10.4s and 11.3s into the pulls, then 25s and 50s apart
+ *     in turn, and never once Ohgan is dead, while he whirls every 25s
+ *     throughout, so every third 25s slot is a Whirlwind alone;
+ *   - the first mount no earlier than 55s, the 15 yard reach and the 30s ride
+ *     come from the testers (video 28:07-28:40, 57s after the pull at
+ *     27:10); the 45s before he mounts again is estimated;
  *   - Ohgan runs in from the arena entrance at the pull (tester, live,
  *     2026-11-04); the spot, the gap in the chained spirits' ring on the
  *     north-west side, is estimated;
@@ -72,8 +86,12 @@
  *     content exists nowhere in the data.
  *   - the kill-streak auras (First Blood! to Legendary!) at 1, 3, 5, 7 and 10
  *     kills; they are only a counter in the data.
+ *   - he charges at, stares at and leaps to players inside his arena only
+ *     (round 13, 2026-12-01), so his own abilities never carry him out of
+ *     the arena circle and reset the fight.
  */
 
+#include "AreaDefines.h"
 #include "CreatureScript.h"
 #include "InstanceScript.h"
 #include "PlayerScript.h"
@@ -84,8 +102,14 @@
 #include "SpellScriptLoader.h"
 #include "../../../src/server/scripts/EasternKingdoms/ZulGurub/zulgurub.h"
 #include "zg_coa_common.h"
+#include "zg_coa_leash.h"
 
 #include <list>
+
+namespace Ascension::BattleResurrection
+{
+    void SetEncounterCharges(uint32 mapId, uint32 bossId, uint32 charges);
+}
 
 using namespace coa_zg;
 
@@ -161,6 +185,7 @@ namespace
 
     constexpr uint8 MORTAL_WOUND_STACKS = 3;
     constexpr Milliseconds MANDOKIR_CHARGE_INTERVAL = 25s;
+    constexpr uint8 MANDOKIR_CHARGE_SLOTS = 3;
     constexpr Milliseconds MANDOKIR_CHARGE_LANDING_FALLBACK = 4s;
     constexpr Milliseconds MANDOKIR_FIERCE_BLOW_FIRST_MIN = 30700ms;
     constexpr Milliseconds MANDOKIR_FIERCE_BLOW_FIRST_MAX = 31600ms;
@@ -168,9 +193,11 @@ namespace
     constexpr Milliseconds MANDOKIR_FIERCE_BLOW_MAX = 44s;
     constexpr Milliseconds MANDOKIR_RIDE_DOWN_FALLBACK = 10s;
     constexpr Milliseconds MANDOKIR_MOUNT_DURATION = 30s;
-    constexpr Milliseconds MANDOKIR_MOUNT_COOLDOWN = 30s;
-    constexpr float MANDOKIR_MOUNT_REACH = 10.0f;
-    constexpr uint32 OHGAN_DISPLAY = 215271;
+    constexpr Milliseconds MANDOKIR_FIRST_MOUNT = 55s;
+    constexpr Milliseconds MANDOKIR_MOUNT_COOLDOWN = 45s;
+    constexpr float MANDOKIR_MOUNT_REACH = 15.0f;
+    constexpr uint32 OHGAN_VEHICLE = 485;
+    constexpr uint32 OHGAN_DESPAWN_OUT_OF_COMBAT_MS = 35000;
 
     Position const PosSummonChainedSpirits[CHAINED_SPIRIT_COUNT] =
     {
@@ -227,7 +254,9 @@ namespace
         boss_mandokir_coa(Creature* creature) : BossAI(creature, DATA_MANDOKIR),
             _baseScale(creature->GetNativeObjectScale()),
             _growthPerKill(sSpellMgr->AssertSpellInfo(SPELL_STOCK_LEVEL_UP)->Effects[EFFECT_1].CalcValue() / 100.0f)
-        { }
+        {
+            SetBoundary(coa_zg::LeashFor(DATA_MANDOKIR));
+        }
 
         void Reset() override
         {
@@ -236,6 +265,7 @@ namespace
             me->SetObjectScale(_baseScale);
             _useExecute = false;
             _whirlwindOnLanding = false;
+            _chargeSlot = 0;
             _gazed.Clear();
             _reviveGUID.Clear();
             Dismount();
@@ -294,7 +324,12 @@ namespace
 
         void MountOhgan(Creature* ohgan)
         {
-            me->Mount(OHGAN_DISPLAY);
+            me->EnterVehicle(ohgan, 0);
+            if (me->GetVehicleBase() != ohgan)
+            {
+                events.ScheduleEvent(EVENT_MOUNT, 1s);
+                return;
+            }
             DoCastSelf(SPELL_MOUNTED_RIDER, true);
             ohgan->CastSpell(ohgan, SPELL_MOUNTED_MOUNT, true);
             CommandOhgan(ohgan);
@@ -302,9 +337,16 @@ namespace
             events.ScheduleEvent(EVENT_COMMAND_OHGAN, 1s);
         }
 
+        void EndRide()
+        {
+            Dismount();
+            events.ScheduleEvent(EVENT_MOUNT, MANDOKIR_MOUNT_COOLDOWN);
+        }
+
         void Dismount()
         {
-            me->Dismount();
+            if (me->GetVehicle())
+                me->ExitVehicle();
             me->RemoveAurasDueToSpell(SPELL_MOUNTED_RIDER);
             events.CancelEvent(EVENT_DISMOUNT);
             events.CancelEvent(EVENT_COMMAND_OHGAN);
@@ -330,8 +372,17 @@ namespace
                 return;
             target->RemoveAurasDueToSpell(SPELL_MENACING_GAZE, me->GetGUID());
             me->CastSpell(target, SPELL_SENTENCED_TO_DIE, true);
-            me->CastSpell(target, SPELL_LEAP, true);
+            if (IsInBoundary(target))
+                me->CastSpell(target, SPELL_LEAP, true);
             me->CastSpell(target, SPELL_DECAPITATE, true);
+        }
+
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            if (ResetEncounter(me, why))
+                if (Creature* ohgan = ObjectAccessor::GetCreature(*me, _ohganGUID))
+                    ohgan->DespawnOrUnsummon();
+            BossAI::EnterEvadeMode(why);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -354,15 +405,19 @@ namespace
             events.ScheduleEvent(EVENT_GAZE, 15s);
             events.ScheduleEvent(EVENT_CHECK_OHGAN, 1s);
             events.ScheduleEvent(EVENT_FIERCE_BLOW, MANDOKIR_FIERCE_BLOW_FIRST_MIN, MANDOKIR_FIERCE_BLOW_FIRST_MAX);
-            events.ScheduleEvent(EVENT_MOUNT, 1s);
+            events.ScheduleEvent(EVENT_MOUNT, MANDOKIR_FIRST_MOUNT);
 
             me->SetHomePosition(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), me->GetOrientation());
             Talk(SAY_AGGRO);
             DoCastSelf(SPELL_BLOODLORDS_PRESENCE, true);
             Position entrance = PosArenaEntrance;
             me->UpdateGroundPositionZ(entrance.GetPositionX(), entrance.GetPositionY(), entrance.m_positionZ);
-            if (Creature* ohgan = me->SummonCreature(NPC_OHGAN, entrance, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 35000))
+            if (TempSummon* ohgan = me->GetMap()->SummonCreature(NPC_OHGAN, entrance, nullptr,
+                OHGAN_DESPAWN_OUT_OF_COMBAT_MS, me, 0, OHGAN_VEHICLE))
+            {
+                ohgan->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT);
                 _ohganGUID = ohgan->GetGUID();
+            }
             for (Position const& pos : PosSummonChainedSpirits)
                 me->SummonCreature(NPC_CHAINED_SPIRIT, pos, TEMPSUMMON_CORPSE_DESPAWN);
             DoZoneInCombat();
@@ -409,16 +464,53 @@ namespace
                 _reviveGUID = guid;
         }
 
-        void MovementInform(uint32 type, uint32 id) override
+        Unit* SelectChargeTarget()
         {
-            if (type == POINT_MOTION_TYPE && (id == ::EVENT_CHARGE || id == EVENT_CHARGE_PREPATH) && _whirlwindOnLanding)
+            bool const chargeSlot = _chargeSlot++ % MANDOKIR_CHARGE_SLOTS != MANDOKIR_CHARGE_SLOTS - 1;
+            if (!chargeSlot || !GetOhgan())
+                return nullptr;
+            return SelectTarget(SelectTargetMethod::Random, 0, [this](Unit const* u)
             {
-                _whirlwindOnLanding = false;
-                events.CancelEvent(EVENT_WHIRLWIND);
+                return u->IsPlayer() && !me->IsWithinMeleeRange(u) && me->IsWithinLOSInMap(u) && IsInBoundary(u);
+            });
+        }
+
+        void ChargeOrWhirl()
+        {
+            Unit* target = SelectChargeTarget();
+            if (!target)
+            {
                 DoCastSelf(SPELL_WHIRLWIND);
                 return;
             }
+            if (me->GetVehicle())
+                EndRide();
+            if (me->CastSpell(target, SPELL_BERSERKER_CHARGE) != SPELL_CAST_OK)
+            {
+                DoCastSelf(SPELL_WHIRLWIND);
+                return;
+            }
+            _whirlwindOnLanding = true;
+            events.ScheduleEvent(EVENT_WHIRLWIND, MANDOKIR_CHARGE_LANDING_FALLBACK);
+        }
 
+        bool IsChargePending() const
+        {
+            return me->FindCurrentSpellBySpellId(SPELL_BERSERKER_CHARGE)
+                || me->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) == POINT_MOTION_TYPE;
+        }
+
+        void WhirlwindOnLanding()
+        {
+            if (!_whirlwindOnLanding)
+                return;
+            _whirlwindOnLanding = false;
+            events.CancelEvent(EVENT_WHIRLWIND);
+            DoCastSelf(SPELL_WHIRLWIND);
+        }
+
+        void MovementInform(uint32 type, uint32 id) override
+        {
             if (type == POINT_MOTION_TYPE && id == POINT_MANDOKIR_FLOOR)
             {
                 Engage();
@@ -508,6 +600,9 @@ namespace
                 return;
             }
 
+            if (_whirlwindOnLanding && !IsChargePending())
+                WhirlwindOnLanding();
+
             if (me->HasUnitState(UNIT_STATE_CASTING) || me->HasUnitState(UNIT_STATE_CHARGING))
                 return;
 
@@ -516,22 +611,11 @@ namespace
                 switch (eventId)
                 {
                     case EVENT_BERSERKER_CHARGE:
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, [this](Unit const* u)
-                            {
-                                return u->IsPlayer() && !me->IsWithinMeleeRange(u) && me->IsWithinLOSInMap(u);
-                            }))
-                        {
-                            _whirlwindOnLanding = true;
-                            DoCast(target, SPELL_BERSERKER_CHARGE);
-                            events.ScheduleEvent(EVENT_WHIRLWIND, MANDOKIR_CHARGE_LANDING_FALLBACK);
-                        }
-                        else
-                            DoCastSelf(SPELL_WHIRLWIND);
+                        ChargeOrWhirl();
                         events.ScheduleEvent(EVENT_BERSERKER_CHARGE, MANDOKIR_CHARGE_INTERVAL);
                         break;
                     case EVENT_WHIRLWIND:
-                        _whirlwindOnLanding = false;
-                        DoCastSelf(SPELL_WHIRLWIND);
+                        WhirlwindOnLanding();
                         break;
                     case EVENT_MORTAL_STRIKE:
                         if (me->GetVictim() && me->IsWithinMeleeRange(me->GetVictim()))
@@ -543,7 +627,10 @@ namespace
                             events.ScheduleEvent(EVENT_MORTAL_STRIKE, 1s);
                         break;
                     case EVENT_GAZE:
-                        if (Unit* player = SelectTarget(SelectTargetMethod::Random, 0, 100.0f, true))
+                        if (Unit* player = SelectTarget(SelectTargetMethod::Random, 0, [this](Unit const* u)
+                            {
+                                return u->IsPlayer() && me->IsWithinCombatRange(u, 100.0f) && IsInBoundary(u);
+                            }))
                         {
                             me->CastSpell(player, SPELL_THREATENING_GAZE, true);
                             Talk(SAY_WATCH, player);
@@ -578,14 +665,15 @@ namespace
                         events.ScheduleEvent(EVENT_FIERCE_BLOW, MANDOKIR_FIERCE_BLOW_MIN, MANDOKIR_FIERCE_BLOW_MAX);
                         break;
                     case EVENT_MOUNT:
+                        if (me->GetVehicle())
+                            break;
                         if (Creature* ohgan = GetOhgan(); ohgan && me->IsWithinDist(ohgan, MANDOKIR_MOUNT_REACH))
                             MountOhgan(ohgan);
                         else
                             events.ScheduleEvent(EVENT_MOUNT, 1s);
                         break;
                     case EVENT_DISMOUNT:
-                        Dismount();
-                        events.ScheduleEvent(EVENT_MOUNT, MANDOKIR_MOUNT_COOLDOWN);
+                        EndRide();
                         break;
                     case EVENT_COMMAND_OHGAN:
                         if (Creature* ohgan = GetOhgan())
@@ -616,6 +704,7 @@ namespace
         uint32 _kills = 0;
         bool _useExecute = false;
         bool _whirlwindOnLanding = false;
+        uint8 _chargeSlot = 0;
         ObjectGuid _gazed;
         ObjectGuid _reviveGUID;
         ObjectGuid _ohganGUID;
@@ -700,6 +789,7 @@ namespace
 
 void AddCoaMandokirScripts()
 {
+    Ascension::BattleResurrection::SetEncounterCharges(MAP_ZUL_GURUB, DATA_MANDOKIR, 100);
     RegisterZulGurubCreatureAI(boss_mandokir_coa);
     RegisterSpellScript(spell_mandokir_coa_resurrection);
     RegisterSpellScript(spell_mandokir_coa_whirlwind);

@@ -116,10 +116,6 @@ class spell_ascension_guardian_ability : public SpellScript
         }
         if (GetSpellInfo()->Id == 802629 && !GetCaster()->HasAura(707138))
             return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
-        if (GetSpellInfo()->Id == 802629)
-            for (auto const& pair : GetCaster()->ToPlayer()->GetSpellMap())
-                if (AscensionGuardian::HeavyBlow(pair.first) && GetCaster()->ToPlayer()->GetSpellCooldownDelay(pair.first))
-                    return SPELL_FAILED_NOT_READY;
         return SPELL_CAST_OK;
     }
 
@@ -156,16 +152,14 @@ class spell_ascension_guardian_ability : public SpellScript
         if (AscensionGuardian::HeavyBlow(id))
             AscensionGuardian::AddParagon(player, 3);
         if (id == 802629)
-        {
             player->RemoveAurasDueToSpell(707138);
-            for (auto const& pair : player->GetSpellMap())
-                if (AscensionGuardian::HeavyBlow(pair.first) && player->HasActiveSpell(pair.first))
-                    player->AddSpellCooldown(pair.first, 0, GetSpellInfo()->RecoveryTime, true);
-        }
         if (sSpellMgr->GetFirstSpellInChain(id) == 805150 && player->HasAura(805155))
             player->CastSpell(player, 806081, true);
         if (id == 803963)
-            player->CastSpell(player, 807140, true);
+        {
+            Unit* ally = GetExplTargetUnit();
+            player->CastSpell(ally ? ally : player, 807140, true);
+        }
         if (_perilStacks)
         {
             uint32 remaining = player->GetSpellCooldownDelay(300983);

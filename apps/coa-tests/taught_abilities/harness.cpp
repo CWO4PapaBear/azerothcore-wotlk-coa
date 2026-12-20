@@ -1,17 +1,26 @@
+#include <cstdio>
+#include <string>
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdint>
 #include <iostream>
 #include <map>
+#include <mutex>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 using uint8 = std::uint8_t;
 using uint32 = std::uint32_t;
-constexpr uint8 SPEC_MASK_ALL = 3, MAX_SPELL_EFFECTS = 3;
+constexpr uint8 SPEC_MASK_ALL = 3, MAX_SPELL_EFFECTS = 3, MAX_ACTION_BUTTONS = 144, ACTION_BUTTON_SPELL = 0;
 constexpr uint32 SPELL_ATTR0_PASSIVE = 64, SPELL_ATTR0_DO_NOT_DISPLAY = 128, SPELL_EFFECT_LEARN_SPELL = 36;
+struct ActionButton
+{
+    uint8 GetType() const { return ACTION_BUTTON_SPELL; }
+    uint32 GetAction() const { return 0; }
+};
 using SpellAttr0 = uint32;
 #define LOG_INFO(...) ((void)0)
 #define LOG_DEBUG(...) ((void)0)
@@ -23,12 +32,18 @@ using SpellAttr0 = uint32;
 
 struct SpellEffect
 {
+    int MiscValue = 0, MiscValueB = 0, DieSides = 0;
     uint32 Effect = 0, TriggerSpell = 0;
     bool IsEffect() const { return Effect != 0; }
 };
 
 struct SpellInfo
 {
+    bool IsPassive() const { return false; }
+    uint32 SpellLevel = 0;
+    SpellInfo const* GetFirstRankSpell() const { return this; }
+    SpellInfo const* GetNextRankSpell() const { return nullptr; }
+    uint32 GetRank() const { return 1; }
     uint32 Id = 0;
     bool IsDeprecatedForPlayers = false;
     std::array<SpellEffect, 3> Effects{};
@@ -43,6 +58,14 @@ struct SpellInfo
 using SpellsRequiringSpellMap = std::map<uint32, uint32>;
 using SpellsRequiringSpellMapBounds = std::pair<SpellsRequiringSpellMap::const_iterator,
     SpellsRequiringSpellMap::const_iterator>;
+using SpellEffectInfo = SpellEffect;
+constexpr uint32 SPELL_AURA_ASCENSION_OVERRIDE_SPELL = 1;
+struct AuraEffect
+{
+    SpellInfo const* GetSpellInfo() const { return nullptr; }
+    uint32 GetEffIndex() const { return 0; }
+    int GetAmount() const { return 0; }
+};
 struct SpellMgr
 {
     std::map<uint32, SpellInfo> records;
@@ -94,8 +117,28 @@ struct Database
         return &statement;
     }
 } CharacterDatabase;
+namespace Acore
+{
+    std::string StringFormat(char const*, uint32 guid, uint32 spell, uint32 mask)
+    {
+        return "(" + std::to_string(guid) + "," + std::to_string(spell) + "," + std::to_string(mask) + "),";
+    }
+}
 struct Transaction
 {
+    void Append(std::string const& sql)
+    {
+        auto pos = sql.find("VALUES (");
+        assert(pos != std::string::npos);
+        for (pos += 7; pos < sql.size() && sql[pos] == '('; )
+        {
+            uint32 guid, id, mask;
+            int len = 0;
+            assert(std::sscanf(sql.c_str()+pos, "(%u,%u,%u)%n", &guid, &id, &mask, &len) == 3 && len > 0);
+            statements.push_back({CHAR_INS_CHAR_SPELL, {guid, id, mask}});
+            pos += len + 1;
+        }
+    }
     std::vector<CharacterDatabasePreparedStatement> statements;
     void Append(CharacterDatabasePreparedStatement* statement) { statements.push_back(*statement); }
 };
@@ -121,11 +164,37 @@ struct Session
 struct Aura
 {
     bool Removed = false;
+    uint32 Stacks = 1;
     bool IsRemoved() const { return Removed; }
+    uint8 GetStackAmount() const { return uint8(Stacks); }
 };
 
+struct Player;
+// Shared custom-class realm without Area 52 linked spells or client UI.
+namespace AscensionFreePick
+{
+    bool Applies(Player const*) { return false; }
+    bool IsLinkedSpellParent(uint32) { return false; }
+    void SynchronizeLinkedSpells(Player*) { assert(false); }
+    bool CanLearnSpell(Player*, uint32, bool, bool) { return true; }
+}
+namespace Area52TrickClient { void Refresh(Player*) {} }
+struct AscensionDisplayPatchService
+{
+    static AscensionDisplayPatchService Instance() { return {}; }
+    void SendLearnedRecipeItemRows(Player*, uint32) {}
+};
+constexpr uint32 SMSG_REMOVED_SPELL = 2;
 struct Player
 {
+    struct TemporarySpellReplacementChange
+    {
+        uint32 Original = 0;
+        uint32 Replacement = 0;
+        bool Redirect = true;
+        bool ClientSwap = true;
+    };
+
     uint32 cls = 16, level = 80, learnPackets = 0;
     bool dualWield = false;
     uint32 offhandChecks = 0;
@@ -133,6 +202,8 @@ struct Player
     PlayerSpellMap m_spells;
     std::map<uint32, uint32> m_temporarySpellReplacements;
     std::map<uint32, uint32> m_temporarySpellReplacementOrigins;
+    std::map<uint32, uint8> m_temporarySpellReplacementKeepsCast;
+    std::unordered_set<uint32> m_temporarySpellReplacementServerOnly;
     std::map<uint32, Aura> auras;
     Session session;
     Player() = default;
@@ -161,19 +232,30 @@ struct Player
     uint8 GetLearnSpellSpecMask(uint32) const { return SPEC_MASK_ALL; }
     bool HasSpell(uint32) const;
     bool HasActiveSpell(uint32) const;
+    std::array<AuraEffect const*, 0> GetAuraEffectsByType(uint32) const { return {}; }
     bool _addSpell(uint32, uint8, bool, bool = false);
-    void learnSpell(uint32, bool = false, bool = false);
+    void learnSpell(uint32, bool = false, bool = false, bool = true);
+    bool HasStoredActiveSpell(uint32) const;
     void learnSpellWithoutAnnouncement(uint32, bool = true);
     void _learnSpell(uint32, bool, bool, bool);
     void removeSpell(uint32, uint8, bool);
-    bool addSpell(uint32 id, uint8 mask, bool, bool temporary, bool skill)
+    bool addSpell(uint32 id, uint8 mask, bool, bool temporary, bool skill, bool = true)
     {
         return _addSpell(id, mask, temporary, skill);
     }
     void SendLearnPacket(uint32, bool, bool = false) { ++learnPackets; }
+    ActionButton const* GetActionButton(uint8) { return nullptr; }
+    void addActionButton(uint8, uint32, uint8) { }
+    void SendInitialActionButtons() const { }
+    bool IsActionButtonsBatchActive() const { return false; }
     void _SaveSpells(CharacterDatabaseTransaction);
-    void SetTemporarySpellReplacement(uint32, uint32);
+    void SetTemporarySpellReplacement(uint32, uint32, bool = true);
+    void SetTemporarySpellReplacements(std::vector<TemporarySpellReplacementChange> const& changes);
     uint32 GetTemporarySpellReplacement(uint32) const;
+    bool IsTemporarySpellReplacementServerOnly(uint32 original) const
+    {
+        return m_temporarySpellReplacementServerOnly.count(original) != 0;
+    }
     void Put(uint32 id, PlayerSpellState state = PLAYERSPELL_UNCHANGED, uint8 mask = 3)
     {
         assert(!m_spells.contains(id));
@@ -183,9 +265,68 @@ struct Player
 bool IsAscensionCustomClass(Player const* player) { return IsAscensionClass(player->getClass()); }
 void SynchronizeAscensionRunemasterEchoes(Player*, uint32) { }
 void RemoveAscensionPrimalistWeapons(Player*) { }
+namespace AscensionWildcard
+{
+constexpr std::array<uint32, 1> SPECIALIZATION_SWAP_SPELLS = { 979993 };
+bool IsWildcardHero(Player const*) { return false; }
+}
 
 struct AscensionClassService
 {
+    struct ClassProgressionIndex
+    {
+        std::vector<AscensionCompatData::TaughtAbility const*> taughtAbilities;
+        std::vector<AscensionCompatData::TalentReplacement const*> talentReplacements;
+    };
+    struct ProgressionTables
+    {
+        std::array<ClassProgressionIndex, 64> byClass{};
+        std::unordered_set<uint32> taughtParentSpells;
+        std::unordered_set<uint32> replacementParentSpells;
+        std::unordered_set<uint32> replacementOriginalRoots;
+    };
+    struct ActiveBatch
+    {
+        bool taughtDirty = false;
+        bool replacementsDirty = false;
+        bool proficienciesDirty = false;
+        bool echoesDirty = false;
+        bool fistsDirty = false;
+        bool primalistDirty = false;
+    };
+    static ProgressionTables const& GetProgressionTables()
+    {
+        static ProgressionTables const tables = []
+        {
+            ProgressionTables built;
+            for (auto const& entry : AscensionCompatData::TaughtAbilities)
+            {
+                if (entry.ClassId < built.byClass.size())
+                    built.byClass[entry.ClassId].taughtAbilities.push_back(&entry);
+                built.taughtParentSpells.insert(entry.ParentSpellId);
+            }
+            for (auto const& entry : AscensionCompatData::TalentReplacements)
+            {
+                if (entry.ClassId < built.byClass.size())
+                    built.byClass[entry.ClassId].talentReplacements.push_back(&entry);
+                built.replacementParentSpells.insert(entry.ParentSpellId);
+                built.replacementOriginalRoots.insert(entry.OriginalSpellId);
+            }
+            return built;
+        }();
+        return tables;
+    }
+    static ClassProgressionIndex const* ClassIndex(uint8 classId)
+    {
+        return classId < GetProgressionTables().byClass.size()
+            ? &GetProgressionTables().byClass[classId] : nullptr;
+    }
+    ActiveBatch* ActiveBatchFor(Player const*) const { return nullptr; }
+    bool IsReplacementOriginalSpell(uint32 spellId) const
+    {
+        return GetProgressionTables().replacementOriginalRoots.contains(sSpellMgr->GetFirstSpellInChain(spellId));
+    }
+    mutable std::mutex _stateLock;
     std::unordered_map<uint32, uint32> _activeSpecializations;
     static AscensionClassService& Instance()
     {
@@ -194,6 +335,7 @@ struct AscensionClassService
     }
     bool AffectsProficiencies(uint32) const { return false; }
     void SynchronizeProficiencies(Player*) { }
+    void SendActiveSlot(Player*) { }
     static void ReconcileRunemasterFists(Player*, uint32) { }
     // ACTUAL_SERVICE
 };
@@ -239,7 +381,7 @@ void CheckReplacements()
         player.level = 10;
         service._activeSpecializations[1] = entry.SpecId;
         player.learnSpell(parent);
-        assert(!player.HasSpell(base));
+        assert(player.HasSpell(base) == (parent == 92114));
         player.learnSpell(original);
         if (!player.HasSpell(base) || player.GetTemporarySpellReplacement(original) != base)
         {
@@ -277,7 +419,7 @@ void CheckReplacements()
         player.learnSpell(parent);
         assert(player.GetTemporarySpellReplacement(original) == base);
         player.removeSpell(original, SPEC_MASK_ALL, false);
-        assert(!player.m_temporarySpellReplacements.contains(original) && !player.HasSpell(base));
+        assert(!player.m_temporarySpellReplacements.contains(original) && player.HasSpell(base) == (parent == 92114));
         player.learnSpell(original);
         assert(player.GetTemporarySpellReplacement(original) == base);
         service._activeSpecializations[1] = 0;
@@ -354,7 +496,7 @@ void CheckReplacements()
         player.learnSpell(original);
         assert(!player.HasSpell(child));
         assert(player.GetTemporarySpellReplacement(original) == original);
-        player.auras[parent] = {};
+        player.auras[parent] = {false, std::max<uint32>(1u, entry.MinAuraStacks)};
         service.SynchronizeTalentReplacements(&player);
         assert(player.HasSpell(child));
         assert(player.GetTemporarySpellReplacement(original) == child);
@@ -372,17 +514,52 @@ void CheckReplacements()
         service.SynchronizeTalentReplacements(&player);
         assert(!player.HasSpell(child));
         player.Put(child);
-        player.auras[parent] = {};
+        player.auras[parent] = {false, std::max<uint32>(1u, entry.MinAuraStacks)};
         service.SynchronizeTalentReplacements(&player);
         player.auras.erase(parent);
         service.SynchronizeTalentReplacements(&player);
         assert(player.HasSpell(child));
         assert(player.GetTemporarySpellReplacement(original) == original);
     }
+    // Restore the saved permanent spells, then run before-map and in-world sync.
+    for (bool original : {false, true})
+    {
+        Player restored;
+        restored.cls = CLASS_SON_OF_ARUGAL;
+        restored.level = 10;
+        service._activeSpecializations[1] = 99;
+        restored.Put(92114);
+        if (original)
+            restored.Put(562720);
+        service.SynchronizeTaughtAbilities(&restored, true);
+        assert(restored.HasSpell(800157) == !original);
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            service.SynchronizeTalentReplacements(&restored);
+            service.SynchronizeTaughtAbilities(&restored);
+            assert(restored.HasSpell(800157) && restored.CanDualWield());
+            assert(restored.GetTemporarySpellReplacement(562720) == (original ? 800157u : 562720u));
+        }
+        assert(restored.m_spells.at(800157)->State == PLAYERSPELL_TEMPORARY);
+        restored.m_spells.at(92114)->specMask = 1;
+        restored.m_activeSpec = 1;
+        scripts.OnPlayerAfterSpecSlotChanged(&restored, 1);
+        assert(!restored.HasSpell(800157) && !restored.CanDualWield());
+        assert(!restored.m_temporarySpellReplacements.contains(562720));
+        restored.m_activeSpec = 0;
+        scripts.OnPlayerAfterSpecSlotChanged(&restored, 0);
+        assert(restored.HasSpell(800157) && restored.CanDualWield());
+        assert(restored.GetTemporarySpellReplacement(562720) == (original ? 800157u : 562720u));
+        restored.removeSpell(92114, SPEC_MASK_ALL, false);
+        assert(!restored.HasSpell(800157) && !restored.CanDualWield());
+        assert(restored.GetTemporarySpellReplacement(562720) == 562720);
+        assert(restored.HasSpell(562720) == original);
+    }
+    std::cout << "PASS: Eternal Curse direct grant and Blood Curse replacement, restoration, spec switch and cleanup\n";
     Player blood;
     blood.cls = 20;
     blood.Put(562720);
-    for (uint32 id : {505188u, 504728u, 504710u})
+    for (uint32 id : {505188u, 504728u, 504710u, 92114u})
         blood.Put(id);
     for (auto const& entry : AscensionCompatData::TalentReplacements)
         if (entry.ClassId == 20)
@@ -390,10 +567,11 @@ void CheckReplacements()
             service._activeSpecializations[1] = entry.SpecId;
             service.SynchronizeTalentReplacements(&blood);
             assert(blood.GetTemporarySpellReplacement(562720) == entry.Ranks.front().SpellId);
-            for (uint32 id : {680692u, 801076u, 562572u})
+            for (uint32 id : {680692u, 801076u, 562572u, 800157u})
                 assert(blood.HasSpell(id) == (id == entry.Ranks.front().SpellId));
         }
-    std::cout << "PASS: 12 transformation routes, rank gates, callbacks, native routing and ownership cleanup\n";
+    std::cout << "PASS: " << AscensionCompatData::TalentReplacements.size()
+        << " transformation routes, rank gates, callbacks, native routing and ownership cleanup\n";
 }
 
 int main()
@@ -471,24 +649,24 @@ int main()
         if (entry.RequiredLevel)
         {
             player.level = entry.RequiredLevel - 1;
-            service.SynchronizeTaughtAbilities(&player);
+            scripts.OnPlayerAfterSpecSlotChanged(&player, player.GetActiveSpec());
             assert(!player.HasSpell(entry.SpellId));
             player.level = entry.RequiredLevel;
             service.SynchronizeTaughtAbilities(&player);
             assert(player.HasSpell(entry.SpellId));
         }
         service._activeSpecializations[1] = 999;
-        service.SynchronizeTaughtAbilities(&player);
+        scripts.OnPlayerAfterSpecSlotChanged(&player, player.GetActiveSpec());
         assert(!player.HasSpell(entry.SpellId));
         service._activeSpecializations[1] = entry.SpecId;
         service.SynchronizeTaughtAbilities(&player);
         player.m_spells.at(entry.ParentSpellId)->specMask = 1;
         player.m_activeSpec = 1;
-        service.SynchronizeTaughtAbilities(&player);
+        scripts.OnPlayerAfterSpecSlotChanged(&player, player.GetActiveSpec());
         assert(!player.HasSpell(entry.SpellId));
         player.m_activeSpec = 0;
         manager.missing.insert(entry.SpellId);
-        service.SynchronizeTaughtAbilities(&player);
+        scripts.OnPlayerAfterSpecSlotChanged(&player, player.GetActiveSpec());
         assert(!player.HasSpell(entry.SpellId));
         manager.missing.clear();
         service.SynchronizeTaughtAbilities(&player);

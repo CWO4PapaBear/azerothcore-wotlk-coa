@@ -1,3 +1,4 @@
+#include "../../coa/NamedClientTransport.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -777,7 +778,8 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
                     sScriptMgr->OnPlayerBattlegroundDesertion(_player, BG_DESERTION_TYPE_INVITE_LOGOUT);
                 }
 
-                if (bgQueueTypeId >= BATTLEGROUND_QUEUE_2v2 && bgQueueTypeId < MAX_BATTLEGROUND_QUEUE_TYPES && _player->IsInvitedForBattlegroundQueueType(bgQueueTypeId))
+                if (BattlegroundMgr::IsArenaQueue(bgQueueTypeId)
+                    && _player->IsInvitedForBattlegroundQueueType(bgQueueTypeId))
                     sScriptMgr->OnPlayerBattlegroundDesertion(_player, ARENA_DESERTION_TYPE_INVITE_LOGOUT);
 
                 _player->RemoveBattlegroundQueueId(bgQueueTypeId);
@@ -860,6 +862,7 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
             sSocialMgr->RemovePlayerSocial(_player->GetGUID());
 
             //! Call script hook before deletion
+            Area52TrickClient::Closing(_player);
             sScriptMgr->OnPlayerLogout(_player);
         }
 

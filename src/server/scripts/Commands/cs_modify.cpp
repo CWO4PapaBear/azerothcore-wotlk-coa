@@ -25,6 +25,10 @@
 #include "RBAC.h"
 #include "ReputationMgr.h"
 #include "StringConvert.h"
+#include "CharacterCache.h"
+#include "Realm.h"
+#include "WorldSessionMgr.h"
+#include "../../coa/Area52WalletSnapshot.h"
 
 using namespace Acore::ChatCommands;
 
@@ -47,6 +51,7 @@ public:
 
         static ChatCommandTable modifyCommandTable =
         {
+            { "bazaartokens", HandleModifyBazaarTokensCommand, SEC_GAMEMASTER, Console::Yes },
             { "hp",             HandleModifyHPCommand,            rbac::RBAC_PERM_COMMAND_MODIFY_HP,              Console::No },
             { "mana",           HandleModifyManaCommand,          rbac::RBAC_PERM_COMMAND_MODIFY_MANA,            Console::No },
             { "rage",           HandleModifyRageCommand,          rbac::RBAC_PERM_COMMAND_MODIFY_RAGE,            Console::No },
@@ -551,6 +556,54 @@ public:
         target->Mount(creatureDisplayID);
         target->SetSpeed(MOVE_RUN, _speed, true);
         target->SetSpeed(MOVE_FLIGHT, _speed, true);
+        return true;
+    }
+
+    static bool HandleModifyBazaarTokensCommand(ChatHandler* handler, PlayerIdentifier target, std::string amountText)
+    {
+        using namespace Area52::Wallet;
+        auto* caller = handler->GetSession();
+        if (caller && caller->GetSecurity() < SEC_GAMEMASTER)
+            return false;
+        if (handler->HasLowerSecurity(target.GetConnectedPlayer(), target.GetGUID()))
+            return false;
+        Amount amount = 0;
+        if (!Parse(amountText, amount) || !amount)
+        {
+            handler->SendSysMessage("Usage: .modify bazaartokens <player> <positive whole amount>");
+            return false;
+        }
+        uint32 const account = sCharacterCache->GetCharacterAccountIdByGuid(target.GetGUID());
+        if (!account)
+            return false;
+        Checkout checkout;
+        if (PrepareSettlement(realm.Id.Realm, account, {{975001, 0, amount}}, checkout) != CheckoutResult::Ready)
+        {
+            handler->SendSysMessage("Credit rejected: wallet unavailable, not initialized, busy, or balance limit exceeded. "
+                "An uninitialized account must log in once. No tokens were granted.");
+            return false;
+        }
+        auto transaction = CharacterDatabase.BeginTransaction();
+        if (!AppendCheckout(transaction, checkout))
+        {
+            handler->SendSysMessage("Credit could not be prepared. No tokens were granted.");
+            return false;
+        }
+        auto const result = CommitSettlement(transaction, checkout);
+        LOG_INFO("commands.gm", "Bazaar credit actor={} target={} amount={} operation={} result={}",
+            caller ? caller->GetAccountId() : 0, account, Format(amount), checkout.Operation, unsigned(result));
+        if (result != SettlementResult::Committed)
+        {
+            handler->PSendSysMessage("Bazaar credit {}. Operation: {}. {}",
+                result == SettlementResult::Rejected ? "rejected" : "unconfirmed", checkout.Operation,
+                result == SettlementResult::Rejected ? "No tokens were granted." :
+                    "Do not repeat the grant until this transaction has been checked.");
+            return false;
+        }
+        if (auto* session = sWorldSessionMgr->FindSession(account))
+            NotifyWalletChanged(*session);
+        handler->PSendSysMessage("Credited {} Bazaar Tokens to {}'s account wallet. Operation: {}.",
+            Format(amount), target.GetName(), checkout.Operation);
         return true;
     }
 

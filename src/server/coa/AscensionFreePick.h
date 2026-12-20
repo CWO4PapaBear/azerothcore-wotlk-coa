@@ -108,8 +108,12 @@ private:
 };
 bool IsTalentRank(Player const* player, std::uint32_t spell);
 bool CanLearnSpell(Player const* player, std::uint32_t spell, bool temporary, bool alreadyOwned);
+bool SynchronizeCarnageTalentHelpers(Player* player, std::uint32_t removedAura = 0);
 bool SynchronizeLinkedSpells(Player* player);
 bool SynchronizeSharedTalentBuffs(Player* player);
+bool SynchronizeTalentProcHelpers(Player* player);
+bool SynchronizeImprovedTrueshot(Player* player, std::uint32_t changingSpell = 0,
+    bool apply = true, bool ownCaster = false);
 bool CanTrainCompanion(Player const* player, std::uint32_t spell);
 bool LearnCompanion(Player* player, std::uint32_t spell);
 bool RemoveQuestGrantedClassSpells(Player* player);
