@@ -1,6 +1,8 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
 #include "AscensionSkillcardProcRules.h"
+#include "AscensionFreePick.h"
+#include "Area52LightningMastery.h"
 #include "AllSpellScript.h"
 #include "DynamicObject.h"
 #include "GameTime.h"
@@ -180,6 +182,8 @@ class aura_wildcard_skillcard_proc : public AuraScript
         Unit* owner = GetTarget();
         if (!owner || !owner->IsPlayer())
             return false;
+        if (GetId() == 16580 && AscensionFreePick::Applies(owner->ToPlayer()))
+            return Area52LightningMastery::IsDamagingCritical(owner, event);
         bool const stagger = GetId() == 285780 && NameOf(event.GetSpellInfo()) == "Stagger";
         if (!stagger && event.GetActor() != owner)
             return false;
@@ -202,6 +206,8 @@ class aura_wildcard_skillcard_proc : public AuraScript
         PreventDefaultAction();
         Unit* owner = GetTarget();
         Unit* target = event.GetActionTarget();
+        if (GetId() == 16580 && AscensionFreePick::Applies(owner->ToPlayer()))
+            return;
         uint32 const helper = effect->GetSpellInfo()->Effects[EFFECT_0].TriggerSpell;
         switch (GetId())
         {

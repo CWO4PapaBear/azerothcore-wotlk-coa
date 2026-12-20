@@ -1,3 +1,4 @@
+#include "../../coa/Area52MysticRealm.h"
 #include "../../coa/Area52TrickShots.h"
 #include "../../coa/Area52WalletInventory.h"
 #include "../../coa/Area52ArcaneBlast.h"
@@ -959,6 +960,8 @@ uint64 Spell::CalculateDelayMomentForDst() const
 {
     if (m_targets.HasDst())
     {
+        if (m_spellInfo->Id == 86358 && Area52MysticRealm::UsesFreePickEngine() && m_spellInfo->Speed > 0.0f)
+            return uint64(std::floor(m_caster->GetExactDist(*m_targets.GetDstPos()) / m_spellInfo->Speed * 1000.0f));
         if (m_targets.HasTraj())
         {
             float speed = m_targets.GetSpeedXY();
@@ -7646,6 +7649,10 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
     }
 
     bool usableInStun = m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_WHILE_STUNNED);
+
+    if (Player* player = m_caster->ToPlayer(); AscensionFreePick::Applies(player) &&
+        player->MatchesSpellInteraction(m_spellInfo->Id, 51490))
+        usableInStun = player->HasAura(816042, player->GetGUID());
 
     // Glyph of Pain Suppression
     // there is no other way to handle it

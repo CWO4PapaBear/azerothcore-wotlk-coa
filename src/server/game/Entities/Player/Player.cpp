@@ -15,6 +15,7 @@
 #include "../../../coa/Area52LoneWolf.h"
 #include "../../../coa/Area52WindEquipment.h"
 #include "../../../coa/Area52DefensiveCooldowns.h"
+#include "../../../coa/Area52GapCloserCooldowns.h"
 #include "../../../coa/Area52HolyContracts.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
@@ -3975,6 +3976,25 @@ void Player::removeSpell(uint32 spell_id, uint8 removeSpecMask, bool onlyTempora
         SetCanTitanGrip(false);
         if (!HasActiveSpell(SPELL_DUAL_WIELD))
             SetCanDualWield(false);
+    }
+
+    if (AscensionFreePick::Applies(this) && !onlyTemporary && spell_id == SPELL_TITANS_GRIP &&
+        !HasActiveSpell(SPELL_TITANS_GRIP))
+    {
+        bool const spellSource = std::any_of(m_spells.begin(), m_spells.end(), [this](auto const& entry)
+        {
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(entry.first);
+            return entry.first != SPELL_TITANS_GRIP && HasActiveSpell(entry.first) && info &&
+                info->HasEffect(SPELL_EFFECT_TITAN_GRIP);
+        });
+        auto const& auras = GetAppliedAuras();
+        bool const auraSource = std::any_of(auras.begin(), auras.end(), [](auto const& entry)
+        {
+            Aura const* aura = entry.second ? entry.second->GetBase() : nullptr;
+            return aura && aura->GetId() != SPELL_TITANS_GRIP &&
+                aura->GetSpellInfo()->HasEffect(SPELL_EFFECT_TITAN_GRIP);
+        });
+        SetCanTitanGrip(spellSource || auraSource);
     }
 
     if (spell_id == SPELL_BURNING_COMMANDER || spell_id == SPELL_VALKYR_GRIP ||
@@ -12500,6 +12520,9 @@ uint32 Player::GetMaxPersonalArenaRatingRequirement(uint32 minarenaslot) const
 
 void Player::AddSpellAndCategoryCooldowns(SpellInfo const* spellInfo, uint32 itemId, Spell* spell, bool infinityCooldown)
 {
+    bool const area52SharedGapCloser =
+        Area52GapCloserCooldowns::Apply(this, spellInfo, itemId, spell, infinityCooldown);
+
     if (spell && !itemId && !infinityCooldown && spellInfo->MaxCharges)
         ConsumeSpellCharge(spellInfo, spell);
 
@@ -12548,6 +12571,14 @@ void Player::AddSpellAndCategoryCooldowns(SpellInfo const* spellInfo, uint32 ite
         cat = 1031;
         catrec = std::max<int32>(catrec, 30000);
     }
+
+    auto const sharesMeleeCleaveCooldown = [](SpellInfo const* info)
+    {
+        uint32 const firstRank = info->GetFirstRankSpell()->Id;
+        return firstRank == 954814 || firstRank == 12328 || firstRank == 13877;
+    };
+    bool const area52SharedMeleeCleave = !itemId && AscensionFreePick::Applies(this) &&
+        sharesMeleeCleaveCooldown(spellInfo);
 
     time_t catrecTime;
     time_t recTime;
@@ -12672,7 +12703,7 @@ void Player::AddSpellAndCategoryCooldowns(SpellInfo const* spellInfo, uint32 ite
         PacketCooldowns forcedCategoryCooldowns;
 
         SpellCategoryStore::const_iterator i_scstore = sSpellsByCategoryStore.find(cat);
-        if (i_scstore != sSpellsByCategoryStore.end())
+        if (i_scstore != sSpellsByCategoryStore.end() && !area52SharedGapCloser)
         {
             for (SpellCategorySet::const_iterator i_scset = i_scstore->second.begin(); i_scset != i_scstore->second.end(); ++i_scset)
             {
@@ -12694,7 +12725,9 @@ void Player::AddSpellAndCategoryCooldowns(SpellInfo const* spellInfo, uint32 ite
                 SpellInfo const* categorySpellInfo = sSpellMgr->GetSpellInfo(i_scset->second);
                 bool const sharedArea52Defensive = area52SharedDefensive && categorySpellInfo &&
                     AscensionFreePick::SharesDefensiveCooldown(categorySpellInfo->GetFirstRankSpell()->Id);
-                if (!categorySpellInfo || (!sharedPotionPool && !sharedArea52Defensive &&
+                bool const sharedArea52MeleeCleave = area52SharedMeleeCleave && categorySpellInfo &&
+                    sharesMeleeCleaveCooldown(categorySpellInfo);
+                if (!categorySpellInfo || (!sharedPotionPool && !sharedArea52Defensive && !sharedArea52MeleeCleave &&
                     categorySpellInfo->SpellFamilyName != spellInfo->SpellFamilyName))
                 {
                     continue;
@@ -15063,7 +15096,8 @@ bool Player::HasValkyrGrip() const
 bool Player::CanTitanGrip(ItemTemplate const* weapon) const
 {
     bool commander = HasBurningCommander() || HasValkyrGrip();
-    if (!m_canTitanGrip && !commander)
+    bool const area52Grip = AscensionFreePick::Applies(this) && HasActiveSpell(SPELL_TITANS_GRIP);
+    if (!m_canTitanGrip && !commander && !area52Grip)
         return false;
     return !weapon || (weapon->Class == ITEM_CLASS_WEAPON &&
         weapon->SubClass != ITEM_SUBCLASS_WEAPON_STAFF &&
@@ -15490,6 +15524,13 @@ bool Player::CanUseTwoHandWithShield(ItemTemplate const* main, ItemTemplate cons
 
     if (!main || !off || main->InventoryType != INVTYPE_2HWEAPON || main->Class != ITEM_CLASS_WEAPON)
         return false;
+    if (AscensionFreePick::Applies(this) && HasActiveSpell(SPELL_TITANS_GRIP) && CanTitanGrip() &&
+        CanDualWield() && (main->SubClass == ITEM_SUBCLASS_WEAPON_STAFF ||
+            main->SubClass == ITEM_SUBCLASS_WEAPON_POLEARM) && off->Class == ITEM_CLASS_WEAPON &&
+        off->SubClass != ITEM_SUBCLASS_WEAPON_POLEARM && off->SubClass != ITEM_SUBCLASS_WEAPON_FISHING_POLE &&
+        (off->InventoryType == INVTYPE_WEAPON || off->InventoryType == INVTYPE_WEAPONOFFHAND ||
+            (off->InventoryType == INVTYPE_2HWEAPON && CanTitanGrip(off))))
+        return true;
     if (!AscensionFreePick::Applies(this) && getClass() == CLASS_HERO && HasActiveSpell(SPELL_TITANS_GRIP) && CanTitanGrip() &&
         main->SubClass == ITEM_SUBCLASS_WEAPON_STAFF)
         return off->InventoryType == INVTYPE_SHIELD ||

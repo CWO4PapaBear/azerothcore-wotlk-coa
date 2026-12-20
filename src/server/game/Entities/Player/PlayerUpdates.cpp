@@ -2024,7 +2024,8 @@ void Player::UpdateTitansGrip()
 
     }
     // 10% damage reduce if 2x2h weapons are used
-    if (HasBurningCommander() || HasValkyrGrip() || !CanTitanGrip())
+    if (HasBurningCommander() || HasValkyrGrip() || !CanTitanGrip() ||
+        (AscensionFreePick::Applies(this) && HasActiveSpell(46917)))
         RemoveAurasDueToSpell(49152);
     else if (Aura* aur = GetAura(49152))
         aur->RecalculateAmountOfEffects();

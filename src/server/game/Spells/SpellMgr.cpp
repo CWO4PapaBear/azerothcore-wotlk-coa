@@ -35,6 +35,7 @@
 #include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellAuraDefines.h"
+#include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "Tokenize.h"
 #include "World.h"
@@ -979,6 +980,94 @@ SpellGroupStackRule SpellMgr::GetSpellGroupStackRule(SpellGroup group) const
 
 SpellProcEntry const* SpellMgr::GetSpellProcEntryForActor(uint32 spellId, Player const* actor) const
 {
+    if (AscensionFreePick::Applies(actor) && GetSpellTwinSource(spellId) == 16305)
+        if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> thunderingProcs;
+            auto& adjusted = thunderingProcs[spellId];
+            adjusted = *original;
+            adjusted.ProcFlags = PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS | PROC_FLAG_DONE_SPELL_RANGED_DMG_CLASS |
+                PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_NEG | PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG |
+                PROC_FLAG_DONE_PERIODIC;
+            return &adjusted;
+        }
+
+    if (AscensionFreePick::Applies(actor) && GetSpellTwinSource(spellId) == 20230)
+    {
+        static SpellProcEntry const retaliation = []
+        {
+            SpellProcEntry proc{};
+            proc.ProcFlags = PROC_FLAG_TAKEN_MELEE_AUTO_ATTACK | PROC_FLAG_TAKEN_SPELL_MELEE_DMG_CLASS;
+            proc.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+            proc.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+            proc.HitMask = PROC_HIT_NORMAL | PROC_HIT_CRITICAL | PROC_HIT_BLOCK | PROC_HIT_ABSORB;
+            proc.DisableEffectsMask = (1u << EFFECT_1) | (1u << EFFECT_2);
+            proc.Chance = 100.0f;
+            proc.Cooldown = Milliseconds(1000);
+            return proc;
+        }();
+        return &retaliation;
+    }
+
+    uint32 const focusSource = GetSpellTwinSource(spellId);
+    if (AscensionFreePick::Applies(actor) && (focusSource == 16164 || focusSource == 816164))
+        if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+            if (SpellInfo const* info = GetSpellInfo(spellId))
+            {
+                static thread_local std::map<uint32, SpellProcEntry> focusProcs;
+                auto& adjusted = focusProcs[spellId];
+                adjusted = *original;
+                adjusted.SchoolMask = 28;
+                adjusted.SpellFamilyName = 0;
+                adjusted.SpellFamilyMask[0] = 0;
+                adjusted.SpellFamilyMask[1] = 0;
+                adjusted.SpellFamilyMask[2] = 0;
+                adjusted.ProcFlags = PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS | PROC_FLAG_DONE_SPELL_RANGED_DMG_CLASS |
+                    PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_NEG | PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG;
+                adjusted.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+                adjusted.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+                adjusted.HitMask = PROC_HIT_CRITICAL;
+                adjusted.Chance = info->ProcChance;
+                return &adjusted;
+            }
+
+    if (AscensionFreePick::Applies(actor) && GetSpellTwinSource(spellId) == 33757)
+        if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> windfuryProcs;
+            auto& adjusted = windfuryProcs[spellId];
+            adjusted = *original;
+            adjusted.Cooldown = Milliseconds(2000);
+            return &adjusted;
+        }
+
+    uint32 const masterySource = GetSpellTwinSource(spellId);
+    if (AscensionFreePick::Applies(actor) &&
+        ((masterySource >= 16578 && masterySource <= 16580) || masterySource == 453313))
+        if (SpellInfo const* info = GetSpellInfo(spellId))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> masteryProcs;
+            auto& adjusted = masteryProcs[spellId];
+            adjusted = SpellProcEntry{};
+            adjusted.ProcFlags = PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS | PROC_FLAG_DONE_SPELL_RANGED_DMG_CLASS |
+                PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_POS | PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_NEG |
+                PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_POS | PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG |
+                PROC_FLAG_DONE_PERIODIC;
+            adjusted.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+            adjusted.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+            adjusted.HitMask = PROC_HIT_CRITICAL;
+            adjusted.AttributesMask = PROC_ATTR_TRIGGERED_CAN_PROC;
+            if (masterySource == 453313)
+            {
+                Aura const* power = actor->GetAura(spellId, actor->GetGUID());
+                adjusted.Chance = power ? std::min(100.0f, 2.0f * power->GetStackAmount()) : 0.0f;
+                adjusted.DisableEffectsMask = 1u << EFFECT_0;
+            }
+            else
+                adjusted.Chance = info->ProcChance;
+            return &adjusted;
+        }
+
     if (AscensionFreePick::Applies(actor) && spellId == 949379 && GetSpellInfo(spellId))
     {
         static SpellProcEntry const feralCharge = []

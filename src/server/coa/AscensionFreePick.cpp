@@ -329,6 +329,25 @@ static bool SynchronizeCarefulAim(Player* player)
     return changed;
 }
 
+static bool SynchronizeThreatCapstones(Player* player)
+{
+    if (!Applies(player) || !player->IsInWorld())
+        return false;
+    bool const wanted = player->HasActiveSpell(12712) || player->HasActiveSpell(30674);
+    bool const present = player->HasAura(957339, player->GetGUID());
+    if (wanted && !present)
+    {
+        player->CastSpell(player, 957339, true);
+        return player->HasAura(957339, player->GetGUID());
+    }
+    if (!wanted && present && !player->HasActiveSpell(957339))
+    {
+        player->RemoveAurasDueToSpell(957339, player->GetGUID());
+        return true;
+    }
+    return false;
+}
+
 static bool SynchronizeStewardTalentHelpers(Player* player)
 {
     bool changed = false;
@@ -525,6 +544,25 @@ bool SynchronizeTalentProcHelpers(Player* player)
                 changed = true;
             }
 
+    bool const elementalFocus = player->HasAura(16164, player->GetGUID()) ||
+        player->HasAura(816164, player->GetGUID());
+    if (!elementalFocus && !player->HasActiveSpell(16246) && player->HasAura(16246, player->GetGUID()))
+    {
+        player->RemoveAurasDueToSpell(16246, player->GetGUID());
+        changed = true;
+    }
+
+    bool const lightningMastery = player->HasAura(16578, player->GetGUID()) ||
+        player->HasAura(16579, player->GetGUID()) || player->HasAura(16580, player->GetGUID()) ||
+        player->HasActiveSpell(453313);
+    if (!lightningMastery)
+        for (uint32 helper : {453313u, 453314u})
+            if (!player->HasActiveSpell(helper) && player->HasAura(helper, player->GetGUID()))
+            {
+                player->RemoveAurasDueToSpell(helper, player->GetGUID());
+                changed = true;
+            }
+
     changed |= SynchronizeCarnageTalentHelpers(player, 0);
 
     return changed;
@@ -642,7 +680,7 @@ bool SynchronizeTalentRanks(Player* player)
         {31571, 57529}, {31572, 57531},
         {52795, 59887}, {52797, 59888}, {52798, 59889}, {52799, 59890}, {52800, 59891},
         {16899, 16900}, {20711, 27727}, {16281, 16277}, {16282, 16278}, {30816, 965970}, {30818, 966150}, {30819, 966151},
-        {30664, 412000}, {30665, 412001}, {30666, 412002},
+        {30664, 412000}, {30665, 412001}, {30666, 412002}, {51479, 411252},
         {209452, 200067}, {53379, 853379}, {53484, 853484}, {53648, 853648}, {25958, 825958},
         {53379, 965715}, {53484, 965716}, {53648, 965717}})
         if (!player->HasAura(parent) && !player->HasSpell(helper) && player->HasAura(helper, player->GetGUID()))
@@ -652,6 +690,7 @@ bool SynchronizeTalentRanks(Player* player)
         }
     changed |= SynchronizeSharedTalentBuffs(player);
     changed |= SynchronizeStewardTalentHelpers(player);
+    changed |= SynchronizeThreatCapstones(player);
     changed |= SynchronizeCarefulAim(player);
     changed |= SynchronizeTalentProcHelpers(player);
     if (!player->HasAura(830816) || !(player->HasAura(84864) || player->HasAura(84865)))
@@ -755,6 +794,52 @@ bool LearnCompanion(Player* player, std::uint32_t spell)
         return false;
     player->UpdatePlayerSetting("core.freepick.companion." + std::to_string(spell), 0, 1);
     return true;
+}
+
+void OnAstralShiftControl(Unit* target, AuraEffect const* control)
+{
+    Player* player = target ? target->ToPlayer() : nullptr;
+    if (!Applies(player) || !player->IsAlive() || !control ||
+        !player->HasAura(51479, player->GetGUID()))
+        return;
+    if (control->GetAuraType() != SPELL_AURA_MOD_STUN && control->GetAuraType() != SPELL_AURA_MOD_FEAR &&
+        control->GetAuraType() != SPELL_AURA_MOD_SILENCE)
+        return;
+    uint64 const mechanics = (1ULL << MECHANIC_STUN) | (1ULL << MECHANIC_FEAR) | (1ULL << MECHANIC_SILENCE);
+    if (!(control->GetSpellInfo()->GetAllEffectsMechanicMask() & mechanics))
+        return;
+    for (CurrentSpellTypes slot : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL})
+    {
+        Spell* current = player->GetCurrentSpell(slot);
+        if (!current || current->IsTriggered() || current->GetSpellInfo()->IsPositive() ||
+            !(current->GetSpellInfo()->GetSchoolMask() & SPELL_SCHOOL_MASK_NATURE))
+            continue;
+        if (slot == CURRENT_GENERIC_SPELL &&
+            (current->getState() != SPELL_STATE_PREPARING || current->GetCastTime() <= 0))
+            continue;
+        if (slot == CURRENT_CHANNELED_SPELL && current->getState() != SPELL_STATE_CASTING)
+            continue;
+        player->CastSpell(player, 411252, true, nullptr, control);
+        return;
+    }
+}
+
+bool RestoreSelectedAbilitiesForLogin(Player* player)
+{
+    if (!Applies(player) || player->IsInWorld() || !player->GetSession() ||
+        !player->GetSession()->PlayerLoading())
+        return false;
+    auto const selected = SelectedSpells(KnownEntries(player));
+    SpellLearningScope learning(player, selected);
+    bool changed = false;
+    for (uint32 spell : selected)
+        if (!TalentSpells.contains(spell) && !player->HasSpell(spell) && sSpellMgr->GetSpellInfo(spell) &&
+            player->GetLevel() >= LinkedSpellRequiredLevel(spell))
+        {
+            player->learnSpell(spell);
+            changed |= player->HasSpell(spell);
+        }
+    return changed;
 }
 
 bool SynchronizeLinkedSpells(Player* player)

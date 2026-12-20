@@ -1,3 +1,4 @@
+#include "../../coa/Area52MysticRealm.h"
 #include "../../coa/Area52TrickShots.h"
 #include "../../coa/Area52BulwarkRules.h"
 #include "../../coa/Area52HolyContracts.h"
@@ -2861,6 +2862,11 @@ void SpellInfo::_LoadImmunityInfo()
             {
                 switch (sSpellMgr->GetSpellTwinSource(Id) == 19574 ? 19574 : Id)
                 {
+                    case 86360:
+                        mechanicImmunityMask |= 1ULL << miscVal;
+                        if (miscVal == MECHANIC_STUN && Area52MysticRealm::UsesFreePickEngine())
+                            mechanicImmunityMask |= IMMUNE_TO_MOVEMENT_IMPAIRMENT_AND_LOSS_CONTROL_MASK;
+                        break;
                     case 34471: // The Beast Within
                     case 19574: // Bestial Wrath
                     case 42292: // PvP trinket

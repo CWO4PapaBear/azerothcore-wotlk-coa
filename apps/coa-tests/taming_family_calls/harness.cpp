@@ -9,6 +9,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <future>
 
 using uint8 = std::uint8_t;
 using int8 = std::int8_t;
@@ -33,6 +34,7 @@ enum ReactStates : uint8
 
 enum SpellCastResult
 {
+    SPELL_FAILED_TRY_AGAIN = 2,
     SPELL_FAILED_DONT_REPORT = 1,
     SPELL_CAST_OK = 255
 };
@@ -49,7 +51,7 @@ enum UnitFields
 
 enum PlayerHook
 {
-    PLAYERHOOK_ON_FORGOT_SPELL
+    PLAYERHOOK_ON_FORGOT_SPELL,PLAYERHOOK_ON_UPDATE
 };
 
 enum PlayerFlags : uint32
@@ -113,8 +115,12 @@ struct CharacterDatabasePreparedStatement
     void SetData(int index, T value) { Values[index] = uint64(value); }
 };
 
+struct Transaction;using SQLTransaction=std::shared_ptr<Transaction>;
 struct CharacterDatabaseWorker
 {
+    SQLTransaction BeginTransaction();
+    struct Result {std::future<bool> m_future;};
+    Result AsyncCommitTransaction(SQLTransaction);
     std::vector<std::unique_ptr<CharacterDatabasePreparedStatement>> Statements;
 
     CharacterDatabasePreparedStatement* GetPreparedStatement(CharacterDatabaseStatements)
@@ -131,6 +137,9 @@ struct CharacterDatabaseWorker
             row->second.Slot = uint32(stmt->Values[0]);
     }
 } CharacterDatabase;
+struct Transaction {void Append(CharacterDatabasePreparedStatement* stmt){CharacterDatabase.Execute(stmt);}};
+SQLTransaction CharacterDatabaseWorker::BeginTransaction(){return std::make_shared<Transaction>();}
+CharacterDatabaseWorker::Result CharacterDatabaseWorker::AsyncCommitTransaction(SQLTransaction){std::promise<bool> promise;promise.set_value(true);return {promise.get_future()};}
 
 struct CreatureTemplate
 {
@@ -169,14 +178,17 @@ struct SpellInfo
 
 class Player;
 class Pet;
+class Unit;
 
 class Creature
 {
+public:
+ bool IsAIEnabled=false;struct AIProbe{void AttackStart(Unit*){}};AIProbe*AI(){static AIProbe probe;return &probe;}
 };
 
 struct Map
 {
-    void AddToMap(Creature*, bool) { }
+    bool AddToMap(Creature*, bool) { return true; }
 };
 
 class Unit : public Creature
@@ -184,11 +196,25 @@ class Unit : public Creature
 public:
     virtual ~Unit() = default;
     virtual Player* ToPlayer() { return nullptr; }
+    Player const* ToPlayer()const{return const_cast<Unit*>(this)->ToPlayer();}
+    virtual bool IsAlive()const{return true;}
+    Unit*GetVictim()const{return nullptr;}
+    bool CanHaveThreatList()const{return false;}
+    void AddThreat(Unit*,float){}
+    Creature*ToCreature(){return this;}
+
 };
 
 class Pet : public Unit
 {
 public:
+    Pet()=default;
+    Pet(Player*,PetType type):Type(type){}
+    bool isBeingLoaded()const{return false;}
+    struct Charm {uint32 number;uint32 GetPetNumber()const{return number;}};
+    Charm*GetCharmInfo(){static Charm charm;charm.number=Number;return &charm;}
+    bool LoadPetFromDB(Player*,uint32,uint32,bool);
+    void FillPetInfo(PetStable::PetInfo*info){info->PetNumber=Number;info->CreatureId=Entry;info->Type=Type;info->Health=Alive?100:0;}
     uint32 Entry = 0;
     PetType Type = HUNTER_PET;
     bool Alive = true;
@@ -206,7 +232,7 @@ public:
     void InitTalentForLevel() { }
     void SetName(std::string const& name) { Name = name; }
     CreatureTemplate const* GetCreatureTemplate() const { return &Template; }
-    void SavePetToDB(PetSaveMode mode) { SaveRow(Number, Type, mode); }
+    void SavePetToDB(PetSaveMode mode,SQLTransaction={}) { SaveRow(Number, Type, mode); }
     static void DeleteFromDB(uint32 number) { Db.erase(number); }
 };
 
@@ -228,6 +254,9 @@ public:
     std::vector<uint32> Spells{ 883, 2641, 884, 892, 885, 893, 91602, 91651, 91631, 91652 };
 
     Player* ToPlayer() override { return this; }
+    uint32 GetTemporaryUnsummonedPetNumber()const{return 0;}
+    bool IsInWorld()const{return true;}bool IsBeingTeleported()const{return false;}
+    Map*FindMap(){static Map map;return &map;}
     uint8 getClass() const { return Class; }
     bool IsInCombat() const { return InCombat; }
     bool HasPlayerFlag(PlayerFlags) const { return Resting; }
@@ -250,7 +279,7 @@ public:
     void SetMinion(Pet* pet, bool) { Out = pet; }
     void PetSpellInitialize() { }
 
-    void RemovePet(Pet* pet, PetSaveMode mode)
+    void RemovePet(Pet* pet, PetSaveMode mode,bool=false,SQLTransaction={})
     {
         pet->SavePetToDB(mode);
         PetStable& stable = GetOrInitPetStable();
@@ -291,6 +320,30 @@ public:
     }
 };
 
+bool Pet::LoadPetFromDB(Player* player,uint32,uint32 number,bool){
+ auto& stable=player->GetOrInitPetStable();
+ auto load=[&](PetStable::PetInfo const& info){if (info.PetNumber!=number)return false;Entry=info.CreatureId;Number=number;Type=info.Type;Alive=info.Health!=0;player->Out=this;return true;};
+ if (stable.CurrentPet&&load(*stable.CurrentPet))return true;
+ for(auto const&info:stable.StabledPets)if (info&&load(*info))return true;
+ for(auto const&info:stable.UnslottedPets)if (load(info))return true;
+ return false;
+}
+namespace AscensionFreePick {bool Applies(Player const*){return false;}}
+namespace AscensionHeroPets {bool Applies(Player const*){return true;}}
+namespace Area52DeadPet {bool Process(Player*){return true;}void Queue(Player*){}}
+namespace Area52Build {
+ struct Context {bool Ready=true,Build=false;unsigned Pet=0,Archetype=0;};
+ Context GetDraftVanityContext(Player*){return {};}
+ bool FeaturedHunterPet(unsigned,unsigned){return false;}
+ std::optional<unsigned>GetReadyFeaturedArchetype(Player*){return 0;}
+}
+bool Area52DraftPetAuthorized(Player*,unsigned){return false;}
+bool Area52DraftPetBusy(Player*){return false;}
+bool Area52DraftPetTracked(Pet*){return false;}
+bool Area52WardrobePetReserved(Player*,unsigned){return false;}
+bool PrepareArea52DraftPetCall(Player*){return true;}
+bool SummonArea52DraftPet(Player*,unsigned,unsigned){return false;}
+
 Player* Caster = nullptr;
 
 class SpellScript
@@ -316,6 +369,7 @@ public:
     PlayerScript(char const*, std::initializer_list<PlayerHook>) { }
     virtual ~PlayerScript() = default;
     virtual void OnPlayerForgotSpell(Player*, uint32) { }
+    virtual void OnPlayerUpdate(Player*,uint32){}
 };
 
 #define PrepareSpellScript(CLASS) public: using ScriptSelf = CLASS
