@@ -1509,7 +1509,7 @@ public:
         PLAYERHOOK_ON_AFTER_SPEC_SLOT_CHANGED, PLAYERHOOK_ON_PLAYER_RESURRECT, PLAYERHOOK_ON_LEVEL_CHANGED,
         PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_LEARN_SPELL,
         PLAYERHOOK_ON_FORGOT_SPELL, PLAYERHOOK_CAN_PLAYER_USE_PRIVATE_CHAT,
-        PLAYERHOOK_ON_EQUIP, PLAYERHOOK_ON_UNEQUIP_ITEM, PLAYERHOOK_ON_NORMALIZE_ACTION_BUTTON_SPELL}) { }
+        PLAYERHOOK_ON_EQUIP, PLAYERHOOK_ON_UNEQUIP_ITEM}) { }
     bool OnPlayerCanUseChat(Player* player, uint32 type, uint32 language, std::string& message,
         Player* receiver) override
     {
@@ -1559,10 +1559,6 @@ public:
              sSpellMgr->GetFirstSpellInChain(spell) == 139 || sSpellMgr->GetFirstSpellInChain(spell) == 5143 ||
              sSpellMgr->GetFirstSpellInChain(spell) == 1464 || sSpellMgr->GetFirstSpellInChain(spell) == 17364 || spell == 54488))
             Synchronize(player);
-    }
-    void OnPlayerNormalizeActionButtonSpell(Player* player, uint32& action, bool) override
-    {
-        Area52Carnage::NormalizeAction(player, action);
     }
     void OnPlayerLogin(Player* player) override
     {

@@ -5004,6 +5004,7 @@ public:
         if (!ReceivesPatchRows(player))
             return;
 
+        SendCarnageSkillRows(player, spellId);
         for (SkillLineAbilityPatchRow const& row : GetPreparedPatchRows().SkillLineAbilities)
             if (!spellId || row[2] == spellId)
                 SendSkillLineAbilityRow(player, row);
@@ -5327,6 +5328,7 @@ public:
       bytes += SendSoundEntryRows(player);
     }
 
+    bytes += SendCarnageSkillRows(player, 0);
     for (SkillLineAbilityPatchRow const& row : rows.SkillLineAbilities)
         bytes += SendSkillLineAbilityRow(player, row);
 
@@ -6152,6 +6154,35 @@ private:
       packet << value;
     return SendRowPacket(player, packet);
   }
+
+    static std::size_t SendCarnageSkillRows(Player* player, uint32 spell)
+    {
+        if (!AscensionFreePick::Applies(player) || (spell && (spell < 986011 || spell > 986020)))
+            return 0;
+
+        std::size_t bytes = 0;
+        for (uint32 id = spell ? spell : 986011; id <= (spell ? spell : 986020); ++id)
+        {
+            auto const bounds = sSpellMgr->GetSkillLineAbilityMapBounds(id);
+            for (auto it = bounds.first; it != bounds.second; ++it)
+            {
+                auto const* entry = it->second;
+                SkillLineAbilityPatchRow row{};
+                row[0] = entry->ID;
+                row[1] = entry->SkillLine;
+                row[2] = id;
+                row[3] = entry->RaceMask;
+                row[4] = entry->ClassMask;
+                row[7] = entry->MinSkillLineRank;
+                row[8] = id == 986020 ? 0 : id + 1;
+                row[9] = entry->AcquireMethod;
+                row[10] = entry->TrivialSkillLineRankHigh;
+                row[11] = entry->TrivialSkillLineRankLow;
+                bytes += SendSkillLineAbilityRow(player, row);
+            }
+        }
+        return bytes;
+    }
 
     static std::size_t SendSkillLineAbilityRow(Player* player, SkillLineAbilityPatchRow const& row)
     {
