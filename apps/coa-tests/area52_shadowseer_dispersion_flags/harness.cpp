@@ -1,0 +1,13 @@
+#include <array>
+#include <cassert>
+#include <cstdint>
+using uint8=std::uint8_t;using uint32=std::uint32_t;
+constexpr unsigned AURA_EFFECT_HANDLE_REAL=1,AURA_EFFECT_HANDLE_SEND_FOR_CLIENT_MASK=3,UNIT_FLAG_PACIFIED=1,UNIT_FLAG_SILENCED=2,CLASS_SON_OF_ARUGAL=99,SPELL_PREVENTION_TYPE_SILENCE=1,CURRENT_MELEE_SPELL=0,CURRENT_MAX_SPELL=4;
+using CurrentSpellTypes=unsigned;
+struct Info{unsigned PreventionType=0;};struct Spell{Info info;Info*m_spellInfo=&info;};
+struct Unit{unsigned flags=0,klass=0,interrupts=0;bool pacify=false,silence=false,combined=false,special=false,liquify=false,player=true,area=true;std::array<Spell*,4>current{};Unit*ToPlayer(){return player?this:nullptr;}void SetUnitFlag(unsigned flag){flags|=flag;}void RemoveUnitFlag(unsigned flag){flags&=~flag;}bool HasPacifyAura()const{return pacify;}bool HasSilenceAura()const{return silence;}bool HasPacifySilenceAura()const{return combined;}bool HasAura(unsigned id)const{return id==27727?special:id==806310&&liquify;}bool IsPlayer()const{return player;}unsigned getClass()const{return klass;}Spell*GetCurrentSpell(unsigned slot){return current.at(slot);}void InterruptSpell(unsigned slot,bool){current.at(slot)=nullptr;++interrupts;}};
+namespace AscensionFreePick{bool Applies(Unit*unit){return unit&&unit->area;}}
+struct AuraApplication{Unit*target;Unit*GetTarget()const{return target;}};
+struct AuraEffect{void HandleAuraModSilence(AuraApplication const*,uint8,bool)const;void HandleAuraModPacify(AuraApplication const*,uint8,bool)const;void HandleAuraModPacifyAndSilence(AuraApplication const*,uint8,bool)const;};
+@NATIVE@
+int main(){AuraEffect effect;for(unsigned state=0;state<8;++state){Unit unit;AuraApplication app{&unit};Spell magic,physical;magic.info.PreventionType=1;unit.current={&magic,&physical,nullptr,nullptr};effect.HandleAuraModPacifyAndSilence(&app,1,true);assert(unit.flags==3&&unit.interrupts==1&&!unit.current[0]&&unit.current[1]==&physical);unit.pacify=state&1;unit.silence=state&2;unit.combined=state&4;effect.HandleAuraModPacifyAndSilence(&app,1,false);assert(bool(unit.flags&1)==(unit.pacify||unit.combined));assert(bool(unit.flags&2)==(unit.silence||unit.combined));}for(unsigned mode:{0u,2u}){Unit unit;AuraApplication app{&unit};effect.HandleAuraModPacifyAndSilence(&app,uint8(mode),true);assert(unit.flags==(mode==2?1u:0u));}for(unsigned control=0;control<4;++control){Unit unit;unit.flags=3;unit.special=control<2;unit.area=control==0;unit.liquify=control>=2;unit.klass=control==2?99:0;AuraApplication app{&unit};effect.HandleAuraModPacifyAndSilence(&app,1,false);assert(unit.flags==((control==0||control==2)?1u:0u));}}

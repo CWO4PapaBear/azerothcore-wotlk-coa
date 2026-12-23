@@ -20,6 +20,7 @@
 
 #include "SpellMgr.h"
 #include "../../coa/AscensionFreePick.h"
+#include "../../coa/Area52Shadowseer.h"
 #include "Log.h"
 #include "BattlefieldMgr.h"
 #include "BattlegroundIC.h"
@@ -353,6 +354,10 @@ int32 GetDiminishingReturnsLimitDuration(DiminishingGroup group, SpellInfo const
         (spellproto->Id == 118 || spellproto->Id == 12824 || spellproto->Id == 12825 || spellproto->Id == 12826))
         return 8 * IN_MILLISECONDS;
 
+    if (AscensionFreePick::Enabled() &&
+        (spellproto->Id == 5782 || spellproto->Id == 6213 || spellproto->Id == 6215 || spellproto->Id == 6358))
+        return 6 * IN_MILLISECONDS;
+
     if (AscensionFreePick::Enabled() && (spellproto->Id == 710 || spellproto->Id == 18647))
         return 8 * IN_MILLISECONDS;
 
@@ -449,9 +454,9 @@ int32 GetDiminishingReturnsLimitDuration(DiminishingGroup group, SpellInfo const
                 // Curse of Tongues - limit to 12 seconds in PvP
                 else if (spellproto->SpellFamilyFlags[2] & 0x800)
                     return 12 * IN_MILLISECONDS;
-                // Curse of Elements - limit to 120 seconds in PvP
+                // Curse of Elements
                 else if (spellproto->SpellFamilyFlags[1] & 0x200)
-                    return 120 * IN_MILLISECONDS;
+                    return (AscensionFreePick::Enabled() ? 20 : 120) * IN_MILLISECONDS;
                 // Curse of Exhaustion
                 else if (spellproto->SpellFamilyFlags[0] & 0x400000)
                     return 12 * IN_MILLISECONDS;
@@ -927,6 +932,11 @@ SpellGroupStackRule SpellMgr::CheckSpellGroupStackRules(SpellInfo const* spellIn
     uint32 spell_id1 = spellInfo1->GetFirstRankSpell()->Id;
     uint32 spell_id2 = spellInfo2->GetFirstRankSpell()->Id;
 
+    if (AscensionFreePick::Enabled() &&
+        ((spell_id1 == 54424 && IsSpellMemberOfSpellGroup(spell_id2, SpellGroup(1048))) ||
+         (spell_id2 == 54424 && IsSpellMemberOfSpellGroup(spell_id1, SpellGroup(1048)))))
+        return SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST;
+
     // find SpellGroups which are common for both spells
     SpellSpellGroupMapBounds spellGroup1 = GetSpellSpellGroupMapBounds(spell_id1);
     std::set<SpellGroup> groups;
@@ -980,6 +990,40 @@ SpellGroupStackRule SpellMgr::GetSpellGroupStackRule(SpellGroup group) const
 
 SpellProcEntry const* SpellMgr::GetSpellProcEntryForActor(uint32 spellId, Player const* actor) const
 {
+    if (AscensionFreePick::Applies(actor) && (spellId == 54274 || spellId == 54276 || spellId == 54277 ||
+        spellId == 71162 || spellId == 71165))
+        if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
+        {
+            static thread_local std::map<uint32, SpellProcEntry> chargedCastProcs;
+            auto& adjusted = chargedCastProcs[spellId];
+            adjusted = *original;
+            if (spellId == 71162 || spellId == 71165)
+            {
+                adjusted.SpellFamilyMask[0] |= 1;
+                adjusted.SpellFamilyMask[2] |= 256;
+                adjusted.AttributesMask &= ~uint32(PROC_ATTR_REQ_SPELLMOD);
+            }
+            else
+                adjusted.SpellFamilyMask[0] |= 0x00000080;
+            return &adjusted;
+        }
+
+    if (AscensionFreePick::Applies(actor) && (spellId == 47258 || spellId == 47259 || spellId == 47260) &&
+        GetSpellInfo(spellId))
+    {
+        static SpellProcEntry const backdraft = []
+        {
+            SpellProcEntry proc{};
+            proc.ProcFlags = PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG;
+            proc.SpellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+            proc.SpellPhaseMask = PROC_SPELL_PHASE_CAST;
+            proc.DisableEffectsMask = (1u << EFFECT_1) | (1u << EFFECT_2);
+            proc.Chance = 100;
+            return proc;
+        }();
+        return &backdraft;
+    }
+
     if (AscensionFreePick::Applies(actor) && GetSpellTwinSource(spellId) == 16305)
         if (SpellProcEntry const* original = GetSpellProcEntry(spellId, false))
         {
@@ -1555,6 +1599,11 @@ bool SpellMgr::CanSpellTriggerProcOnEvent(SpellProcEntry const& procEntry, ProcE
             actor->GetExactDist(victim) <= 20.0f)
             return false;
     }
+    if (Player* player = eventInfo.GetActor() ? eventInfo.GetActor()->ToPlayer() : nullptr;
+        Area52Shadowseer::InnerFocusBlocks(player, eventInfo.GetSpellInfo(), eventInfo.GetProcSpell()))
+        for (uint32 source : {63730u, 63733u, 63737u, 63731u, 63734u, 63735u})
+            if (&procEntry == GetSpellProcEntry(source))
+                return false;
     // proc type doesn't match
     if (!(eventInfo.GetTypeMask() & procEntry.ProcFlags))
         return false;

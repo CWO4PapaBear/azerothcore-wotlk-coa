@@ -4395,7 +4395,8 @@ SpellMissInfo Unit::MagicSpellHitResult(Unit* victim, SpellInfo const* spellInfo
 
     if (AscensionFreePick::Applies(ToPlayer()) &&
         (spellInfo->Id == 15487 || spellInfo->Id == 2139 || spellInfo->Id == 118 ||
-            spellInfo->Id == 12824 || spellInfo->Id == 12825 || spellInfo->Id == 12826))
+            spellInfo->Id == 12824 || spellInfo->Id == 12825 || spellInfo->Id == 12826 ||
+            spellInfo->Id == 5782 || spellInfo->Id == 6213 || spellInfo->Id == 6215))
         return SPELL_MISS_NONE;
 
     if (AscensionFreePick::Applies(ToPlayer()) && spellInfo->SpellFamilyName == SPELLFAMILY_HUNTER &&
@@ -7590,6 +7591,16 @@ SpellSchoolMask RoothoundBiteSchool(uint32 id)
     return SPELL_SCHOOL_MASK_NONE;
 }
 
+uint32 CountShadowBiteDots(Unit const* victim, ObjectGuid owner)
+{
+    uint32 count = 0;
+    for (AuraType type : {SPELL_AURA_PERIODIC_DAMAGE, SPELL_AURA_PERIODIC_DAMAGE_PERCENT, SPELL_AURA_PERIODIC_LEECH})
+        for (AuraEffect const* effect : victim->GetAuraEffectsByType(type))
+            if (effect->GetCasterGUID() == owner && (effect->GetSpellInfo()->GetSchoolMask() & SPELL_SCHOOL_MASK_SHADOW))
+                ++count;
+    return count;
+}
+
 uint32 CountRoothoundDots(Unit const* victim, ObjectGuid owner, SpellSchoolMask school)
 {
     uint32 count = 0;
@@ -10537,13 +10548,17 @@ float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, Da
         if (!(*i)->IsAffectedOnSpell(spellProto))
             continue;
 
+        bool const area52Embrace = AscensionFreePick::Applies(ToPlayer()) &&
+            ((*i)->GetId() == 47198 || (*i)->GetId() == 47199 || (*i)->GetId() == 47200);
+
         switch ((*i)->GetMiscValue())
         {
             case 6917: // Death's Embrace
             case 6926:
             case 6928:
                 {
-                    if (victim->HasAuraState(AURA_STATE_HEALTHLESS_35_PERCENT, spellProto, this))
+                    if (area52Embrace ? !victim->HealthAbovePct(35) :
+                        victim->HasAuraState(AURA_STATE_HEALTHLESS_35_PERCENT, spellProto, this))
                         AddPct(DoneTotalMod, (*i)->GetAmount());
                     break;
                 }
@@ -10581,7 +10596,8 @@ float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, Da
             case 6916: // Death's Embrace
             case 6925:
             case 6927:
-                if (HasAuraState(AURA_STATE_HEALTHLESS_20_PERCENT, spellProto, this))
+                if (area52Embrace ? !HealthAbovePct(20) :
+                    HasAuraState(AURA_STATE_HEALTHLESS_20_PERCENT, spellProto, this))
                     AddPct(DoneTotalMod, (*i)->GetAmount());
                 break;
             case 5481: // Starfire Bonus
@@ -10619,6 +10635,10 @@ float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, Da
                     break;
                 }
             // Twisted Faith
+            case 7378:
+                if (!AscensionFreePick::Applies(ToPlayer()))
+                    break;
+                [[fallthrough]];
             case 7377:
                 {
                     if (victim->GetAuraEffect(SPELL_AURA_PERIODIC_DAMAGE, SPELLFAMILY_PRIEST, 0x8000, 0, 0, GetGUID()))
@@ -10702,10 +10722,13 @@ float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, Da
                         AddPct(DoneTotalMod, aurEff->GetAmount());
 
                 // Twisted Faith - Mind Flay part
-                if (AuraEffect* aurEff = GetAuraEffect(SPELL_AURA_OVERRIDE_CLASS_SCRIPTS, SPELLFAMILY_PRIEST, 2848, 1))
-                    // Increase Mind Flay damage if Shadow Word: Pain present on target
-                    if (victim->GetAuraEffect(SPELL_AURA_PERIODIC_DAMAGE, SPELLFAMILY_PRIEST, 0x8000, 0, 0, GetGUID()))
-                        AddPct(DoneTotalMod, aurEff->GetAmount());
+                if (!AscensionFreePick::Applies(ToPlayer()))
+                {
+                    if (AuraEffect* aurEff = GetAuraEffect(SPELL_AURA_OVERRIDE_CLASS_SCRIPTS, SPELLFAMILY_PRIEST, 2848, 1))
+                        // Increase Mind Flay damage if Shadow Word: Pain present on target
+                        if (victim->GetAuraEffect(SPELL_AURA_PERIODIC_DAMAGE, SPELLFAMILY_PRIEST, 0x8000, 0, 0, GetGUID()))
+                            AddPct(DoneTotalMod, aurEff->GetAmount());
+                }
             }
             // Smite
             else if (spellProto->SpellFamilyFlags[0] & 0x80)
@@ -10769,13 +10792,19 @@ float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, Da
             // Drain Soul - increased damage for targets under 25 % HP
             if (spellProto->SpellFamilyFlags[0] & 0x00004000)
                 if (!victim->HealthAbovePct(25))
-                    DoneTotalMod *= 4;
+                    DoneTotalMod *= AscensionFreePick::Applies(ToPlayer()) && victim->IsPlayer() ? 3 : 4;
             // Shadow Bite (15% increase from each dot)
             if (spellProto->SpellFamilyFlags[1] & 0x00400000 && IsPet())
             {
                 SpellSchoolMask school = RoothoundBiteSchool(spellProto->Id);
-                uint32 count = school ? CountRoothoundDots(victim, GetOwnerGUID(), school)
-                    : victim->GetDoTsByCaster(GetOwnerGUID());
+                uint32 count = 0;
+                if (school)
+                    count = CountRoothoundDots(victim, GetOwnerGUID(), school);
+                else if (AscensionFreePick::Applies(GetOwner() ? GetOwner()->ToPlayer() : nullptr) &&
+                    sSpellMgr->GetFirstSpellInChain(sSpellMgr->GetSpellTwinSource(spellProto->Id)) == 54049)
+                    count = CountShadowBiteDots(victim, GetOwnerGUID());
+                else
+                    count = victim->GetDoTsByCaster(GetOwnerGUID());
                 if (count)
                     AddPct(DoneTotalMod, 15 * count);
             }
@@ -11599,8 +11628,6 @@ int32 Unit::SpellBaseDamageBonusDone(SpellSchoolMask schoolMask)
     {
         // Base value
         genericSpellPower += ToPlayer()->GetBaseSpellPowerBonus();
-        if (AscensionFreePick::Applies(ToPlayer()) && HasAura(84866))
-            DoneAdvertisedBenefit += genericSpellPower;
         DoneAdvertisedBenefit += ToPlayer()->GetBaseSpellDamageBonus();
 
         // Damage bonus from stats
@@ -11623,6 +11650,9 @@ int32 Unit::SpellBaseDamageBonusDone(SpellSchoolMask schoolMask)
             DoneAdvertisedBenefit = int32(std::clamp<int64>(int64(DoneAdvertisedBenefit) * 7 / 4,
                 std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
     }
+    if (IsPlayer() && AscensionFreePick::Applies(ToPlayer()) && HasAura(84866))
+        return int32(std::clamp<int64>(int64(DoneAdvertisedBenefit) + int64(genericSpellPower) * 2,
+            std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
     return DoneAdvertisedBenefit + genericSpellPower;
 }
 
@@ -12201,11 +12231,15 @@ float Unit::SpellPctHealingModsDone(Unit* victim, SpellInfo const* spellProto, D
     // Healing done percent
     if (includeHealingDonePct)
     {
-        if (AscensionFreePick::Applies(ToPlayer()) && !(spellProto->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY))
-            DoneTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_DONE_PERCENT, [](AuraEffect const* effect)
+        if (AscensionFreePick::Applies(ToPlayer()))
+            DoneTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_DONE_PERCENT,
+                [spellProto](AuraEffect const* effect)
             {
                 uint32 const id = effect->GetId();
-                return id != 33142 && id != 33145 && id != 33146;
+                uint32 const school = spellProto->GetSchoolMask();
+                if ((id == 33142 || id == 33145 || id == 33146) && !(school & SPELL_SCHOOL_MASK_HOLY))
+                    return false;
+                return (id != 33186 && id != 33190) || (school & (SPELL_SCHOOL_MASK_HOLY | SPELL_SCHOOL_MASK_SHADOW));
             });
         else
             DoneTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_DONE_PERCENT);

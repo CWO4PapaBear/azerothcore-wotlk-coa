@@ -2781,7 +2781,12 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
     CallScriptBeforeHitHandlers(missInfo);
 
     //Spells with this flag cannot trigger if effect is casted on self
-    bool canEffectTrigger = !m_spellInfo->HasAttribute(SPELL_ATTR3_SUPPRESS_CASTER_PROCS) && unitTarget->CanProc() && (CanExecuteTriggersOnHit(mask) || missInfo == SPELL_MISS_IMMUNE2);
+    uint64 const fearWardMechanics = (1ULL << MECHANIC_FEAR) | (1ULL << MECHANIC_HORROR) |
+        (1ULL << MECHANIC_TURN);
+    bool const area52FearWard = AscensionFreePick::Enabled() && missInfo == SPELL_MISS_IMMUNE &&
+        unitTarget->HasAura(6346) && (m_spellInfo->GetAllEffectsMechanicMask() & fearWardMechanics);
+    bool canEffectTrigger = !m_spellInfo->HasAttribute(SPELL_ATTR3_SUPPRESS_CASTER_PROCS) &&
+        unitTarget->CanProc() && (CanExecuteTriggersOnHit(mask) || missInfo == SPELL_MISS_IMMUNE2 || area52FearWard);
     bool reflectedSpell = missInfo == SPELL_MISS_REFLECT;
     Unit* reflectionSource = nullptr;
     Unit* spellHitTarget = nullptr;
@@ -2862,7 +2867,8 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
             for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
                 // If at least one effect negative spell is negative hit
                 // Xinef: if missInfo is immune state check all effects to properly determine positiveness of spell
-                if ((missInfo == SPELL_MISS_IMMUNE2 || (mask & (1 << i))) && !m_spellInfo->IsPositiveEffect(i))
+                if ((missInfo == SPELL_MISS_IMMUNE2 || area52FearWard || (mask & (1 << i))) &&
+                    !m_spellInfo->IsPositiveEffect(i))
                 {
                     positive = false;
                     break;
@@ -3713,9 +3719,11 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
     }
 
     //Prevent casting at cast another spell (ServerSide check)
-    if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_CAST_IN_PROGRESS) &&
+    bool const area52ShimmerChannel = m_spellInfo->Id == 760216 && AscensionFreePick::Applies(m_caster->ToPlayer()) &&
+        m_caster->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (area52ShimmerChannel || (!HasTriggeredCastFlag(TRIGGERED_IGNORE_CAST_IN_PROGRESS) &&
         !m_caster->CanCastDuringChannel(m_spellInfo) &&
-        m_caster->IsNonMeleeSpellCast(false, true, true, m_spellInfo->Id == 75) && m_cast_count)
+        m_caster->IsNonMeleeSpellCast(false, true, true, m_spellInfo->Id == 75) && m_cast_count))
     {
         SendCastResult(SPELL_FAILED_SPELL_IN_PROGRESS);
         finish(false);
@@ -4107,6 +4115,17 @@ void Spell::_cast(bool skipCheck)
 
     if (modOwner)
         modOwner->SetSpellModTakingSpell(this, true);
+
+    if (Player* player = m_caster->ToPlayer(); AscensionFreePick::Applies(player) &&
+        !IsTriggered() && player->MatchesSpellInteraction(m_spellInfo->Id, 8092) &&
+        player->HasAura(965738, player->GetGUID()))
+    {
+        SetScriptValue(965738, 30);
+    }
+
+    if (Player* player = m_caster->ToPlayer(); AscensionFreePick::Applies(player) &&
+        !IsTriggered() && player->HasAura(14751, player->GetGUID()))
+        SetScriptValue(14751, 1);
 
     if (!_spellTargetsSelected)
         SelectSpellTargets();
@@ -6260,11 +6279,17 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
         return result;
     };
 
+    if (Player* player = m_caster->ToPlayer(); AscensionFreePick::Applies(player))
+        if (Unit* target = m_targets.GetUnitTarget(); target && !player->IsFriendlyTo(target) &&
+            player->MatchesSpellInteraction(m_spellInfo->Id, 527))
+            return traceStanceCast(SPELL_FAILED_BAD_TARGETS, __LINE__);
+
     if (Player* player = m_caster->ToPlayer(); AscensionFreePick::Applies(player) && !player->HasAura(84867))
         if (Unit* target = m_targets.GetUnitTarget(); target && target != player && player->IsFriendlyTo(target))
             if (Battleground const* bg = player->GetBattleground(); bg && bg->isArena() &&
                 (bg->GetArenaType() == ARENA_TYPE_2v2 || bg->GetArenaType() == ARENA_TYPE_3v3) &&
-                player->MatchesSpellInteraction(m_spellInfo->Id, 527))
+                (player->MatchesSpellInteraction(m_spellInfo->Id, 527) ||
+                 player->MatchesSpellInteraction(m_spellInfo->Id, 4987)))
                 return traceStanceCast(SPELL_FAILED_BAD_TARGETS, __LINE__);
 
     if ((m_spellInfo->Id == 698 || m_spellInfo->Id == 61993 || m_spellInfo->Id == 23598 ||
@@ -9877,6 +9902,14 @@ void Spell::TriggerGlobalCooldown()
         else if (gcd > MAX_GCD)
             gcd = MAX_GCD;
     }
+
+    if (Player* player = m_caster->ToPlayer(); AscensionFreePick::Applies(player) &&
+        player->HasActiveSpell(12501) && player->HasAura(12501) &&
+        (player->MatchesSpellInteraction(m_spellInfo->Id, 86397) ||
+            player->MatchesSpellInteraction(m_spellInfo->Id, 86401) ||
+            player->MatchesSpellInteraction(m_spellInfo->Id, 1436397) ||
+            player->MatchesSpellInteraction(m_spellInfo->Id, 1436401)))
+        gcd = 0;
 
     gcd = AscensionFreePick::ApplyAgileStrikes(m_caster, m_spellInfo, gcd);
 

@@ -39,6 +39,7 @@
 #include "../../../coa/Area52WalletBoundReserveDatabase.h"
 #include "../../../coa/Area52Steward.h"
 #include "../../../coa/Area52SupplementalSpellMods.h"
+#include "../../../coa/Area52Shadowseer.h"
 #include "../../../coa/AscensionClassMechanics.h"
 #include "AscensionQuestMarkers.h"
 #include "AccountMgr.h"
@@ -10950,17 +10951,32 @@ bool Player::IsAffectedBySpellmod(SpellInfo const* spellInfo, SpellModifier* mod
 
     if (AscensionFreePick::Applies(this))
     {
+        uint32 const modifierSource = sSpellMgr->GetSpellTwinSource(mod->spellId);
+        if ((modifierSource == 63731 || modifierSource == 63734 || modifierSource == 63735) &&
+            Area52Shadowseer::InnerFocusBlocks(const_cast<Player*>(this), spellInfo, spell))
+            return false;
         if (mod->spellId == 17322 || mod->spellId == 17323 || mod->spellId == 817323 ||
             mod->spellId == 16819 || mod->spellId == 16820 || mod->spellId == 816819)
         {
-            if (mod->op != SPELLMOD_RANGE || !spellInfo->RangeEntry || spellInfo->RangeEntry->RangeMax[0] <= 0 ||
-                (!spellInfo->IsChanneled() && !spellInfo->CalcCastTime()))
+            if (mod->op != SPELLMOD_RANGE || !spellInfo->RangeEntry || spellInfo->RangeEntry->RangeMax[0] <= 0)
+                return false;
+            bool hasCastTime = spellInfo->CalcCastTime() != 0;
+            if (!hasCastTime && (mod->spellId == 17322 || mod->spellId == 17323 || mod->spellId == 817323))
+                for (SpellModifier* castMod : m_spellMods[SPELLMOD_CASTING_TIME])
+                    if (castMod->type == SPELLMOD_FLAT && castMod->value > 0 &&
+                        IsAffectedBySpellmod(spellInfo, castMod, nullptr))
+                    {
+                        hasCastTime = true;
+                        break;
+                    }
+            if (!spellInfo->IsChanneled() && !hasCastTime)
                 return false;
             if (Area52Holy::DamagingSpell(spellInfo))
                 return true;
             // Some damaging channels deal their damage through a periodic trigger.
             for (auto const& effect : spellInfo->Effects)
                 if (effect.ApplyAuraName == SPELL_AURA_PERIODIC_TRIGGER_SPELL ||
+                    effect.ApplyAuraName == SPELL_AURA_PERIODIC_TRIGGER_SPELL_WITH_VALUE ||
                     effect.Effect == SPELL_EFFECT_TRIGGER_SPELL || effect.Effect == SPELL_EFFECT_TRIGGER_MISSILE)
                     if (SpellInfo const* child = sSpellMgr->GetSpellInfo(effect.TriggerSpell))
                         if (Area52Holy::DamagingSpell(child))
@@ -11081,11 +11097,16 @@ void Player::ApplyTargetedSpellModTrackingDamage(uint32 spellId, SpellModOp op, 
         if (temporaryPet && mod->ownerAura && mod->ownerAura->IsUsingCharges())
             return;
 
+        bool const backdraftShadowburn = mod->op == SPELLMOD_CASTING_TIME && mod->type == SPELLMOD_PCT &&
+            (mod->spellId == 54274 || mod->spellId == 54276 || mod->spellId == 54277) &&
+            AscensionFreePick::Applies(this) && MatchesSpellInteraction(spellId, 17877);
+
         // skip if already instant or cost is free; a flat cast time increase can still give an instant spell a cast
         // time (Templar Holy Light makes the instant Benediction a 1.5 sec cast)
         if (mod->op == SPELLMOD_CASTING_TIME || mod->op == SPELLMOD_COST)
             if (((float)basevalue + (float)basevalue * (totalmul - 1.0f) + (float)totalflat) <= 0 &&
-                !(mod->op == SPELLMOD_CASTING_TIME && mod->type == SPELLMOD_FLAT && mod->value > 0))
+                !(mod->op == SPELLMOD_CASTING_TIME && mod->type == SPELLMOD_FLAT && mod->value > 0) &&
+                !backdraftShadowburn)
                 return;
 
         if (mod->type == SPELLMOD_FLAT)
@@ -11121,7 +11142,7 @@ void Player::ApplyTargetedSpellModTrackingDamage(uint32 spellId, SpellModOp op, 
                     case 16757: case 16758: case 816758: // Arctic Reach
                     case 28999: case 29000: case 829000: // Elemental Reach
                     case 829003: case 829009: case 829015: case 829024: // Spell Reach
-                        similarRange = std::max(similarRange, flatValue);
+                        similarRange += std::max(0, flatValue);
                         break;
                 }
             totalflat += flatValue;
@@ -11140,7 +11161,7 @@ void Player::ApplyTargetedSpellModTrackingDamage(uint32 spellId, SpellModOp op, 
             }
 
             // skip percent mods for null basevalue (most important for spell mods with charges)
-            if (basevalue == T(0) || totalmul == 0.0f)
+            if ((basevalue == T(0) && !backdraftShadowburn) || totalmul == 0.0f)
                 return;
 
             // special case (skip > 10sec spell casts for instant cast setting)
@@ -11341,7 +11362,13 @@ void Player::AddSpellMod(SpellModifier* mod, bool apply)
     {
         SpellInfo const* candidateInfo = sSpellMgr->GetSpellInfo(candidate->spellId);
         if (!useAscensionSpellModifierLayout || (candidateInfo && candidateInfo->SpellFamilyName == family))
-            return candidate->mask;
+        {
+            flag96 mask = candidate->mask;
+            if (useAscensionSpellModifierLayout && family == SPELLFAMILY_WARLOCK && candidate->type == SPELLMOD_PCT &&
+                Area52Shadowseer::BackdraftClientTarget(this, candidate->spellId, uint32(candidate->op)))
+                mask[0] |= 0x00000080;
+            return mask;
+        }
         if (AscensionFreePick::Applies(this))
             for (auto const& supplemental : Area52SupplementalSpellMods::Entries)
                 if (candidate->spellId == supplemental.Modifier && uint32(candidate->op) == supplemental.Operation &&

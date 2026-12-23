@@ -1,0 +1,17 @@
+struct ReturnSpell{int effectHandleMode=SPELL_EFFECT_HANDLE_LAUNCH_TARGET,damage=0,m_damage=0,m_damageBeforeTakenMods=0;unsigned m_originalCasterGUID=1;Unit*m_originalCaster=nullptr,*m_caster=nullptr,*unitTarget=nullptr;SpellInfo const*m_spellInfo=nullptr;void EffectHeal(int);};
+@HEAL@
+void RunHeal(SpellInfo const&info){Unit owner,target;owner.health=target.health=10000;ReturnSpell spell;spell.m_originalCaster=spell.m_caster=&owner;spell.unitTarget=&target;spell.m_spellInfo=&info;for(int amount:{0,1,1000,100000})for(float sp:{0.f,1000.f,100000.f}){owner.sp=sp;target.taken=1;spell.damage=amount;spell.m_damage=spell.m_damageBeforeTakenMods=0;spell.EffectHeal(0);assert(spell.m_damage==-amount&&spell.m_damageBeforeTakenMods==-amount);assert(owner.SpellHealingBonusDone(&target,&info,amount,HEAL,0,2)==unsigned(amount));}spell.damage=1000;target.taken=.5;spell.m_damage=0;spell.EffectHeal(0);assert(spell.m_damage==-500);target.taken=2;spell.m_damage=0;spell.EffectHeal(0);assert(spell.m_damage==-2000);target.taken=1;spell.m_damage=0;target.alive=false;spell.EffectHeal(0);assert(!spell.m_damage);target.alive=true;spell.m_originalCaster=nullptr;spell.EffectHeal(0);assert(!spell.m_damage);spell.m_originalCaster=&owner;spell.effectHandleMode=0;spell.EffectHeal(0);assert(!spell.m_damage);spell.effectHandleMode=SPELL_EFFECT_HANDLE_LAUNCH_TARGET;spell.damage=-1;spell.EffectHeal(0);assert(!spell.m_damage);}
+struct ScriptSpell{int32 m_damage=0;};
+struct SpellScript{ScriptSpell*m_spell;bool hook=true;bool IsInTargetHook()const{return hook;}int32 GetHitDamage();};
+@GETTER@
+struct SnapshotEffect{int amount=100;int GetAmount()const{return amount;}void SetAmount(int value){amount=value;}};
+struct SnapshotAura{SnapshotEffect effect;bool present=true;SnapshotEffect*GetEffect(unsigned){return present?&effect:nullptr;}};
+struct Hit:SpellScript{SnapshotAura*hit=nullptr;SnapshotAura*GetHitAura(){return hit;}@HIT@};
+struct ReturnUnit{unsigned casts=0,spell=0,guid=0;int amount=0;void CastCustomSpell(ReturnUnit*target,unsigned id,int*value,void*,void*,bool triggered,void*,SnapshotEffect const*,unsigned source){assert(triggered&&target);++target->casts;target->spell=id;target->amount=*value;target->guid=source;}};
+struct TwinManager{unsigned GetSpellTwinSource(unsigned id){return id==1148181?48181:id;}}twins;
+#undef sSpellMgr
+#define sSpellMgr (&twins)
+constexpr unsigned SPELL_WARLOCK_HAUNT_HEAL=48210,SPELL_WARLOCK_HAUNT_HEAL_REBORN=1148210;
+using AuraEffectHandleModes=unsigned;
+struct Remove{ReturnUnit*caster,*target;unsigned id=48181;ReturnUnit*GetCaster(){return caster;}ReturnUnit*GetTarget(){return target;}unsigned GetId()const{return id;}unsigned GetCasterGUID()const{return 7;}@REMOVE@};
+int main(){@CASES@ ScriptSpell spell;Hit hit;hit.m_spell=&spell;SnapshotAura aura;hit.hit=&aura;ReturnUnit owner,target;Remove remove{&owner,&target};for(unsigned rank:{48181u,59161u,59163u,59164u})for(int damage:{0,1,1000,100000}){remove.id=rank;aura.effect.amount=100;spell.m_damage=damage;hit.HandleAfterHit();assert(aura.effect.amount==damage);unsigned n=owner.casts;remove.HandleRemove(&aura.effect,0);assert(owner.casts==n+1&&owner.amount==damage&&owner.spell==48210&&owner.guid==7);}unsigned n=owner.casts;remove.caster=nullptr;remove.HandleRemove(&aura.effect,0);assert(owner.casts==n);remove.caster=&owner;remove.id=1148181;remove.HandleRemove(&aura.effect,0);assert(owner.spell==1148210);hit.hit=nullptr;hit.HandleAfterHit();hit.hit=&aura;aura.present=false;hit.HandleAfterHit();aura.present=true;hit.hook=false;assert(hit.GetHitDamage()==0);}

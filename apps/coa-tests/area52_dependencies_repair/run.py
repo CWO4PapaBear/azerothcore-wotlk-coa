@@ -17,6 +17,7 @@ int main()
 {
     using namespace Area52Dependency;
     assert(NightfallSource(172) && NightfallSource(689) && NightfallSource(1120) && NightfallSource(47897));
+    assert(NightfallSource(47960));
     assert(!NightfallSource(686) && !NightfallSource(348));
     assert(HotStreakSource(133) && HotStreakSource(2136) && HotStreakSource(2948));
     assert(HotStreakSource(44457) && HotStreakSource(44461) && HotStreakSource(44614));

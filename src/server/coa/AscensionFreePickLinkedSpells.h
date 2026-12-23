@@ -10,7 +10,8 @@ struct LinkedSpellGroup
     std::uint32_t Parent;
     std::array<std::uint32_t, 6> Children;
 };
-inline constexpr std::array<LinkedSpellGroup, 23> LinkedSpellGroups = {{
+inline constexpr std::array<LinkedSpellGroup, 24> LinkedSpellGroups = {{
+    {48018, {48020}},
     {59672, {47241, 50581, 59671, 54785, 50589}}, // Demon form and its four form-restricted abilities.
     {2842, {208679, 203408, 205761, 202823, 2013219, 2026785}},
     {33917, {33876, 33878}},

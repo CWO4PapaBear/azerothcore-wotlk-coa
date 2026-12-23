@@ -1,6 +1,7 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
 #include "AscensionDummyFixes.h"
+#include "AscensionFreePick.h"
 #include "AllSpellScript.h"
 #include "CellImpl.h"
 #include "DBCStores.h"
@@ -27,6 +28,8 @@
 
 namespace
 {
+bool DarkEmbraceRegistered = false;
+
 constexpr uint32 WARLOCK_DRAIN_LIFE_FLAG = 0x00000008;
 constexpr uint32 WARLOCK_RAIN_OF_FIRE_FLAG = 0x00000020;
 constexpr uint32 WARLOCK_INCINERATE_FLAG_1 = 0x00000040;
@@ -836,6 +839,9 @@ class spell_dummyfix_warlock_soul_harvest : public AuraScript
     void HandleApply(AuraEffect const* , AuraEffectHandleModes )
     {
         Unit* warlock = GetTarget();
+        if (GetId() == 86395 && AscensionFreePick::Applies(warlock->ToPlayer()))
+            return;
+
         std::size_t const kinds = GetId() == 86395 ? SOUL_HARVEST_DOTS.size() : 3;
         std::list<Unit*> enemies;
         Acore::AnyUnfriendlyUnitInObjectRangeCheck check(warlock, warlock, SOUL_HARVEST_RANGE);
@@ -1061,7 +1067,7 @@ class dummyfix_warlock_unit_hooks : public UnitScript
 public:
     dummyfix_warlock_unit_hooks() : UnitScript("dummyfix_warlock_unit_hooks", true,
         { UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN, UNITHOOK_MODIFY_PERIODIC_DAMAGE_AURAS_TICK, UNITHOOK_ON_AURA_REMOVE,
-          UNITHOOK_ON_DAMAGE }) { }
+          UNITHOOK_ON_DAMAGE }) { DarkEmbraceRegistered = true; }
 
     void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
     {
@@ -1185,6 +1191,12 @@ void ApplyAscensionDummyFixWarlockContracts(SpellInfo* spellInfo)
         default:
             break;
     }
+}
+
+bool HasArea52DarkEmbraceHandlers()
+{
+    return DarkEmbraceRegistered && std::count_if(TARGET_AURA_BONUSES.begin(), TARGET_AURA_BONUSES.end(),
+        [](TargetAuraBonus const& bonus) { return bonus.Aura == 966092; }) == 4;
 }
 
 void AddAscensionDummyFixWarlockScripts()

@@ -642,6 +642,9 @@ public:
     {
         if (info->Id == SPELL_TAIL_SWEEP)
             info->AttributesEx3 &= ~SPELL_ATTR3_ONLY_ON_PLAYER;
+        else if (AscensionFreePick::Enabled() &&
+            (std::find(SOOTHING_KISS.begin(), SOOTHING_KISS.end(), info->Id) != SOOTHING_KISS.end() || info->Id == 27275))
+            info->DurationEntry = sSpellDurationStore.LookupEntry(1);
         else if (std::find(SOOTHING_KISS.begin(), SOOTHING_KISS.end(), info->Id) != SOOTHING_KISS.end() &&
             !info->DurationEntry)
             info->DurationEntry = sSpellDurationStore.LookupEntry(DURATION_UNTIL_CANCELLED);

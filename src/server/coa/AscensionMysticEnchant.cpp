@@ -1,4 +1,5 @@
 #include "Area52PetMystics.h"
+#include "Area52SupplementalSpellMods.h"
 #include "NamedClientTransport.h"
 #include "Area52TrickShots.h"
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
@@ -16,6 +17,7 @@
 #include "Area52BuildProtocol.h"
 #include "Area52ActiveBuild.h"
 #include "AscensionMysticSpellGrants.h"
+#include "AscensionSummonedEffects.h"
 #include "AscensionFreePick.h"
 #include "AscensionCompatOpcodes.h"
 #include "AscensionCoAConfig.h"
@@ -55,6 +57,7 @@
 using namespace Acore::ChatCommands;
 
 bool HasArea52EpicEquipmentHandlers(uint32 spell);
+bool HasArea52DarkEmbraceHandlers();
 bool HasArea52WindHandlers(uint32 spell);
 bool HasArea52WhiteWalkerHandlers(uint32 spell);
 bool HasArea52HopliteHandlers(uint32 spell);
@@ -115,6 +118,8 @@ namespace AscensionMysticEnchant { bool HasIndependentGrant(Player const*, std::
 #include "Area52BeastShot.inc"
 #include "Area52Carnage.inc"
 #include "Area52Ursoc.inc"
+#include "Area52Shadowseer.inc"
+#include "Area52ShadowseerSpells.inc"
 
 bool HasArea52TwilightHandlers()
 {
@@ -418,7 +423,8 @@ void Synchronize(Player* player)
     for (auto const& grant : SpellGrants)
     {
         bool const enabled = GrantsActive(player, grant.Enchant) &&
-            ((grant.Enchant != 997115 && grant.Enchant != 997047 && grant.Enchant != 954044 &&
+            ((grant.Enchant != 92556 && grant.Enchant != 997115 && grant.Enchant != 997047 &&
+                grant.Enchant != 954044 &&
                 grant.Enchant != 979113 && grant.Enchant != 983035) || state->Applied.contains(grant.Enchant)) &&
             ((grant.Enchant != 977831 && grant.Enchant != 982330 && grant.Enchant != 997047 &&
                 grant.Enchant != 978232 && grant.Enchant != 997082 && grant.Enchant != 978236) ||
@@ -1000,6 +1006,26 @@ void LoadConnections()
         if (entry.Quality < 2 || entry.Quality > 5 || !info || !info->IsPassive() ||
             info->HasAttribute(SPELL_ATTR0_CU_FORCE_AURA_SAVING))
             continue;
+        if (spell == 92556)
+        {
+            auto const* creature = sObjectMgr->GetCreatureTemplate(80624);
+            auto creatureScript = sObjectMgr->GetScriptId("npc_ascension_summoned_effect");
+            auto script = sObjectMgr->GetScriptId("spell_ascension_summoned_effect_summon");
+            auto [begin, end] = sObjectMgr->GetSpellScriptsBounds(92560);
+            if (creature && creatureScript && creature->ScriptID == creatureScript &&
+                AscensionSummonedEffects::Find(92560, 80624, false) && sSpellMgr->GetSpellInfo(92560) &&
+                script && ScriptRegistry<SpellScriptLoader>::GetScriptById(script) &&
+                std::any_of(begin, end, [script](auto const& row) { return row.second == script; }))
+                Connected.emplace(spell, 1);
+            continue;
+        }
+        if (spell == Area52Shadowseer::Pure || spell == Area52Shadowseer::Mindburn ||
+            spell == Area52Shadowseer::Dusk || spell == 966092)
+        {
+            if (Area52Shadowseer::Ready(spell))
+                Connected.emplace(spell, spell == 966092 ? 3 : 1);
+            continue;
+        }
         if (spell == 951268)
         {
             if (info->SpellFamilyName == SPELLFAMILY_DRUID && info->SpellIconID == 2859 &&
@@ -1539,6 +1565,7 @@ public:
     }
     void OnPlayerLearnSpell(Player* player, uint32 spell) override
     {
+        Area52Shadowseer::Synchronize(player);
         if (Area52Carnage::Relevant(spell))
             Synchronize(player);
         if (spell == Area52Arcanist::Meteor || spell == 33831 || spell == 6117 || IsRangedEnchantPrerequisite(spell) ||
@@ -1552,6 +1579,7 @@ public:
     }
     void OnPlayerForgotSpell(Player* player, uint32 spell) override
     {
+        Area52Shadowseer::Synchronize(player);
         if (Area52Carnage::Relevant(spell))
             Synchronize(player);
         if (spell == Area52Arcanist::Meteor || spell == 33831 || spell == 6117 || IsRangedEnchantPrerequisite(spell) ||
@@ -1572,6 +1600,7 @@ public:
     }
     void OnPlayerUpdate(Player* player, uint32) override
     {
+        Area52Shadowseer::Synchronize(player);
         ProcessReorderRequest(player);
         ProcessScrollRequests(player);
         ClearInvalidDefiasBuffs(player);
@@ -2893,6 +2922,15 @@ void AddSC_AscensionMysticEnchant()
 {
     if (!Area52MysticRealm::UsesFreePickEngine())
         return;
+    RegisterSpellScript(spell_area52_fury_void);
+    RegisterSpellScript(aura_area52_darkness);
+    RegisterSpellScript(aura_area52_backdraft);
+    new area52_shadowseer_configuration();
+    new area52_shadowseer_metadata();
+    new area52_shadowseer_casts();
+    new area52_shadowseer_periodic();
+    new area52_shadowseer_pet_utility();
+    new area52_shadowseer_death_recoil();
     new area52_steward_metadata();
     new area52_locust_metadata();
     new area52_locust_casts();
