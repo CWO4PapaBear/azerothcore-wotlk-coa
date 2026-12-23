@@ -304,7 +304,8 @@ std::size_t FreeStableSlots(PetStable const& stable)
 }
 }
 
-char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t entry, bool creatureName)
+
+char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t entry, bool creatureName, uint32 abandon)
 {
     std::uint32_t const kind = CosmeticPetKind(tier);
     if (!kind)
@@ -323,6 +324,21 @@ char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t 
         return "APPLY_APPEARANCES_PET_SUMMON_SPELL_NOT_LEARNED";
     if (!player->HasSpell(spells.Dismiss))
         return "APPLY_APPEARANCES_PET_DISMISS_SPELL_NOT_LEARNED";
+
+    if (AscensionFreePick::Applies(player))
+    {
+        if (creature->type != kind || !sCreatureFamilyStore.LookupEntry(creature->family))
+            return "APPLY_APPEARANCES_BAD_CREATURE_TEMPLATE";
+        auto const* abilities = sSpellMgr->GetPetLevelupSpellList(creature->family);
+        if (!abilities || !std::any_of(abilities->begin(), abilities->end(), [player](auto const& ability)
+        {
+            auto const* info = sSpellMgr->GetSpellInfo(ability.second);
+            return ability.first <= player->GetLevel() && info && !info->IsPassive();
+        }))
+            return "APPLY_APPEARANCES_BAD_CREATURE_TEMPLATE";
+        // Reuse the transactional stable swap instead of deleting same-kind pets.
+        return SelectWardrobeBeast(player, entry, spells.Summon, spells.Dismiss, abandon);
+    }
 
     PetStable& stable = player->GetOrInitPetStable();
     Pet* out = player->GetPet();
@@ -378,7 +394,7 @@ char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t 
         "APPLY_APPEARANCES_BAD_CREATURE_ENTRY";
 }
 
-char const* SelectWardrobeBeast(Player* player, uint32 entry, uint32 summon, uint32 dismiss)
+char const* SelectWardrobeBeast(Player* player, uint32 entry, uint32 summon, uint32 dismiss, uint32 abandon)
 {
     auto const* creature = sObjectMgr->GetCreatureTemplate(entry);
     if (!creature || !creature->IsTameable(true))
@@ -431,8 +447,11 @@ char const* SelectWardrobeBeast(Player* player, uint32 entry, uint32 summon, uin
             wanted = i;
             break;
         }
+    if (abandon && (!AscensionFreePick::Applies(player) || !current || !stable.CurrentPet ||
+        stable.CurrentPet->PetNumber != abandon))
+        return "APPLY_APPEARANCES_UNKNOWN";
     auto park = wanted ? wanted : FreeStableSlot(stable);
-    if (stable.CurrentPet && !park)
+    if (!abandon && stable.CurrentPet && !park)
     {
         player->SendTameFailure(PET_TAME_TOO_MANY);
         return "APPLY_APPEARANCES_UNKNOWN";
@@ -451,7 +470,9 @@ char const* SelectWardrobeBeast(Player* player, uint32 entry, uint32 summon, uin
         stmt->SetData(2, number);
         tx->Append(stmt);
     };
-    if (previous)
+    if (abandon)
+        player->RemovePet(current, PET_SAVE_AS_DELETED, false, tx);
+    else if (previous)
     {
         auto mode = PetSaveMode(PET_SAVE_FIRST_STABLE_SLOT + *park);
         if (current)
@@ -483,7 +504,7 @@ char const* SelectWardrobeBeast(Player* player, uint32 entry, uint32 summon, uin
 
     if (loaded && CharacterDatabase.AsyncCommitTransaction(tx).m_future.get())
     {
-        if (previous)
+        if (previous && !abandon)
             stable.StabledPets[*park] = std::move(previous);
         return nullptr;
     }

@@ -14,7 +14,6 @@
 #include "Area52FeaturedMilestoneCollection.h"
 #include "Area52VanityPurchase.h"
 class Player;
-namespace AscensionTaming { char const* SelectWardrobeBeast(Player*, unsigned, unsigned, unsigned); }
 #include "Area52CacheOwnership.h"
 #include "Area52FeaturedCatalogEvents.h"
 #include "Area52FeaturedSet.h"
@@ -716,6 +715,14 @@ struct VanityInfo {
 };
 
 struct PlayerCollectionState {
+  struct Replacement {
+    uint32 Number = 0, Started = 0;
+    ObjectGuid PetGuid;
+    std::string Token;
+    std::array<uint32, APPEARANCE_CATEGORY_COUNT> Request{}, Before{};
+  } PendingPet;
+  std::string PetReply; // protected by _stateMutex
+
     bool CheckHeirloomCaches = false;
   uint32 AccountId = 0;
   std::unordered_set<uint32> CollectedAppearances;
@@ -7458,6 +7465,8 @@ static bool LoadsCollectionsForBot(Player *player) {
     for (uint32 row = 0; row < appearances.GetRecordCount(); ++row) {
       ClientDBC::Record record = appearances.GetRecord(row);
       uint32 appearanceId = record.GetUInt32(0);
+      if (Area52MysticRealm::UsesFreePickEngine() && appearanceId == 180021 && record.GetUInt32(1) == 918854 && record.GetUInt32(5) == 33)
+        continue;
       if (!appearanceId)
         continue;
 
@@ -7487,9 +7496,153 @@ static bool LoadsCollectionsForBot(Player *player) {
           appearance.Realms[realm] = record.GetUInt32(12 + realm) != 0;
       if (Area52MysticRealm::UsesFreePickEngine())
       {
+        uint32 companion = record.GetUInt32(8);
+        switch (appearanceId)
+        {
+            case 19009: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 76 && record.GetUInt32(1) == 603977) companion = 12969009; break;
+            case 47907: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 590015 && record.GetUInt32(1) == 123161) companion = 12997907; break;
+            case 47919: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 119589 && record.GetUInt32(1) == 600867) companion = 12997919; break;
+            case 47923: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 141052 && record.GetUInt32(1) == 1180684) companion = 12997923; break;
+            case 47924: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140097 && record.GetUInt32(1) == 1180683) companion = 12997924; break;
+            case 47925: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148342 && record.GetUInt32(1) == 1180860) companion = 12997925; break;
+            case 47945: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 222999 && record.GetUInt32(1) == 844513) companion = 12997945; break;
+            case 47980: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 80609 && record.GetUInt32(1) == 601021) companion = 12997980; break;
+            case 47992: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 50517 && record.GetUInt32(1) == 234628) companion = 12997992; break;
+            case 48004: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148384 && record.GetUInt32(1) == 1180756) companion = 12998004; break;
+            case 48053: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 80971 && record.GetUInt32(1) == 1180680) companion = 12998053; break;
+            case 48095: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 222300 && record.GetUInt32(1) == 844515) companion = 12998095; break;
+            case 48232: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 590024 && record.GetUInt32(1) == 123163) companion = 12998232; break;
+            case 48256: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148328 && record.GetUInt32(1) == 1180729) companion = 12998256; break;
+            case 48264: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 0 && record.GetUInt32(1) == 601740) companion = 12998264; break;
+            case 48272: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140893 && record.GetUInt32(1) == 1180738) companion = 12998272; break;
+            case 48284: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 590007 && record.GetUInt32(1) == 123162) companion = 12998284; break;
+            case 48295: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 80607 && record.GetUInt32(1) == 601019) companion = 12998295; break;
+            case 48297: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 222302 && record.GetUInt32(1) == 844516) companion = 12998297; break;
+            case 48331: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 117879 && record.GetUInt32(1) == 1180443) companion = 12998331; break;
+            case 48367: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 22347 && record.GetUInt32(1) == 601093) companion = 12998367; break;
+            case 48409: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 222301 && record.GetUInt32(1) == 844517) companion = 12998409; break;
+            case 48427: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 26792 && record.GetUInt32(1) == 601827) companion = 12998427; break;
+            case 48441: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 80972 && record.GetUInt32(1) == 1180289) companion = 12998441; break;
+            case 48458: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 217615 && record.GetUInt32(1) == 844514) companion = 12998458; break;
+            case 48598: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 24063 && record.GetUInt32(1) == 80812) companion = 12998598; break;
+            case 48608: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 28303 && record.GetUInt32(1) == 1777381) companion = 12998608; break;
+            case 48629: if (appearance.PrimaryCategory == 35 && record.GetUInt32(8) == 300157 && record.GetUInt32(1) == 400072) companion = 12998629; break;
+            case 48637: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 215721 && record.GetUInt32(1) == 1180231) companion = 12998637; break;
+            case 48738: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148385 && record.GetUInt32(1) == 1181260) companion = 12998738; break;
+            case 48739: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140738 && record.GetUInt32(1) == 1180603) companion = 12998739; break;
+            case 48764: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 200095 && record.GetUInt32(1) == 601735) companion = 12998764; break;
+            case 48778: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 50512 && record.GetUInt32(1) == 195593) companion = 12998778; break;
+            case 48820: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 80608 && record.GetUInt32(1) == 601020) companion = 12998820; break;
+            case 48835: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 35143 && record.GetUInt32(1) == 600999) companion = 12998835; break;
+            case 48836: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140824 && record.GetUInt32(1) == 1180689) companion = 12998836; break;
+            case 48876: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148383 && record.GetUInt32(1) == 1180739) companion = 12998876; break;
+            case 48883: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148331 && record.GetUInt32(1) == 1180736) companion = 12998883; break;
+            case 48948: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 141005 && record.GetUInt32(1) == 1180832) companion = 12998948; break;
+            case 48982: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148302 && record.GetUInt32(1) == 1180164) companion = 12998982; break;
+            case 48997: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140819 && record.GetUInt32(1) == 1180682) companion = 12998997; break;
+            case 49130: if (appearance.PrimaryCategory == 35 && record.GetUInt32(8) == 80977 && record.GetUInt32(1) == 87711) companion = 12999130; break;
+            case 49161: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 80978 && record.GetUInt32(1) == 600955) companion = 12999161; break;
+            case 49180: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140124 && record.GetUInt32(1) == 1180876) companion = 12999180; break;
+            case 49245: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 97825 && record.GetUInt32(1) == 601102) companion = 12999245; break;
+            case 49290: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140087 && record.GetUInt32(1) == 1180614) companion = 12999290; break;
+            case 49291: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140125 && record.GetUInt32(1) == 1180616) companion = 12999291; break;
+            case 49384: if (appearance.PrimaryCategory == 34 && record.GetUInt32(8) == 37862 && record.GetUInt32(1) == 139817) companion = 12999384; break;
+            case 49385: if (appearance.PrimaryCategory == 34 && record.GetUInt32(8) == 80905 && record.GetUInt32(1) == 139805) companion = 12999385; break;
+            case 49398: if (appearance.PrimaryCategory == 35 && record.GetUInt32(8) == 141214 && record.GetUInt32(1) == 1179021) companion = 12999398; break;
+            case 49409: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 80980 && record.GetUInt32(1) == 1180629) companion = 12999409; break;
+            case 49410: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 25707 && record.GetUInt32(1) == 601867) companion = 12999410; break;
+            case 49483: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140873 && record.GetUInt32(1) == 1180667) companion = 12999483; break;
+            case 49521: if (appearance.PrimaryCategory == 35 && record.GetUInt32(8) == 301421 && record.GetUInt32(1) == 89637) companion = 12999521; break;
+            case 49621: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 23232 && record.GetUInt32(1) == 80670) companion = 12999621; break;
+            case 49647: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140215 && record.GetUInt32(1) == 1180341) companion = 12999647; break;
+            case 49731: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 25748 && record.GetUInt32(1) == 80904) companion = 12999731; break;
+            case 49812: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 11000151 && record.GetUInt32(1) == 1777425) companion = 12999812; break;
+            case 49817: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140731 && record.GetUInt32(1) == 1180595) companion = 12999817; break;
+            case 49818: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148323 && record.GetUInt32(1) == 1180605) companion = 12999818; break;
+            case 49837: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 80984 && record.GetUInt32(1) == 1180643) companion = 12999837; break;
+            case 49845: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148326 && record.GetUInt32(1) == 1180727) companion = 12999845; break;
+            case 49847: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148327 && record.GetUInt32(1) == 1180728) companion = 12999847; break;
+            case 49849: if (appearance.PrimaryCategory == 34 && record.GetUInt32(8) == 80900 && record.GetUInt32(1) == 138255) companion = 12999849; break;
+            case 49857: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148321 && record.GetUInt32(1) == 1180602) companion = 12999857; break;
+            case 49858: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148332 && record.GetUInt32(1) == 1180737) companion = 12999858; break;
+            case 49859: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148322 && record.GetUInt32(1) == 1180604) companion = 12999859; break;
+            case 49860: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148319 && record.GetUInt32(1) == 1180598) companion = 12999860; break;
+            case 49861: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148318 && record.GetUInt32(1) == 1180597) companion = 12999861; break;
+            case 49919: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 200078 && record.GetUInt32(1) == 601718) companion = 12999919; break;
+            case 49951: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140230 && record.GetUInt32(1) == 1180858) companion = 12999951; break;
+            case 49992: if (appearance.PrimaryCategory == 34 && record.GetUInt32(8) == 80902 && record.GetUInt32(1) == 139429) companion = 12999992; break;
+            case 50197: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 21863 && record.GetUInt32(1) == 601091) companion = 13000197; break;
+            case 50207: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 200077 && record.GetUInt32(1) == 601717) companion = 13000207; break;
+            case 50227: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 80986 && record.GetUInt32(1) == 80666) companion = 13000227; break;
+            case 50233: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140919 && record.GetUInt32(1) == 1180768) companion = 13000233; break;
+            case 50243: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 300095 && record.GetUInt32(1) == 1180788) companion = 13000243; break;
+            case 50244: if (appearance.PrimaryCategory == 34 && record.GetUInt32(8) == 80903 && record.GetUInt32(1) == 139443) companion = 13000244; break;
+            case 50286: if (appearance.PrimaryCategory == 35 && record.GetUInt32(8) == 300156 && record.GetUInt32(1) == 400070) companion = 13000286; break;
+            case 50336: if (appearance.PrimaryCategory == 34 && record.GetUInt32(8) == 80901 && record.GetUInt32(1) == 138465) companion = 13000336; break;
+            case 50337: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 80987 && record.GetUInt32(1) == 1180305) companion = 13000337; break;
+            case 50342: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 1011357 && record.GetUInt32(1) == 80095) companion = 13000342; break;
+            case 50385: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 21324 && record.GetUInt32(1) == 80647) companion = 13000385; break;
+            case 50421: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 590019 && record.GetUInt32(1) == 123160) companion = 13000421; break;
+            case 50441: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148333 && record.GetUInt32(1) == 1180743) companion = 13000441; break;
+            case 50442: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148335 && record.GetUInt32(1) == 1180741) companion = 13000442; break;
+            case 50470: if (appearance.PrimaryCategory == 35 && record.GetUInt32(8) == 590008 && record.GetUInt32(1) == 123159) companion = 13000470; break;
+            case 50479: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 80989 && record.GetUInt32(1) == 600990) companion = 13000479; break;
+            case 50493: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148320 && record.GetUInt32(1) == 1180600) companion = 13000493; break;
+            case 50500: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148345 && record.GetUInt32(1) == 1180913) companion = 13000500; break;
+            case 50512: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140920 && record.GetUInt32(1) == 1180769) companion = 13000512; break;
+            case 50525: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 200101 && record.GetUInt32(1) == 601741) companion = 13000525; break;
+            case 50532: if (appearance.PrimaryCategory == 35 && record.GetUInt32(8) == 141213 && record.GetUInt32(1) == 1179020) companion = 13000532; break;
+            case 50584: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148386 && record.GetUInt32(1) == 1180852) companion = 13000584; break;
+            case 50615: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148330 && record.GetUInt32(1) == 1180735) companion = 13000615; break;
+            case 50620: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148314 && record.GetUInt32(1) == 1180553) companion = 13000620; break;
+            case 50696: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140924 && record.GetUInt32(1) == 1180745) companion = 13000696; break;
+            case 50697: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148334 && record.GetUInt32(1) == 1180744) companion = 13000697; break;
+            case 50703: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 140918 && record.GetUInt32(1) == 1180767) companion = 13000703; break;
+            case 50719: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 50959 && record.GetUInt32(1) == 541300) companion = 13000719; break;
+            case 50724: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148324 && record.GetUInt32(1) == 1180606) companion = 13000724; break;
+            case 50725: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148344 && record.GetUInt32(1) == 1180593) companion = 13000725; break;
+            case 50795: if (appearance.PrimaryCategory == 36 && record.GetUInt32(8) == 148336 && record.GetUInt32(1) == 1180758) companion = 13000795; break;
+            case 179880: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 225600 && record.GetUInt32(1) == 333413) companion = 13129880; break;
+            case 179881: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 225601 && record.GetUInt32(1) == 333414) companion = 13129881; break;
+            case 179882: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 225602 && record.GetUInt32(1) == 333415) companion = 13129882; break;
+            case 179883: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 225603 && record.GetUInt32(1) == 333416) companion = 13129883; break;
+            case 179884: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 225604 && record.GetUInt32(1) == 333417) companion = 13129884; break;
+            case 179885: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 225605 && record.GetUInt32(1) == 333418) companion = 13129885; break;
+            case 179886: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 225606 && record.GetUInt32(1) == 333419) companion = 13129886; break;
+            case 179887: if (appearance.PrimaryCategory == 33 && record.GetUInt32(8) == 225607 && record.GetUInt32(1) == 333420) companion = 13129887; break;
+            case 179917: if (appearance.PrimaryCategory == 34 && record.GetUInt32(8) == 129493 && record.GetUInt32(1) == 548791) companion = 13129917; break;
+            case 179964: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 64 && record.GetUInt32(1) == 603976) companion = 13129964; break;
+            case 179966: if (appearance.PrimaryCategory == 34 && record.GetUInt32(8) == 129495 && record.GetUInt32(1) == 548793) companion = 13129966; break;
+            case 179995: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 96 && record.GetUInt32(1) == 601003) companion = 13129995; break;
+            case 179996: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 101 && record.GetUInt32(1) == 601004) companion = 13129996; break;
+            case 179997: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 104 && record.GetUInt32(1) == 601005) companion = 13129997; break;
+            case 180001: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 144 && record.GetUInt32(1) == 600021) companion = 13130001; break;
+            case 180002: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 145 && record.GetUInt32(1) == 600022) companion = 13130002; break;
+            case 180003: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 146 && record.GetUInt32(1) == 600023) companion = 13130003; break;
+            case 180004: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 148 && record.GetUInt32(1) == 600384) companion = 13130004; break;
+            case 180005: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 155 && record.GetUInt32(1) == 600385) companion = 13130005; break;
+            case 180006: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 156 && record.GetUInt32(1) == 600857) companion = 13130006; break;
+            case 180038: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 183 && record.GetUInt32(1) == 600858) companion = 13130038; break;
+            case 180039: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 184 && record.GetUInt32(1) == 600859) companion = 13130039; break;
+            case 180040: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 185 && record.GetUInt32(1) == 600860) companion = 13130040; break;
+            case 180300: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 316 && record.GetUInt32(1) == 601692) companion = 13130300; break;
+            case 180301: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 355 && record.GetUInt32(1) == 601693) companion = 13130301; break;
+            case 180302: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 357 && record.GetUInt32(1) == 601694) companion = 13130302; break;
+            case 180303: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 360 && record.GetUInt32(1) == 601695) companion = 13130303; break;
+            case 180304: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 310 && record.GetUInt32(1) == 601691) companion = 13130304; break;
+            case 180366: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 991 && record.GetUInt32(1) == 600978) companion = 13130366; break;
+            case 180367: if (appearance.PrimaryCategory == 37 && record.GetUInt32(8) == 992 && record.GetUInt32(1) == 600979) companion = 13130367; break;
+        }
+        if (appearance.PrimaryCategory != 33 && _petCategories.contains(appearance.PrimaryCategory))
+        {
+          appearance.CreatureEntry = companion;
+          appearance.TokenItem = record.GetUInt32(1);
+          if (appearance.TokenItem)
+            _petTokens[appearance.TokenItem] = appearanceId;
+        }
         if (appearance.PrimaryCategory == 33)
         {
-          appearance.BeastEntry = record.GetUInt32(8);
+          appearance.BeastEntry = companion;
           appearance.TokenItem = record.GetUInt32(1);
         }
         if (_incarnationCategories.contains(appearance.PrimaryCategory) ||
@@ -7846,6 +7999,7 @@ static bool LoadsCollectionsForBot(Player *player) {
     ProcessCompanionLoot(player, diff, true);
     if (auto state = GetState(player))
     {
+        if (state->PendingPet.Number) ResolvePetReply(player, *state);
         if (state->CheckHeirloomCaches)
             GrantCompletedHeirloomCaches(player, *state);
         if (state->CosmeticTimer <= diff)
@@ -10290,11 +10444,45 @@ private:
     }
   }
 
-  void HandleApplyAppearances(Player *player, WorldPacket &packet) {
+public:
+  void QueuePetReply(Player* player, std::string const& answer) {
+    if (answer.size() > 24) return;
+    std::lock_guard lock(_stateMutex);
+    auto it = _playerStates.find(player->GetGUID().GetCounter());
+    if (it != _playerStates.end() && it->second && it->second->PetReply.empty())
+      it->second->PetReply = answer;
+  }
+private:
+  void ResolvePetReply(Player* player, PlayerCollectionState& state) {
+    std::string reply;
+    {
+      std::lock_guard lock(_stateMutex);
+      reply.swap(state.PetReply);
+    }
+    auto& pending = state.PendingPet;
+    if (!pending.Number) return;
+    if (getMSTime() - pending.Started > 30000) { pending = {}; return; }
+    if (reply.empty() || reply.substr(1) != pending.Token) return;
+    auto const choice = pending;
+    pending = {};
+    if (reply.front() != 'Y') return;
+    auto* pet = player->GetPet();
+    if (!AscensionFreePick::Applies(player) || !pet || pet->GetGUID() != choice.PetGuid ||
+        pet->GetCharmInfo()->GetPetNumber() != choice.Number || state.ActiveAppearances != choice.Before) {
+      SendApplyResult(player, "APPLY_APPEARANCES_INVALID_SELECTION");
+      return;
+    }
+    WorldPacket request(CMSG_APPLY_APPEARANCES, 4 + choice.Request.size()*4);
+    request << uint32(choice.Request.size());
+    for (auto id : choice.Request) request << id;
+    HandleApplyAppearances(player, request, choice.Number);
+  }
+  void HandleApplyAppearances(Player *player, WorldPacket &packet, uint32 abandon = 0) {
     std::shared_ptr<PlayerCollectionState> state = GetState(player);
     if (!state)
       return;
 
+    state->PendingPet = {};
     uint32 count = 0;
     packet >> count;
     if (!count || count > 256)
@@ -10375,6 +10563,7 @@ private:
       }
     }
 
+    auto const rawRequest = requested;
     uint32 const activeItemSet = state->ActiveAppearances[APPEARANCE_CATEGORY_ITEM_SET];
     uint32 const requestedItemSet = requested[APPEARANCE_CATEGORY_ITEM_SET];
     if (requestedItemSet != activeItemSet)
@@ -10394,6 +10583,36 @@ private:
       }
     }
 
+    // A single Apply cannot perform multiple stable transactions atomically.
+    if (AscensionFreePick::Applies(player))
+    {
+      uint32 selected = 0;
+      unsigned swaps = 0;
+      for (auto const& [id, pet] : _petCategories)
+        if (requested[id] && requested[id] != state->ActiveAppearances[id])
+          { ++swaps; selected = requested[id]; }
+      if (swaps == 1 && !abandon && state->CollectedAppearances.contains(selected)) {
+        auto* pet = player->GetPet();
+        auto const& a = _appearances.at(selected);
+        auto entry = a.BeastEntry ? a.BeastEntry : a.CreatureEntry;
+        if (pet && pet->getPetType() == HUNTER_PET && pet->GetEntry() != entry && pet->GetCharmInfo()) {
+          auto& pending = state->PendingPet;
+          pending.Number = pet->GetCharmInfo()->GetPetNumber();
+          pending.PetGuid = pet->GetGUID();
+          pending.Started = getMSTime();
+          pending.Token = std::to_string(urand(1, 2000000000)) + "-" + std::to_string(pending.Started);
+          pending.Request = rawRequest;
+          pending.Before = state->ActiveAppearances;
+          SendApplyResult(player, ("A52PET|" + pending.Token + "|" + std::to_string(selected)).c_str());
+          return;
+        }
+      }
+      if (swaps > 1)
+      {
+        SendApplyResult(player, "APPLY_APPEARANCES_INVALID_SELECTION");
+        return;
+      }
+    }
     for (auto const& [categoryId, category] : _petCategories)
     {
       if (AscensionFreePick::Applies(player) && categoryId == 33)
@@ -10402,7 +10621,7 @@ private:
       if (!token || token == state->ActiveAppearances[categoryId])
         continue;
       if (char const* refused = AscensionTaming::SummonCosmeticPet(player, category.Tier,
-            _appearances.at(token).CreatureEntry, IsServerPetAppearance(token)))
+            _appearances.at(token).CreatureEntry, IsServerPetAppearance(token), abandon))
       {
         SendApplyResult(player, refused);
         return;
@@ -10428,7 +10647,7 @@ private:
         }
       }
       else if (char const* error = AscensionTaming::SelectWardrobeBeast(player, appearance.BeastEntry,
-              _beastCategory.FirstId, _beastCategory.SecondId))
+              _beastCategory.FirstId, _beastCategory.SecondId, abandon))
       {
         SendApplyResult(player, error);
         return;
@@ -12445,6 +12664,11 @@ public:
         {
             if (receiver == player && AscensionFreePick::Applies(player) && std::getenv("AREA52_VANITY_DELTA"))
                 AscensionDisplayPatchService::Instance().ReceiveVanity(player, message.substr(8));
+            return false;
+        }
+        if (type == CHAT_MSG_WHISPER && language == LANG_ADDON && message.starts_with("A52PET\t")) {
+            if (player == receiver && AscensionFreePick::Applies(player))
+                AscensionCollectionService::Instance().QueuePetReply(player, message.substr(7));
             return false;
         }
         constexpr std::string_view prefix = "A52REMOVE\t";
