@@ -1,0 +1,992 @@
+[
+  {
+    "id": 2712,
+    "chain": [
+      {
+        "spell": 686,
+        "rank": 1
+      },
+      {
+        "spell": 695,
+        "rank": 2
+      },
+      {
+        "spell": 705,
+        "rank": 3
+      },
+      {
+        "spell": 1088,
+        "rank": 4
+      },
+      {
+        "spell": 1106,
+        "rank": 5
+      },
+      {
+        "spell": 7641,
+        "rank": 6
+      },
+      {
+        "spell": 11659,
+        "rank": 7
+      },
+      {
+        "spell": 11660,
+        "rank": 8
+      },
+      {
+        "spell": 11661,
+        "rank": 9
+      },
+      {
+        "spell": 25307,
+        "rank": 10
+      },
+      {
+        "spell": 27209,
+        "rank": 11
+      },
+      {
+        "spell": 47808,
+        "rank": 12
+      },
+      {
+        "spell": 47809,
+        "rank": 13
+      }
+    ]
+  },
+  {
+    "id": 2676,
+    "chain": [
+      {
+        "spell": 172,
+        "rank": 1
+      },
+      {
+        "spell": 6222,
+        "rank": 2
+      },
+      {
+        "spell": 6223,
+        "rank": 3
+      },
+      {
+        "spell": 7648,
+        "rank": 4
+      },
+      {
+        "spell": 11671,
+        "rank": 5
+      },
+      {
+        "spell": 11672,
+        "rank": 6
+      },
+      {
+        "spell": 25311,
+        "rank": 7
+      },
+      {
+        "spell": 27216,
+        "rank": 8
+      },
+      {
+        "spell": 47812,
+        "rank": 9
+      },
+      {
+        "spell": 47813,
+        "rank": 10
+      }
+    ]
+  },
+  {
+    "id": 2761,
+    "chain": [
+      {
+        "spell": 1454,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2713,
+    "chain": [
+      {
+        "spell": 687,
+        "rank": 1
+      },
+      {
+        "spell": 696,
+        "rank": 2
+      },
+      {
+        "spell": 706,
+        "rank": 3
+      },
+      {
+        "spell": 1086,
+        "rank": 4
+      },
+      {
+        "spell": 11733,
+        "rank": 5
+      },
+      {
+        "spell": 11734,
+        "rank": 6
+      },
+      {
+        "spell": 11735,
+        "rank": 7
+      },
+      {
+        "spell": 27260,
+        "rank": 8
+      },
+      {
+        "spell": 47793,
+        "rank": 9
+      },
+      {
+        "spell": 47889,
+        "rank": 10
+      }
+    ]
+  },
+  {
+    "id": 2759,
+    "chain": [
+      {
+        "spell": 1243,
+        "rank": 1
+      },
+      {
+        "spell": 1244,
+        "rank": 2
+      },
+      {
+        "spell": 1245,
+        "rank": 3
+      },
+      {
+        "spell": 2791,
+        "rank": 4
+      },
+      {
+        "spell": 10937,
+        "rank": 5
+      },
+      {
+        "spell": 21562,
+        "rank": 6
+      },
+      {
+        "spell": 10938,
+        "rank": 7
+      },
+      {
+        "spell": 21564,
+        "rank": 8
+      },
+      {
+        "spell": 25389,
+        "rank": 9
+      },
+      {
+        "spell": 25392,
+        "rank": 10
+      },
+      {
+        "spell": 48161,
+        "rank": 11
+      },
+      {
+        "spell": 48162,
+        "rank": 12
+      }
+    ]
+  },
+  {
+    "id": 2897,
+    "chain": [
+      {
+        "spell": 8092,
+        "rank": 1
+      },
+      {
+        "spell": 8102,
+        "rank": 2
+      },
+      {
+        "spell": 8103,
+        "rank": 3
+      },
+      {
+        "spell": 8104,
+        "rank": 4
+      },
+      {
+        "spell": 8105,
+        "rank": 5
+      },
+      {
+        "spell": 8106,
+        "rank": 6
+      },
+      {
+        "spell": 10945,
+        "rank": 7
+      },
+      {
+        "spell": 10946,
+        "rank": 8
+      },
+      {
+        "spell": 10947,
+        "rank": 9
+      },
+      {
+        "spell": 25372,
+        "rank": 10
+      },
+      {
+        "spell": 25375,
+        "rank": 11
+      },
+      {
+        "spell": 48126,
+        "rank": 12
+      },
+      {
+        "spell": 48127,
+        "rank": 13
+      }
+    ]
+  },
+  {
+    "id": 2868,
+    "chain": [
+      {
+        "spell": 6201,
+        "rank": 1
+      },
+      {
+        "spell": 6202,
+        "rank": 2
+      },
+      {
+        "spell": 5699,
+        "rank": 3
+      },
+      {
+        "spell": 11729,
+        "rank": 4
+      },
+      {
+        "spell": 11730,
+        "rank": 5
+      },
+      {
+        "spell": 27230,
+        "rank": 6
+      },
+      {
+        "spell": 47871,
+        "rank": 7
+      },
+      {
+        "spell": 47878,
+        "rank": 8
+      }
+    ]
+  },
+  {
+    "id": 2715,
+    "chain": [
+      {
+        "spell": 689,
+        "rank": 1
+      },
+      {
+        "spell": 699,
+        "rank": 2
+      },
+      {
+        "spell": 709,
+        "rank": 3
+      },
+      {
+        "spell": 7651,
+        "rank": 4
+      },
+      {
+        "spell": 11699,
+        "rank": 5
+      },
+      {
+        "spell": 11700,
+        "rank": 6
+      },
+      {
+        "spell": 27219,
+        "rank": 7
+      },
+      {
+        "spell": 27220,
+        "rank": 8
+      },
+      {
+        "spell": 47857,
+        "rank": 9
+      }
+    ]
+  },
+  {
+    "id": 2804,
+    "chain": [
+      {
+        "spell": 2139,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2693,
+    "chain": [
+      {
+        "spell": 527,
+        "rank": 1
+      },
+      {
+        "spell": 988,
+        "rank": 2
+      }
+    ]
+  },
+  {
+    "id": 2724,
+    "chain": [
+      {
+        "spell": 712,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2791,
+    "chain": [
+      {
+        "spell": 1953,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2703,
+    "chain": [
+      {
+        "spell": 589,
+        "rank": 1
+      },
+      {
+        "spell": 594,
+        "rank": 2
+      },
+      {
+        "spell": 970,
+        "rank": 3
+      },
+      {
+        "spell": 992,
+        "rank": 4
+      },
+      {
+        "spell": 2767,
+        "rank": 5
+      },
+      {
+        "spell": 10892,
+        "rank": 6
+      },
+      {
+        "spell": 10893,
+        "rank": 7
+      },
+      {
+        "spell": 10894,
+        "rank": 8
+      },
+      {
+        "spell": 25367,
+        "rank": 9
+      },
+      {
+        "spell": 25368,
+        "rank": 10
+      },
+      {
+        "spell": 48124,
+        "rank": 11
+      },
+      {
+        "spell": 48125,
+        "rank": 12
+      }
+    ]
+  },
+  {
+    "id": 2762,
+    "chain": [
+      {
+        "spell": 1459,
+        "rank": 1
+      },
+      {
+        "spell": 1460,
+        "rank": 2
+      },
+      {
+        "spell": 1461,
+        "rank": 3
+      },
+      {
+        "spell": 10156,
+        "rank": 4
+      },
+      {
+        "spell": 10157,
+        "rank": 5
+      },
+      {
+        "spell": 23028,
+        "rank": 6
+      },
+      {
+        "spell": 27126,
+        "rank": 7
+      },
+      {
+        "spell": 27127,
+        "rank": 8
+      },
+      {
+        "spell": 42995,
+        "rank": 9
+      },
+      {
+        "spell": 43002,
+        "rank": 10
+      }
+    ]
+  },
+  {
+    "id": 3295,
+    "chain": [
+      {
+        "spell": 17877,
+        "rank": 1
+      },
+      {
+        "spell": 18867,
+        "rank": 2
+      },
+      {
+        "spell": 18868,
+        "rank": 3
+      },
+      {
+        "spell": 18869,
+        "rank": 4
+      },
+      {
+        "spell": 18870,
+        "rank": 5
+      },
+      {
+        "spell": 18871,
+        "rank": 6
+      },
+      {
+        "spell": 27263,
+        "rank": 7
+      },
+      {
+        "spell": 30546,
+        "rank": 8
+      },
+      {
+        "spell": 47826,
+        "rank": 9
+      },
+      {
+        "spell": 47827,
+        "rank": 10
+      }
+    ]
+  },
+  {
+    "id": 3204,
+    "chain": [
+      {
+        "spell": 15473,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2765,
+    "chain": [
+      {
+        "spell": 1490,
+        "rank": 1
+      },
+      {
+        "spell": 11721,
+        "rank": 2
+      },
+      {
+        "spell": 11722,
+        "rank": 3
+      },
+      {
+        "spell": 27228,
+        "rank": 4
+      },
+      {
+        "spell": 47865,
+        "rank": 5
+      }
+    ]
+  },
+  {
+    "id": 2919,
+    "chain": [
+      {
+        "spell": 12051,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2805,
+    "chain": [
+      {
+        "spell": 2362,
+        "rank": 1
+      },
+      {
+        "spell": 17727,
+        "rank": 2
+      },
+      {
+        "spell": 17728,
+        "rank": 3
+      },
+      {
+        "spell": 28172,
+        "rank": 4
+      },
+      {
+        "spell": 47886,
+        "rank": 5
+      },
+      {
+        "spell": 47888,
+        "rank": 6
+      }
+    ]
+  },
+  {
+    "id": 351,
+    "chain": [
+      {
+        "spell": 47897,
+        "rank": 1
+      },
+      {
+        "spell": 61290,
+        "rank": 2
+      },
+      {
+        "spell": 954958,
+        "rank": 3
+      },
+      {
+        "spell": 954959,
+        "rank": 4
+      },
+      {
+        "spell": 954960,
+        "rank": 5
+      },
+      {
+        "spell": 954961,
+        "rank": 6
+      },
+      {
+        "spell": 954962,
+        "rank": 7
+      }
+    ]
+  },
+  {
+    "id": 3202,
+    "chain": [
+      {
+        "spell": 15286,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2862,
+    "chain": [
+      {
+        "spell": 5782,
+        "rank": 1
+      },
+      {
+        "spell": 6213,
+        "rank": 2
+      },
+      {
+        "spell": 6215,
+        "rank": 3
+      }
+    ]
+  },
+  {
+    "id": 3072,
+    "chain": [
+      {
+        "spell": 12472,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 3176,
+    "chain": [
+      {
+        "spell": 14751,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 3467,
+    "chain": [
+      {
+        "spell": 30283,
+        "rank": 1
+      },
+      {
+        "spell": 30413,
+        "rank": 2
+      },
+      {
+        "spell": 30414,
+        "rank": 3
+      },
+      {
+        "spell": 47846,
+        "rank": 4
+      },
+      {
+        "spell": 47847,
+        "rank": 5
+      }
+    ]
+  },
+  {
+    "id": 3169,
+    "chain": [
+      {
+        "spell": 10060,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2835,
+    "chain": [
+      {
+        "spell": 4987,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2726,
+    "chain": [
+      {
+        "spell": 755,
+        "rank": 1
+      },
+      {
+        "spell": 3698,
+        "rank": 2
+      },
+      {
+        "spell": 3699,
+        "rank": 3
+      },
+      {
+        "spell": 3700,
+        "rank": 4
+      },
+      {
+        "spell": 11693,
+        "rank": 5
+      },
+      {
+        "spell": 11694,
+        "rank": 6
+      },
+      {
+        "spell": 11695,
+        "rank": 7
+      },
+      {
+        "spell": 27259,
+        "rank": 8
+      },
+      {
+        "spell": 47856,
+        "rank": 9
+      }
+    ]
+  },
+  {
+    "id": 2669,
+    "chain": [
+      {
+        "spell": 130,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2717,
+    "chain": [
+      {
+        "spell": 693,
+        "rank": 1
+      },
+      {
+        "spell": 20752,
+        "rank": 2
+      },
+      {
+        "spell": 20755,
+        "rank": 3
+      },
+      {
+        "spell": 20756,
+        "rank": 4
+      },
+      {
+        "spell": 20757,
+        "rank": 5
+      },
+      {
+        "spell": 27238,
+        "rank": 6
+      },
+      {
+        "spell": 47884,
+        "rank": 7
+      }
+    ]
+  },
+  {
+    "id": 2986,
+    "chain": [
+      {
+        "spell": 32379,
+        "rank": 1
+      },
+      {
+        "spell": 32996,
+        "rank": 2
+      },
+      {
+        "spell": 48157,
+        "rank": 3
+      },
+      {
+        "spell": 48158,
+        "rank": 4
+      }
+    ]
+  },
+  {
+    "id": 2971,
+    "chain": [
+      {
+        "spell": 28176,
+        "rank": 1
+      },
+      {
+        "spell": 28189,
+        "rank": 2
+      },
+      {
+        "spell": 47892,
+        "rank": 3
+      },
+      {
+        "spell": 47893,
+        "rank": 4
+      }
+    ]
+  },
+  {
+    "id": 3658,
+    "chain": [
+      {
+        "spell": 47585,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2974,
+    "chain": [
+      {
+        "spell": 29858,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2869,
+    "chain": [
+      {
+        "spell": 6229,
+        "rank": 1
+      },
+      {
+        "spell": 11739,
+        "rank": 2
+      },
+      {
+        "spell": 11740,
+        "rank": 3
+      },
+      {
+        "spell": 28610,
+        "rank": 4
+      },
+      {
+        "spell": 47890,
+        "rank": 5
+      },
+      {
+        "spell": 47891,
+        "rank": 6
+      }
+    ]
+  },
+  {
+    "id": 2816,
+    "chain": [
+      {
+        "spell": 2825,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2970,
+    "chain": [
+      {
+        "spell": 27243,
+        "rank": 1
+      },
+      {
+        "spell": 47835,
+        "rank": 2
+      },
+      {
+        "spell": 47836,
+        "rank": 3
+      }
+    ]
+  },
+  {
+    "id": 3552,
+    "chain": [
+      {
+        "spell": 34914,
+        "rank": 1
+      },
+      {
+        "spell": 34916,
+        "rank": 2
+      },
+      {
+        "spell": 34917,
+        "rank": 3
+      },
+      {
+        "spell": 48159,
+        "rank": 4
+      },
+      {
+        "spell": 48160,
+        "rank": 5
+      }
+    ]
+  },
+  {
+    "id": 3680,
+    "chain": [
+      {
+        "spell": 48181,
+        "rank": 1
+      },
+      {
+        "spell": 59161,
+        "rank": 2
+      },
+      {
+        "spell": 59163,
+        "rank": 3
+      },
+      {
+        "spell": 59164,
+        "rank": 4
+      }
+    ]
+  },
+  {
+    "id": 2871,
+    "chain": [
+      {
+        "spell": 6346,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 2773,
+    "chain": [
+      {
+        "spell": 1706,
+        "rank": 1
+      }
+    ]
+  },
+  {
+    "id": 3006,
+    "chain": [
+      {
+        "spell": 48018,
+        "rank": 1
+      }
+    ]
+  }
+]

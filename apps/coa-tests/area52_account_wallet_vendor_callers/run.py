@@ -20,7 +20,7 @@ prefix = r'''
 #include <memory>
 #include <vector>
 using uint32=std::uint32_t;using int32=std::int32_t;using uint64=std::uint64_t;
-struct ObjectGuid{unsigned value=0;explicit operator bool()const{return value;}unsigned GetCounter()const{return value;}
+struct ObjectGuid{using LowType=unsigned;unsigned value=0;explicit operator bool()const{return value;}unsigned GetCounter()const{return value;}
  friend bool operator==(ObjectGuid a,ObjectGuid b){return a.value==b.value;}friend bool operator!=(ObjectGuid a,ObjectGuid b){return !(a==b);}
  static const ObjectGuid Empty;};const ObjectGuid ObjectGuid::Empty{};
 #define LOG_DEBUG(...) ((void)0)
@@ -82,7 +82,11 @@ namespace Area52::Wallet{enum class QueueResult{Queued,Rejected};struct Mutation
  void ReleasePending(Player&p){if(p.holds)--p.holds;}bool AppendPending(Player&p,CharacterDatabaseTransaction t){return !p.holds&&t->valid;}
  bool ResolvePending(Player&,bool){return !CharacterDatabase.fail;}QueueResult QueueCurrencies(Player&p,std::vector<Mutation>const&){p.receipt=true;return QueueResult::Queued;}}
 namespace LocalLevelScaling{ItemTemplate const*InstanceTemplateFor(Item*,ItemTemplate const*p){return p;}}
-struct Scripts{bool OnPlayerCanSellItem(Player*,Item*,Creature*){return true;}} scripts;auto*sScriptMgr=&scripts;
+struct Scripts{
+unsigned sales=0, buybacks=0;
+void OnPlayerAfterSellItem(Player*,unsigned,unsigned,unsigned,unsigned,Creature*){++sales;}
+void OnPlayerAfterBuyBackItem(Player*,unsigned,unsigned,unsigned,unsigned,Creature*){++buybacks;}
+bool OnPlayerCanSellItem(Player*,Item*,Creature*){return true;}} scripts;auto*sScriptMgr=&scripts;
 namespace AscensionItemRecovery{void(*Persist)(Player*)=nullptr;}
 struct World{bool getBoolConfig(int){return true;}}world;auto*sWorld=&world;
 struct DurabilityCostsEntry{unsigned multiplier[8]={1};};struct DurabilityQualityEntry{float quality_mod=1;};
@@ -93,8 +97,10 @@ unsigned ItemSubClassToDurabilityMultiplierId(unsigned,unsigned){return 0;}
 tests = r'''
 int main(){
  {Player p;WorldPackets::Item::SellItem sell;sell.Count=2;p.session.HandleSellItemOpcode(sell);
+ assert(scripts.sales==1 && scripts.buybacks==0);
  assert(p.dbGold==5000000010ULL&&p.dbCount==2&&p.buyback&&p.buyback->count==2&&p.updates==2);
  WorldPackets::Item::BuybackItem buy;p.session.HandleBuybackItem(buy);
+ assert(scripts.sales==1 && scripts.buybacks==1);
  assert(p.dbGold==5000000000ULL&&p.dbCount==4&&!p.buyback&&!p.recovery);}
  {Player p;p.failMoney=true;WorldPackets::Item::SellItem sell;p.session.HandleSellItemOpcode(sell);
  assert(p.item.count==4&&!p.buyback&&p.dbGold==5000000000ULL&&!p.updates&&!p.holds);}

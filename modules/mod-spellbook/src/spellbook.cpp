@@ -44,6 +44,7 @@
 #include "ScriptedGossip.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
+#include "World.h"
 #include "WorldSession.h"
 
 #include <algorithm>
@@ -62,8 +63,10 @@
 #include "AscensionFelsworn.h"
 #include "AscensionGuardianCompletion.h"
 #include "AscensionPyromancerData.h"
+#include "AscensionStarcaller.h"
 #include "AscensionSpellProgressionData.h"
 #include "AscensionTalentReplacementData.h"
+#include "AscensionTrainerProficiency.h"
 #include "SpellbookCostData.h"
 #include "SpellbookOfferData.h"
 #include "SpellbookRankData.h"
@@ -144,7 +147,7 @@ namespace
 
     void RememberLearned(Player *player, uint32 spellId)
     {
-        if (!player->HasSpell(spellId) || PreviouslyLearned(player, spellId))
+        if (PreviouslyLearned(player, spellId))
             return;
         PlayerSettingVector const *values = player->FindPlayerSettings(PURCHASED_RANKS_KEY);
         uint32 const count = values && !values->empty()
@@ -284,6 +287,33 @@ namespace
             sSpellMgr->GetFirstSpellInChain(spellId) == 800792;
     }
 
+    /// Whether a held Witch Doctor ladder is shown to the client under a temporary
+    /// replacement (Shadowhunting's Malefic Arrow over Malefic Wrath). The client's spellbook
+    /// then lacks the held ranks and would redraw their rows as learnable.
+    bool HeldUnderTemporaryReplacement(Player* player, uint32 spellId)
+    {
+        if (!player || player->getClass() != CLASS_WITCH_DOCTOR || !HasRankOrBetter(player, spellId))
+            return false;
+
+        if (player->GetTemporarySpellReplacement(spellId) != spellId)
+            return true;
+
+        for (SpellInfo const* rank = sSpellMgr->GetSpellInfo(sSpellMgr->GetFirstSpellInChain(spellId)); rank;
+             rank = rank->GetNextRankSpell())
+            if (player->HasSpell(rank->Id) && player->GetTemporarySpellReplacement(rank->Id) != rank->Id)
+                return true;
+
+        return false;
+    }
+
+    /// The prerequisite as the client's spellbook holds it.
+    uint32 ClientRequiredAbility(Player* player, uint32 requiredAbility)
+    {
+        if (!requiredAbility || player->getClass() != CLASS_WITCH_DOCTOR)
+            return requiredAbility;
+        return player->GetTemporarySpellReplacement(requiredAbility);
+    }
+
     bool CanLearnTalentReplacement(Player* player, uint32 spellId)
     {
         if (player->getClass() == CLASS_PYROMANCER &&
@@ -333,13 +363,17 @@ namespace
 
         uint8 const classId = uint8(player->getClass());
         uint32 const spec = ActiveSpec(player);
+        uint32 const maxPlayerLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
 
-        auto add = [&rows, classId, windowView, player, spec](uint32 spellId, uint8 requiredLevel,
+        auto add = [&rows, classId, windowView, player, spec, maxPlayerLevel](uint32 spellId, uint8 requiredLevel,
                                                 uint32 requiredAbility)
         {
             if (!spellId || !sSpellMgr->GetSpellInfo(spellId))
                 return;
-            if (!AscensionFreePick::Applies(player) && !AscensionFelsworn::CanLearnRift(player, spellId))
+            if (windowView && requiredLevel > maxPlayerLevel)
+                return;
+            if (!AscensionFreePick::Applies(player) && (!AscensionFelsworn::CanLearnRift(player, spellId) ||
+                !AscensionStarcaller::CanLearnMount(player, spellId)))
                 return;
             if (windowView && classId == CLASS_FLESHWARDEN && player->HasAura(301302) &&
                 sSpellMgr->GetFirstSpellInChain(spellId) == 801016)
@@ -357,6 +391,14 @@ namespace
             // upgrades are listed, so the window cannot sell back a spell the conversion
             // just took off the bars.
             if (windowView && ReplacedByEchoOfNozdormu(player, spellId))
+                return;
+
+            // A spell a talent currently replaces is held under its replacement, which the
+            // client's own spellbook shows instead, so it would draw the row as learnable.
+            if (windowView && AscensionTrainerProficiency::ReplacedByTalent(player, spellId))
+                return;
+
+            if (windowView && HeldUnderTemporaryReplacement(player, spellId))
                 return;
 
             if (windowView && !CanLearnTalentReplacement(player, spellId))
@@ -587,7 +629,7 @@ namespace
             data << uint8(row.RequiredLevel);
             data << int32(row.SkillLine);
             data << int32(0);                // no skill value requirement, see above
-            data << uint32(row.RequiredAbility) << uint32(0) << uint32(0);
+            data << uint32(ClientRequiredAbility(player, row.RequiredAbility)) << uint32(0) << uint32(0);
         }
 
         data << std::string(GREETING);
@@ -629,7 +671,8 @@ namespace
         if (!player || !IsAscensionClass(player->getClass()))
             return;
         for (Row const &row : BuildRows(player, false))
-            RememberLearned(player, row.SpellId);
+            if (player->HasSpell(row.SpellId))
+                RememberLearned(player, row.SpellId);
     }
 
     void RestoreBookRanks(Player *player, Creature *book)
@@ -698,6 +741,15 @@ namespace
         return false;
     }
 
+    bool ExceedsMaxPlayerLevel(Player *player, uint32 spellId)
+    {
+        uint32 const maxPlayerLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
+        for (Row const &row : BuildRows(player, false))
+            if (row.SpellId == spellId)
+                return row.RequiredLevel > maxPlayerLevel;
+        return false;
+    }
+
     /// A purchase from the window. Returns true when the packet belonged to a book, whether
     /// or not the ability was granted.
     bool HandlePurchase(Player *player, WorldPacket const &packet)
@@ -733,10 +785,13 @@ namespace
         if (found == rows.end())
         {
             if ((!AscensionFreePick::Applies(player) && (!AscensionFelsworn::CanLearnRift(player, wanted) ||
+                !AscensionStarcaller::CanLearnMount(player, wanted) ||
                 !CanLearnTalentReplacement(player, wanted) ||
-                ReplacedByEchoOfNozdormu(player, wanted))) ||
+                ReplacedByEchoOfNozdormu(player, wanted) ||
+                AscensionTrainerProficiency::ReplacedByTalent(player, wanted))) ||
                 IsTreeSpell(uint32(player->getClass()), wanted) ||
                 HasRankOrBetter(player, wanted) ||
+                ExceedsMaxPlayerLevel(player, wanted) ||
                 (player->getClass() == CLASS_GUARDIAN && AscensionGuardian::Ballad(wanted)))
             {
                 WorldPacket failed(SMSG_TRAINER_BUY_FAILED);
@@ -936,21 +991,32 @@ namespace
 /// SMSG_SUPERCEDED_SPELL is how a temporary spell replacement swaps the client's bars, and the client
 /// announces the spell it swaps in as "learned" when that spell is notable. A talent's variant (Spirit
 /// Volley, Falconstrike) carries no notable bit, but the book spell it hands back when it ends
-/// (Reclamation, Quick Shot) does, so every revert drew the "New Spell Learned" toast. The spell is
-/// muted for exactly that one notice and made notable again right after it.
+/// (Reclamation, Quick Shot) does, so every revert drew the "New Spell Learned" toast. Muting it once for
+/// the session keeps repeated combat swaps free of client SpellCustomAttr rebuilds, and forgetting the spell
+/// restores its notable bit so a later genuine learn still announces.
 class spellbook_swap_notice final : public PlayerScript
 {
 public:
     spellbook_swap_notice() : PlayerScript("spellbook_swap_notice",
-                                           {PLAYERHOOK_ON_TEMPORARY_SPELL_REPLACEMENT_NOTICE}) { }
+                                           {PLAYERHOOK_ON_TEMPORARY_SPELL_REPLACEMENT_NOTICE,
+                                            PLAYERHOOK_ON_FORGOT_SPELL,
+                                            PLAYERHOOK_ON_LOGOUT}) { }
 
     void OnPlayerTemporarySpellReplacementNotice(Player *player, uint32 /*previous*/, uint32 replacement,
                                                  bool sent) override
     {
-        if (sent)
-            SpellbookNotify::Push(player, replacement);
-        else
+        if (!sent)
             SpellbookNotify::Mute(player, replacement);
+    }
+
+    void OnPlayerForgotSpell(Player *player, uint32 spellId) override
+    {
+        SpellbookNotify::OnForgotSpell(player, spellId);
+    }
+
+    void OnPlayerLogout(Player *player) override
+    {
+        SpellbookNotify::OnLogout(player);
     }
 };
 
@@ -1034,7 +1100,7 @@ class spellbook_purchased_ranks final : public PlayerScript
 {
 public:
     spellbook_purchased_ranks() : PlayerScript("spellbook_purchased_ranks",
-        {PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LEARN_TRAINER_SPELL,
+        {PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LEARN_TRAINER_SPELL, PLAYERHOOK_ON_FORGOT_SPELL,
             PLAYERHOOK_ON_BEFORE_TEMP_SUMMON_INIT_STATS}) { }
 
     void OnPlayerLogin(Player *player) override
@@ -1045,8 +1111,43 @@ public:
     void OnPlayerLearnTrainerSpell(Player *player, Creature *trainer, uint32 spellId) override
     {
         if (player && IsAscensionClass(player->getClass()) && IsBook(trainer) &&
-            Spellbook::OffersSpell(player, spellId))
+            player->HasSpell(spellId) && Spellbook::OffersSpell(player, spellId))
             RememberLearned(player, spellId);
+    }
+
+    static uint8 SpecsHolding(Player const *player, uint32 spellId)
+    {
+        PlayerSpellMap const &spells = player->GetSpellMap();
+        auto const itr = spells.find(spellId);
+        if (itr == spells.end() || itr->second->State == PLAYERSPELL_REMOVED)
+            return 0;
+        return itr->second->specMask;
+    }
+
+    // The ranks in SpellbookRankData.h have no spell_ranks rows, so Player::removeSpell's
+    // chain walk does not take them with the rank they require. They are remembered first,
+    // so the book gives them back for free once that rank returns. Only the specs that no
+    // longer hold the required rank lose them.
+    void OnPlayerForgotSpell(Player *player, uint32 spellId) override
+    {
+        if (!player || !IsAscensionClass(player->getClass()))
+            return;
+        uint8 const lostSpecs = uint8(SPEC_MASK_ALL & ~SpecsHolding(player, spellId));
+        if (!lostSpecs)
+            return;
+
+        for (SpellbookRankData::Rank const &rank : SpellbookRankData::Ranks)
+        {
+            if (rank.ClassId != player->getClass() || rank.RequiredSpellId != spellId)
+                continue;
+
+            uint8 const affectedSpecs = SpecsHolding(player, rank.SpellId) & lostSpecs;
+            if (!affectedSpecs)
+                continue;
+
+            RememberLearned(player, rank.SpellId);
+            player->removeSpell(rank.SpellId, affectedSpecs, false);
+        }
     }
 
     void OnPlayerBeforeTempSummonInitStats(Player *player, TempSummon *summon, uint32 & /*duration*/) override

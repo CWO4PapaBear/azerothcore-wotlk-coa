@@ -18,6 +18,8 @@
  */
 
 #include "Creature.h"
+#include "AscensionBattlegroundCombat.h"
+#include "AscensionDreamwayExit.h"
 #include "DungeonHealth.h"
 #include "BattlegroundMgr.h"
 #include "CellImpl.h"
@@ -37,6 +39,7 @@
 #include "LocalLevelScaling.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "Map.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
@@ -95,6 +98,11 @@ void Creature::LoadDungeonHealthOverrides()
     LOG_INFO("server.loading", ">> Loaded {} reconstructed dungeon health targets; fallback values are provisional",
         dungeonHealthOverrides.size());
 }
+
+// How far (yards, squared) a wandering creature may travel between refreshes of its swim / fly / hover
+// movement flags. Combat / cell-change / zone-wide-visible creatures refresh immediately in
+// Map::CreatureRelocation() and never use this.
+constexpr float CREATURE_MOVEMENT_FLAGS_REFRESH_DIST_SQ = 2.0f * 2.0f;
 
 CreatureMovementData::CreatureMovementData() : Ground(CreatureGroundMovementType::Run), Flight(CreatureFlightMovementType::None),
                                                Swim(true), Rooted(false), Chase(CreatureChaseMovementType::Run),
@@ -303,7 +311,8 @@ Creature::Creature(): Unit(), MovableMapObject(), m_groupLootTimer(0), lootingGr
     m_spawnId(0), m_equipmentId(0), m_originalEquipmentId(0), m_alreadyCallForHelp(false), m_AlreadyCallAssistance(false),
     m_AlreadySearchedAssistance(false), m_regenHealth(true), m_regenPower(true), m_AI_locked(false), m_meleeDamageSchoolMask(SPELL_SCHOOL_MASK_NORMAL), m_originalEntry(0), _gossipMenuId(0), m_moveInLineOfSightDisabled(false), m_moveInLineOfSightStrictlyDisabled(false),
     m_homePosition(), m_transportHomePosition(), m_creatureInfo(nullptr), m_creatureData(nullptr), m_detectionDistance(20.0f),_sparringPct(0.0f), m_waypointID(0), m_path_id(0), m_formation(nullptr), m_lastLeashExtensionTime(nullptr),
-    _isMissingSwimmingFlagOutOfCombat(false), m_assistanceTimer(0), _playerDamageReq(0), _damagedByPlayer(false), _highestPlayerAttackerLevel(0), _isCombatMovementAllowed(true)
+    _isMissingSwimmingFlagOutOfCombat(false), m_assistanceTimer(0), _playerDamageReq(0), _damagedByPlayer(false), _highestPlayerAttackerLevel(0), _isCombatMovementAllowed(true),
+    m_registeredGameEventHook(false)
 {
     m_regenTimer = CREATURE_REGEN_INTERVAL;
     m_valuesCount = UNIT_END;
@@ -347,6 +356,8 @@ void Creature::AddToWorld()
         Motion_Initialize();
 
         GetMap()->GetObjectsStore().Insert<Creature>(GetGUID(), this);
+        if (GetMap()->IsScriptedPrivateInstance())
+            m_LootMode = 0;
         if (m_spawnId)
         {
             GetMap()->GetCreatureBySpawnIdStore().insert(std::make_pair(m_spawnId, this));
@@ -387,6 +398,8 @@ void Creature::RemoveFromWorld()
 
         if (Transport* transport = GetTransport())
             transport->RemovePassenger(this, true);
+
+        UnregisterGameEventHook();
 
         Unit::RemoveFromWorld();
 
@@ -547,6 +560,7 @@ bool Creature::InitEntry(uint32 Entry, CreatureData const* data)
 
     SetEntry(Entry);                                        // normal entry always
     m_creatureInfo = cinfo;                                 // map mode related always
+    CachedScriptIdEntry = 0;                              // force GetScriptId() to re-resolve for this (re)init
 
     // equal to player Race field, but creature does not have race
     SetByteValue(UNIT_FIELD_BYTES_0, 0, 0);
@@ -783,6 +797,11 @@ void Creature::Update(uint32 diff)
             if (m_deathState != DeathState::Corpse)
                 break;
 
+            // A corpse that died in the air keeps falling in this state; refresh its liquid / floor
+            // state once it lands (Map::CreatureRelocation() deferred it while it fell).
+            if (IsPositionDataUpdatePending() && !isMoving())
+                UpdatePositionData();
+
             if (m_groupLootTimer && lootingGroupLowGUID)
             {
                 if (m_groupLootTimer <= diff)
@@ -821,6 +840,17 @@ void Creature::Update(uint32 diff)
             // CORPSE/DEAD state will processed at next tick (in other case death timer will be updated unexpectedly)
             if (!IsAlive())
                 break;
+
+            // Swim / fly / hover flags are only refreshed inside UpdatePositionData(), which
+            // Map::CreatureRelocation() throttles for a plain wandering creature. Drive them here: as
+            // soon as it comes to rest, or once it has moved far enough that its liquid / floor state
+            // could have changed. (Creatures in combat, changing grid cell, or zone-wide visible
+            // re-derive immediately in CreatureRelocation and never reach this.)
+            if (IsPositionDataUpdatePending() &&
+                (!isMoving() || GetExactDistSq(LastMovementFlagsPos) >= CREATURE_MOVEMENT_FLAGS_REFRESH_DIST_SQ))
+            {
+                UpdatePositionData(); // -> ProcessTerrainStatusUpdate() -> UpdateMovementFlags() re-baselines m_lastMovementFlagsPos
+            }
 
             GetThreatMgr().Update(diff);
 
@@ -1165,6 +1195,8 @@ bool Creature::AIM_Initialize(CreatureAI* ai)
         return false;
     }
 
+    UnregisterGameEventHook();
+
     UnitAI* oldAI = i_AI;
 
     Motion_Initialize();
@@ -1173,8 +1205,43 @@ bool Creature::AIM_Initialize(CreatureAI* ai)
     delete oldAI;
     IsAIEnabled = true;
     i_AI->InitializeAI();
+    UpdateGameEventHookRegistration();
 
     return true;
+}
+
+void Creature::UpdateGameEventHookRegistration()
+{
+    bool const shouldRegister = IsInWorld() && !IsDuringRemoveFromWorld() &&
+        AI() && AI()->HasGameEventHooks();
+    if (shouldRegister == m_registeredGameEventHook)
+        return;
+
+    Map* map = FindMap();
+    if (!map)
+        return;
+
+    if (shouldRegister)
+    {
+        map->RegisterGameEventCreature(GetGUID());
+        m_registeredGameEventHook = true;
+    }
+    else
+    {
+        map->UnregisterGameEventCreature(GetGUID());
+        m_registeredGameEventHook = false;
+    }
+}
+
+void Creature::UnregisterGameEventHook()
+{
+    if (!m_registeredGameEventHook)
+        return;
+
+    if (Map* map = FindMap())
+        map->UnregisterGameEventCreature(GetGUID());
+
+    m_registeredGameEventHook = false;
 }
 
 void Creature::Motion_Initialize()
@@ -1360,6 +1427,36 @@ Group* Creature::GetLootRecipientGroup() const
     if (!m_lootRecipientGroup)
         return nullptr;
     return sGroupMgr->GetGroupByGUID(m_lootRecipientGroup);
+}
+
+void Creature::SetLootMode(uint16 lootMode)
+{
+    if (Map const* map = FindMap(); map && map->IsScriptedPrivateInstance())
+    {
+        m_LootMode = 0;
+        return;
+    }
+    m_LootMode = lootMode;
+}
+
+void Creature::AddLootMode(uint16 lootMode)
+{
+    if (Map const* map = FindMap(); map && map->IsScriptedPrivateInstance())
+    {
+        m_LootMode = 0;
+        return;
+    }
+    m_LootMode |= lootMode;
+}
+
+void Creature::ResetLootMode()
+{
+    if (Map const* map = FindMap(); map && map->IsScriptedPrivateInstance())
+    {
+        m_LootMode = 0;
+        return;
+    }
+    m_LootMode = LOOT_MODE_DEFAULT;
 }
 
 void Creature::SetLootRecipient(Unit* unit, bool withGroup)
@@ -1644,7 +1741,7 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
     sScriptMgr->OnCreatureSaveToDB(this);
 }
 
-void Creature::SelectLevel(bool changelevel)
+void Creature::SelectLevel(bool changelevel, bool resetPlayerDamageReq)
 {
     CreatureTemplate const* cInfo = GetCreatureTemplate();
 
@@ -1693,7 +1790,8 @@ void Creature::SelectLevel(bool changelevel)
     SetCreateHealth(health);
     SetMaxHealth(health);
     SetHealth(health);
-    ResetPlayerDamageReq();
+    if (resetPlayerDamageReq)
+        ResetPlayerDamageReq();
 
     // mana
     uint32 mana = stats->GenerateMana(cInfo);
@@ -2121,6 +2219,9 @@ bool Creature::CanStartAttack(Unit const* who, bool force) const
     if (!force)
     {
         if (!_IsTargetAcceptable(who))
+            return false;
+
+        if (AscensionDreamwayExit::IgnoredByMonster(this, who))
             return false;
 
         // Totems never pull proximity aggro; they are only attacked in response
@@ -2948,7 +3049,7 @@ bool Creature::CanCreatureAttack(Unit const* victim, bool skipDistCheck) const
 
     if (!GetCharmerOrOwnerGUID().IsPlayer())
     {
-        if (GetMap()->IsDungeon())
+        if (GetMap()->IsDungeon() || GetMap()->IsScriptedPrivateInstance())
             return true;
 
         float visibility = std::max<float>(GetVisibilityRange(), victim->GetVisibilityRange());
@@ -2977,6 +3078,10 @@ bool Creature::CanCreatureAttack(Unit const* victim, bool skipDistCheck) const
 
 bool Creature::IsWithinLeashArea() const
 {
+    if (IsAIEnabled)
+        if (float const own = AI()->GetLeashRadius())
+            return IsInDist2d(&m_homePosition, own);
+
     float dist = sWorld->getFloatConfig(CONFIG_CREATURE_LEASH_RADIUS);
     if (!dist)
         return true;
@@ -3471,6 +3576,10 @@ uint8 Creature::GetLootSkillLevelFor(Player const* looter) const
 uint8 Creature::getLevelForTarget(WorldObject const* target) const
 {
     if (target)
+        if (uint8 const top = AscensionBattlegroundCombat::SharedTopLevel(this, target->ToUnit()))
+            return top;
+
+    if (target)
         if (Unit const* opponent = target->ToUnit())
             if (Player const* viewer = opponent->GetCharmerOrOwnerPlayerOrPlayerItself())
                 if (LocalLevelScaling::PersonalInstanceScalingFor(FindMap(), viewer))
@@ -3513,14 +3622,28 @@ std::string Creature::GetScriptName() const
 
 uint32 Creature::GetScriptId() const
 {
-    if (CreatureData const* creatureData = GetCreatureData())
-    {
-        uint32 scriptId = creatureData->ScriptId;
-        if (scriptId && GetEntry() == creatureData->id)
-            return scriptId;
-    }
+    uint32 const entry = GetEntry();
 
-    return sObjectMgr->GetCreatureTemplate(GetEntry())->ScriptID;
+    // Cache the resolved id per entry. Re-resolve whenever the entry changes - InitEntry(),
+    // UpdateEntry(), or a bare SetEntry() done by transform / entry-swap scripts.
+    // ...and whenever a creature template is reloaded (.reload creature_template rewrites ScriptID in place).
+    uint32 const generation = sObjectMgr->GetCreatureTemplateGeneration();
+    if (entry && CachedScriptIdEntry == entry && CachedScriptIdGeneration == generation)
+        return CachedScriptId;
+
+    uint32 scriptId = 0;
+    if (CreatureData const* creatureData = GetCreatureData())
+        if (creatureData->ScriptId && entry == creatureData->id)
+            scriptId = creatureData->ScriptId;
+
+    if (!scriptId)
+        if (CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(entry))
+            scriptId = cInfo->ScriptID;
+
+    CachedScriptId = scriptId;
+    CachedScriptIdEntry = entry;
+    CachedScriptIdGeneration = generation;
+    return scriptId;
 }
 
 VendorItemData const* Creature::GetVendorItems() const
@@ -3773,6 +3896,10 @@ float Creature::GetAggroRange(Unit const* target) const
 
 void Creature::UpdateMovementFlags()
 {
+    // Track where the flags were last evaluated - Creature::Update() uses this as the throttle
+    // baseline for a wandering creature (see Map::CreatureRelocation).
+    LastMovementFlagsPos.Relocate(GetPositionX(), GetPositionY(), GetPositionZ());
+
     // Do not update movement flags if creature is controlled by a player (charm/vehicle)
     if (m_movedByPlayer)
         return;
@@ -3835,6 +3962,8 @@ void Creature::UpdateMovementFlags()
 
 float Creature::GetNativeObjectScale() const
 {
+    if (CreatureModel const* model = GetCreatureTemplate()->GetModelWithDisplayId(GetNativeDisplayId()))
+        return model->DisplayScale;
     return ObjectMgr::ChooseDisplayId(GetCreatureTemplate())->DisplayScale;
 }
 
@@ -4216,6 +4345,13 @@ void Creature::ResetPlayerDamageReq()
     _damagedByPlayer = false;
     _highestPlayerAttackerLevel = 0;
     _directPlayerAttackers.clear();
+}
+
+void Creature::RescalePlayerDamageReq(uint32 previousMaxHealth)
+{
+    if (previousMaxHealth)
+        _playerDamageReq = uint32(std::min<uint64>(uint64(_playerDamageReq) * GetMaxHealth() / previousMaxHealth,
+            std::numeric_limits<uint32>::max()));
 }
 
 uint32 Creature::GetPlayerDamageReq() const

@@ -1,3 +1,4 @@
+#include "../../coa/NamedClientModifiers.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -30,6 +31,7 @@
 #include "DatabaseEnv.h"
 #include "Duration.h"
 #include "GossipDef.h"
+#include "HwidTrailer.h"
 #include "QueryHolder.h"
 #include "Packet.h"
 #include "SharedDefines.h"
@@ -439,6 +441,10 @@ public:
     void UpdateAccountFlag(uint32 flag, bool remove = false);
     void ValidateAccountFlags();
 
+    // Hardware IDs this connection was checked with at realm connect; empty when none were sent or the check is off.
+    std::vector<Acore::Hwid::Component> const& GetHardwareIds() const { return _hardwareIds; }
+    void SetHardwareIds(std::vector<Acore::Hwid::Component> hardwareIds) { _hardwareIds = std::move(hardwareIds); }
+
     bool IsGMAccount() const;
     bool IsTrialAccount() const;
     bool IsInternetGameRoomAccount() const;
@@ -507,6 +513,10 @@ public:
     void InitRBACDataForTest();
     uint32 GetAccountId() const { return _accountId; }
     Player* GetPlayer() const { return _player; }
+    Area52TrickClient::SessionState& GetTrickClientState() { return m_trickClientState; }
+private:
+    Area52TrickClient::SessionState m_trickClientState;
+public:
     std::string const& GetPlayerName() const;
     std::string GetPlayerInfo() const;
 
@@ -1373,6 +1383,7 @@ private:
     rbac::RBACData* _RBACData;
     std::string _accountName;
     uint32 _accountFlags;
+    std::vector<Acore::Hwid::Component> _hardwareIds;
     uint8 m_expansion;
     uint32 m_total_time;
 

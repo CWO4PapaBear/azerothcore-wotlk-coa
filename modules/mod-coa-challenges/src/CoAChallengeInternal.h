@@ -47,7 +47,6 @@ namespace CoAChallenges
     // Helpers exposed for the test harness.
     int QuestColor(uint32 questLevel, uint32 playerLevel);
     bool IsQuestWithoutObjectives(Quest const* quest);
-    bool IsFetchOrCollectionQuest(Quest const* quest);
     bool Test_SpellCheckCastBlocked(Player* player, uint32 spellId, bool triggered = false);
     void Test_SetQuiet(bool quiet);
     // Spellbind roulette (GM `.coa ruletestall` regression tests).
@@ -76,6 +75,7 @@ namespace CoAChallenges
     // regression test inject an invalidation between the DB load and the cache
     // publish, and force the generation guard off to exercise the pre-fix path.
     void Test_SetCacheGuard(int value);
+    void Test_SetPermaDeathOverrideId(uint32 challengeID);
     void Test_SetCharChallengeLoadHook(std::function<void(uint32)> hook);
     void Test_SetGameModeLoadHook(std::function<void(uint32)> hook);
 }

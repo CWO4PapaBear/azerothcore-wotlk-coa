@@ -1,0 +1,14 @@
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+using int32=std::int32_t;using Powers=unsigned;
+constexpr unsigned SPELL_ATTR7_ONLY_IN_SPELLBOOK_UNTIL_LEARNED=1,POWER_MANA=0;
+#define LOG_DEBUG(...) ((void)0)
+struct AuraEffect;
+struct SpellInfo{bool temporary=false;bool HasAttribute(unsigned)const{return temporary;}};
+struct Aura{bool permanent=false;bool IsPermanent()const{return permanent;}};
+struct SpellPeriodicAuraLogInfo{SpellPeriodicAuraLogInfo(AuraEffect const*,int, int,int,int,float,bool){}};
+struct Unit{bool player=true,alive=true,receive=true,immune=false,threatfree=false;unsigned max=1000,mana=0,logs=0,immuneTicks=0,threats=0;float threat=0;bool IsPlayer()const{return player;}bool CanReceivePowerFromSpell(unsigned)const{return receive;}bool IsAlive()const{return alive;}unsigned GetMaxPower(unsigned)const{return max;}unsigned GetPower(unsigned)const{return mana;}bool IsImmunedToAuraPeriodicTick(Unit*,SpellInfo const*)const{return immune;}void SendPeriodicAuraLog(SpellPeriodicAuraLogInfo*){++logs;}int ModifyPower(unsigned,int amount){unsigned before=mana;mana=std::min(max,mana+unsigned(amount));return int(mana-before);}bool GainsManaWithoutThreat()const{return threatfree;}Unit&GetThreatMgr(){return *this;}void ForwardThreatForAssistingMe(Unit*,float value,SpellInfo const*,bool){++threats;threat+=value;}};
+struct AuraEffect{int m_amount=2;SpellInfo info;SpellInfo const*m_spellInfo=&info;Aura base;unsigned GetMiscValue()const{return 0;}Aura*GetBase()const{return const_cast<Aura*>(&base);}SpellInfo const*GetSpellInfo()const{return m_spellInfo;}void SendTickImmune(Unit*target,Unit*)const{++target->immuneTicks;}void HandlePeriodicEnergizeAuraTick(Unit*,Unit*)const;};
+@NATIVE@
+int main(){Unit owner,target;AuraEffect effect;for(int amount:{0,1,2,20,10000,-1})for(unsigned mana:{0u,999u,1000u}){target={};target.mana=mana;effect.m_amount=amount;effect.HandlePeriodicEnergizeAuraTick(&target,&owner);unsigned gain=std::min(1000u-mana,unsigned(std::max(amount,0)));assert(target.mana==mana+gain&&target.logs==1&&target.threats==1&&target.threat==gain*.5f);}effect.m_amount=2;for(unsigned mode=0;mode<4;++mode){target={};target.alive=mode!=0;target.max=mode==1?0:1000;target.receive=mode!=2;target.immune=mode==3;effect.HandlePeriodicEnergizeAuraTick(&target,&owner);assert(target.mana==0&&target.logs==0&&target.threats==0&&target.immuneTicks==unsigned(mode==3));}target={};target.receive=false;effect.info.temporary=true;effect.HandlePeriodicEnergizeAuraTick(&target,&owner);assert(target.mana==2);effect.info.temporary=false;target={};target.mana=1000;effect.base.permanent=true;effect.HandlePeriodicEnergizeAuraTick(&target,&owner);assert(!target.logs);effect.base.permanent=false;target={};effect.HandlePeriodicEnergizeAuraTick(&target,nullptr);assert(target.mana==2&&!target.threats);target={};target.threatfree=true;effect.HandlePeriodicEnergizeAuraTick(&target,&owner);assert(target.mana==2&&!target.threats);}

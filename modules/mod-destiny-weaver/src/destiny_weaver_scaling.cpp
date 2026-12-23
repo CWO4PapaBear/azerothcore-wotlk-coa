@@ -53,8 +53,8 @@
 #include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
-#include "Random.h"
 #include "ScriptMgr.h"
+#include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "StringConvert.h"
 #include "Timer.h"
@@ -320,6 +320,12 @@ namespace
         return unit ? unit->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     }
 
+    bool IsTrainingDummy(Creature const* creature)
+    {
+        static uint32 const script = sObjectMgr->GetScriptId("npc_advanced_training_dummy");
+        return script && creature->GetScriptId() == script;
+    }
+
     /// Whether a creature may be given a view at all, whoever is looking at it.
     ///
     /// These exclusions are not optional: a creature that belongs to a player - a pet, a guardian, a
@@ -460,7 +466,8 @@ namespace
             // The viewer's own rule, not the realm's: a level that is told to one client is bounded by
             // nothing, because there is nobody else for a high view to be wrong for.
             uint8 const offset = LocalLevelScaling::CreatureOffset.load(std::memory_order_relaxed);
-            level = LocalLevelScaling::ScaleCreatureLevelForViewer(own, viewer->GetLevel(), offset);
+            level = IsTrainingDummy(creature) ? std::max(own, viewer->GetLevel()) :
+                LocalLevelScaling::ScaleCreatureLevelForViewer(own, viewer->GetLevel(), offset);
         }
 
         if (level == own && !personalInstance)
@@ -956,12 +963,11 @@ public:
     // Every hook this script overrides has to be listed here: the core dispatches a hook only to the
     // scripts that registered it (`CALL_ENABLED_HOOKS` walks `EnabledHooks[hook]`), so an override
     // that is not listed is dead code and the fight silently keeps the authored numbers.
-    // `DealDamage` is the one exception - it is dispatched to every registered unit script.
     destiny_weaver_view_script()
         : UnitScript("destiny_weaver_view_script", true,
                      {UNITHOOK_SHOULD_TRACK_VALUES_UPDATE_POS_BY_INDEX, UNITHOOK_ON_PATCH_VALUES_UPDATE,
-                      UNITHOOK_MODIFY_MELEE_DAMAGE, UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN,
-                      UNITHOOK_MODIFY_PERIODIC_DAMAGE_AURAS_TICK}) { }
+                      UNITHOOK_MODIFY_MELEE_DAMAGE_RANGE, UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN,
+                      UNITHOOK_MODIFY_PERIODIC_DAMAGE_AURAS_TICK, UNITHOOK_DEAL_DAMAGE}) { }
 
     // The fields the view rewrites, so their offsets inside the values block are known when the
     // block is patched for each recipient. Tracked for every update type, not just UPDATETYPE_VALUES:
@@ -1056,23 +1062,23 @@ public:
         return whole;
     }
 
-    /// Damage from a creature to a character, melee. Runs while the hit is still being calculated, so
-    /// the number the client is shown and the health it loses are the same scaled one.
-    void ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage) override
+    /// Damage from a creature to a character, melee. Runs during range calculation so both min and max
+    /// swing bounds scale before armor and flat damage reduction modifiers apply.
+    void ModifyMeleeDamageRange(Unit* target, Unit* attacker, float& minDamage, float& maxDamage) override
     {
         Creature* creature = attacker ? attacker->ToCreature() : nullptr;
         Player* player = OwningPlayer(target);
-        if (!creature || !player || !damage)
+        if (!creature || !player || (minDamage <= 0.0f && maxDamage <= 0.0f))
             return;
 
         CreatureView view;
         if (!ViewFor(creature, player, view))
             return;
 
-        double const blow = DestinyWeaver::ViewBlow(damage, creature->GetFloatValue(UNIT_FIELD_MINDAMAGE),
-                                                    creature->GetFloatValue(UNIT_FIELD_MAXDAMAGE), view.DamageTakenLow,
-                                                    view.DamageTakenHigh, view.DamageTakenFactor, rand_norm());
-        damage = DestinyWeaver::WholeDamage(blow, rand_norm());
+        double const low = double(minDamage) * view.DamageTakenLow;
+        double const high = double(maxDamage) * view.DamageTakenHigh;
+        minDamage = std::max(1.0f, float(std::min(low, high)));
+        maxDamage = std::max(minDamage, float(std::max(low, high)));
     }
 
     /// The same for a creature's spells.
@@ -1319,10 +1325,36 @@ public:
     }
 };
 
+class destiny_weaver_forced_reaction_script : public UnitScript
+{
+public:
+    destiny_weaver_forced_reaction_script()
+        : UnitScript("destiny_weaver_forced_reaction_script", true,
+                     {UNITHOOK_ON_AURA_APPLY, UNITHOOK_ON_AURA_REMOVE}) { }
+
+    void OnAuraApply(Unit* unit, Aura* aura) override
+    {
+        RefreshOnForcedReaction(unit, aura->GetSpellInfo());
+    }
+
+    void OnAuraRemove(Unit* unit, AuraApplication* aurApp, AuraRemoveMode /*mode*/) override
+    {
+        RefreshOnForcedReaction(unit, aurApp->GetBase()->GetSpellInfo());
+    }
+
+private:
+    static void RefreshOnForcedReaction(Unit* unit, SpellInfo const* spellInfo)
+    {
+        if (Player* player = unit->ToPlayer(); player && spellInfo->HasAura(SPELL_AURA_FORCE_REACTION))
+            DestinyWeaver::RefreshClient(player);
+    }
+};
+
 void AddSC_destiny_weaver_scaling()
 {
     new destiny_weaver_view_script();
     new destiny_weaver_view_refresh_script();
     new destiny_weaver_view_client_script();
+    new destiny_weaver_forced_reaction_script();
     new destiny_weaver_scaling_owner();
 }

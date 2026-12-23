@@ -1,0 +1,372 @@
+[
+  {
+    "spell": 172,
+    "effect": 0,
+    "duration": 12000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 6222,
+    "effect": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 6223,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 7648,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 11671,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 11672,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 25311,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 27216,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 47812,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 47813,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 689,
+    "effect": 0,
+    "duration": 5000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 699,
+    "effect": 0,
+    "duration": 5000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 709,
+    "effect": 0,
+    "duration": 5000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 7651,
+    "effect": 0,
+    "duration": 5000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 11699,
+    "effect": 0,
+    "duration": 5000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 11700,
+    "effect": 0,
+    "duration": 5000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 27219,
+    "effect": 0,
+    "duration": 5000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 27220,
+    "effect": 0,
+    "duration": 5000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 47857,
+    "effect": 0,
+    "duration": 5000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 589,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 594,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 970,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 992,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 2767,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 10892,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 10893,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 10894,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 25367,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 25368,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 48124,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 48125,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 12051,
+    "effect": 0,
+    "duration": 6000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 12051,
+    "effect": 1,
+    "duration": 6000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 755,
+    "effect": 0,
+    "duration": 10000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 3698,
+    "effect": 0,
+    "duration": 10000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 3699,
+    "effect": 0,
+    "duration": 10000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 3700,
+    "effect": 0,
+    "duration": 10000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 11693,
+    "effect": 0,
+    "duration": 10000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 11694,
+    "effect": 0,
+    "duration": 10000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 11695,
+    "effect": 0,
+    "duration": 10000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 27259,
+    "effect": 0,
+    "duration": 10000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 47856,
+    "effect": 0,
+    "duration": 10000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "spell": 27243,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 47835,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 47836,
+    "effect": 0,
+    "duration": 18000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 34914,
+    "effect": 1,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 34916,
+    "effect": 1,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 34917,
+    "effect": 1,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 48159,
+    "effect": 1,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 48160,
+    "effect": 1,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "spell": 48018,
+    "effect": 0,
+    "duration": 360000,
+    "amplitude": 1000,
+    "initial": true
+  },
+  {
+    "spell": 57669,
+    "effect": 0,
+    "duration": 15000,
+    "amplitude": 1000,
+    "initial": true
+  },
+  {
+    "id": 60069,
+    "duration": 5000,
+    "amplitude": 1000,
+    "initial": false
+  }
+]

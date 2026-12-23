@@ -43,7 +43,7 @@ void SyncReplacements(Player* player)
         else if (Family(info, 1, 32768) && !IsArrow(info) && id != HexfireWrath)
         {
             selected = true;
-            if (player->HasAura(HexfireReady))
+            if (id == KnownRank(player, id) && player->HasAura(HexfireReady))
                 child = HexfireWrath;
             else if (player->HasAura(Shadowhunter) || player->HasAura(ArrowTalent))
             {
@@ -221,7 +221,7 @@ class aura_ascension_witch_doctor_lifecycle : public AuraScript
             if (player == target)
                 player->RemoveAurasDueToSpell(id == Beast ? Crystal : Beast);
             if (id == Beast)
-                Cast(player, target, BeastShield);
+                target->CastSpell(target, BeastShield, true, nullptr, nullptr, player->GetGUID());
         }
         if (Family(GetSpellInfo(), 0, 536870912))
         {
@@ -294,7 +294,7 @@ class aura_ascension_witch_doctor_lifecycle : public AuraScript
             player->CastCustomSpell(EclipseHit, SPELLVALUE_BASE_POINT0, effect->GetAmount(), GetTarget(), true, nullptr,
                                     effect);
             uint32 hits = 0;
-            for (Unit* enemy : Nearby(GetTarget(), 10.0f))
+            for (Unit* enemy : Nearby(GetTarget(), Radius(EclipseSplash)))
                 if (enemy != GetTarget() && player->IsValidAttackTarget(enemy))
                 {
                     Copy(player, enemy, EclipseSplash, _splash);
@@ -410,7 +410,7 @@ class aura_ascension_witch_doctor_lifecycle : public AuraScript
             if (Family(GetSpellInfo(), 0, 33554432) && player->HasAura(Godslayer))
             {
                 Cast(player, GetTarget(), GlaiveExplosion);
-                for (Unit* enemy : Nearby(GetTarget(), 10.0f))
+                for (Unit* enemy : Nearby(GetTarget(), Radius(GlaiveExplosion)))
                     if (enemy != GetTarget() && player->IsValidAttackTarget(enemy))
                         Cast(player, enemy, GlaiveExplosion);
             }
@@ -444,6 +444,24 @@ class aura_ascension_witch_doctor_lifecycle : public AuraScript
     }
 };
 
+bool ModelChanged(Player* player)
+{
+    if (player->HasAuraType(SPELL_AURA_TRANSFORM))
+        return true;
+    for (AuraEffect const* form : player->GetAuraEffectsByType(SPELL_AURA_MOD_SHAPESHIFT))
+        if (player->GetModelForForm(ShapeshiftForm(form->GetMiscValue()), form->GetId()))
+            return true;
+    return false;
+}
+
+void SyncBackCauldron(Player* player)
+{
+    if (!player->HasAura(Brewer) || ModelChanged(player))
+        player->RemoveAurasDueToSpell(BackCauldron);
+    else if (!player->HasAura(BackCauldron))
+        player->AddAura(BackCauldron, player);
+}
+
 class witch_doctor_update : public UnitScript
 {
   public:
@@ -461,6 +479,7 @@ class witch_doctor_update : public UnitScript
         PruneSummons(player);
         SyncIngredients(player);
         SyncReplacements(player);
+        SyncBackCauldron(player);
         if (AuraEffect* gift = player->GetAuraEffect(Gift, EFFECT_0))
             gift->ChangeAmount(HasSummon(player, NpcMimic) ? Amount(Gift) : 0);
         if (AuraEffect* voice = player->GetAuraEffect(Voice, EFFECT_2))

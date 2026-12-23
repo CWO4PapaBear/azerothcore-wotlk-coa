@@ -1,0 +1,14 @@
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <map>
+using uint32=std::uint32_t;using int32=std::int32_t;using uint8=std::uint8_t;using ObjectGuid=unsigned;constexpr unsigned AURA_EFFECT_HANDLE_REAL=1,AURA_EFFECT_HANDLE_REAPPLY=2;
+struct Unit;struct Aura{int stack=1;int GetStackAmount()const{return stack;}void ModStackAmount(int delta){stack+=delta;}};
+struct SpellInfo{struct Effect{unsigned TriggerSpell=0;};std::array<Effect,3>Effects;bool needsCaster=false;bool NeedsToBeTriggeredByCaster(SpellInfo const*,unsigned)const{return needsCaster;}};
+struct Manager{std::map<unsigned,SpellInfo>rows;unsigned GetSpellIdForDifficulty(unsigned id,Unit*)const{return id;}SpellInfo const*GetSpellInfo(unsigned id)const{auto i=rows.find(id);return i==rows.end()?nullptr:&i->second;}}manager,*sSpellMgr=&manager;
+struct AuraEffect;
+struct Unit{unsigned guid=7,casts=0,custom=0;std::map<std::pair<unsigned,unsigned>,Aura>auras;unsigned GetGUID()const{return guid;}void CastSpell(Unit*target,unsigned id,bool,void*,AuraEffect const*){++casts;target->auras[{id,guid}]={};}void CastCustomSpell(Unit*target,unsigned id,int const*,void*,void*,bool,void*,AuraEffect const*){++custom;target->auras[{id,guid}]={};}void RemoveAura(unsigned id,unsigned owner,unsigned,int){auras.erase({id,owner});}Aura*GetAura(unsigned id,unsigned owner){auto i=auras.find({id,owner});return i==auras.end()?nullptr:&i->second;}};
+struct AuraApplication{Unit*target;Unit*GetTarget()const{return target;}int GetRemoveMode()const{return 2;}};
+struct AuraEffect{SpellInfo const*m_spellInfo;unsigned m_effIndex=0;int m_amount=0;Unit*caster;Aura base;int GetAmount()const{return m_amount;}unsigned GetEffIndex()const{return m_effIndex;}Unit*GetCaster()const{return caster;}unsigned GetCasterGUID()const{return caster?caster->guid:7;}Aura const*GetBase()const{return &base;}void HandleAuraLinked(AuraApplication const*,uint8,bool)const;};
+@METHOD@
+int main(){SpellInfo parent;parent.Effects[0].TriggerSpell=820040;parent.Effects[1].TriggerSpell=954689;for(bool needs:{false,true})for(unsigned slot:{0u,1u}){unsigned id=parent.Effects[slot].TriggerSpell;manager.rows[id].needsCaster=needs;Unit owner;AuraApplication app{&owner};AuraEffect effect{&parent,slot,0,&owner,{}};owner.auras[{id,99}]={};effect.HandleAuraLinked(&app,0,true);assert(!owner.casts);effect.HandleAuraLinked(&app,1,true);assert(owner.casts==1&&owner.GetAura(id,7));effect.base.stack=3;effect.HandleAuraLinked(&app,2,true);assert(owner.casts==1&&owner.GetAura(id,7)->stack==3);effect.HandleAuraLinked(&app,1,false);assert(!owner.GetAura(id,7)&&owner.GetAura(id,99));effect.caster=nullptr;effect.HandleAuraLinked(&app,1,true);assert(owner.casts==unsigned(needs?1:2));effect.caster=&owner;effect.m_amount=20;effect.HandleAuraLinked(&app,1,true);assert(owner.custom==1);manager.rows.erase(id);unsigned casts=owner.casts;effect.HandleAuraLinked(&app,1,true);assert(owner.casts==casts);}}

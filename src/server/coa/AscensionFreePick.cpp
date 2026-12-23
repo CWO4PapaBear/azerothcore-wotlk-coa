@@ -34,12 +34,14 @@
 #include "Pet.h"
 #include "WorldPacket.h"
 #include "SpellAuras.h"
+#include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "WorldSession.h"
 #include <algorithm>
 #include <chrono>
 #include <limits>
 #include <set>
+#include <utility>
 
 void RefreshArea52DruidControlContracts();
 void RefreshArea52StewardTalentContracts();
@@ -327,6 +329,25 @@ static bool SynchronizeCarefulAim(Player* player)
     return changed;
 }
 
+static bool SynchronizeThreatCapstones(Player* player)
+{
+    if (!Applies(player) || !player->IsInWorld())
+        return false;
+    bool const wanted = player->HasActiveSpell(12712) || player->HasActiveSpell(30674);
+    bool const present = player->HasAura(957339, player->GetGUID());
+    if (wanted && !present)
+    {
+        player->CastSpell(player, 957339, true);
+        return player->HasAura(957339, player->GetGUID());
+    }
+    if (!wanted && present && !player->HasActiveSpell(957339))
+    {
+        player->RemoveAurasDueToSpell(957339, player->GetGUID());
+        return true;
+    }
+    return false;
+}
+
 static bool SynchronizeStewardTalentHelpers(Player* player)
 {
     bool changed = false;
@@ -351,13 +372,209 @@ static bool SynchronizeStewardTalentHelpers(Player* player)
     return changed;
 }
 
+bool SynchronizeImprovedTrueshot(Player* player, uint32 changingSpell, bool apply, bool ownCaster)
+{
+    if (!Applies(player) || !player->IsInWorld())
+        return false;
+    bool const trueshot = changingSpell == 19506 && ownCaster ? apply :
+        player->HasAura(19506, player->GetGUID());
+    uint32 desired = 0;
+    for (auto const& [rank, helper] : {std::pair<uint32, uint32>{435105, 435103}, {435104, 435102}})
+    {
+        bool const active = changingSpell == rank && ownCaster ? apply :
+            player->HasAura(rank, player->GetGUID());
+        if (trueshot && active)
+        {
+            desired = helper;
+            break;
+        }
+    }
+    bool changed = false;
+    for (uint32 helper : {435102u, 435103u})
+    {
+        if (player->HasSpell(helper))
+            continue;
+        bool const present = player->HasAura(helper, player->GetGUID());
+        if (helper == desired && !present)
+        {
+            player->CastSpell(player, helper, true);
+            changed |= player->HasAura(helper, player->GetGUID());
+        }
+        else if (helper != desired && present)
+        {
+            player->RemoveAurasDueToSpell(helper, player->GetGUID());
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+bool SynchronizeCarnageTalentHelpers(Player* player, uint32 removedAura)
+{
+    if (!Applies(player) || !player->IsInWorld())
+        return false;
+    auto authorized = [&](uint32 spell)
+    {
+        return spell != removedAura && player->HasAura(spell, player->GetGUID()) &&
+            CanLearnSpell(player, spell, false, true);
+    };
+    auto activeBuff = [&](uint32 original)
+    {
+        for (auto const& [spell, application] : player->GetAppliedAuras())
+            if (spell != removedAura && !application->GetRemoveMode() &&
+                application->GetBase()->GetCasterGUID() == player->GetGUID() &&
+                player->MatchesSpellInteraction(spell, original))
+                return true;
+        return false;
+    };
+    uint32 feralHelper = 0;
+    for (auto const& [talent, helper] : {std::pair<uint32, uint32>{16947, 816947},
+        {16948, 816948}, {16949, 816949}})
+        if (authorized(talent))
+            feralHelper = helper;
+    bool const enrage = activeBuff(5229);
+    bool const tiger = activeBuff(5217);
+    if (!enrage && !tiger)
+        feralHelper = 0;
+    bool changed = false;
+    if (!player->HasSpell(62069))
+        if (Aura* helper = player->GetAura(62069, player->GetGUID()))
+            if (SpellInfo const* source = helper->GetTriggeredByAuraSpellInfo(); source &&
+                (source->Id == 5487 || source->Id == 9634))
+            {
+                player->RemoveAurasDueToSpell(62069, player->GetGUID());
+                changed = true;
+            }
+    for (uint32 helper : {816947u, 816948u, 816949u})
+    {
+        if (player->HasSpell(helper))
+            continue;
+        Aura* aura = player->GetAura(helper, player->GetGUID());
+        if (helper != feralHelper)
+        {
+            if (aura)
+            {
+                player->RemoveAurasDueToSpell(helper, player->GetGUID());
+                changed = true;
+            }
+            continue;
+        }
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(helper);
+        if (!info)
+            continue;
+        int32 const taken = enrage ? info->Effects[EFFECT_0].CalcValue(player) : 0;
+        int32 const done = tiger ? info->Effects[EFFECT_1].CalcValue(player) : 0;
+        if (!aura)
+        {
+            player->CastCustomSpell(player, helper, &taken, &done, nullptr, true);
+            changed = player->HasAura(helper, player->GetGUID()) || changed;
+        }
+        else
+            for (auto const& [index, value] : {std::pair<SpellEffIndex, int32>{EFFECT_0, taken}, {EFFECT_1, done}})
+                if (AuraEffect* effect = aura->GetEffect(index); effect && effect->GetAmount() != value)
+                {
+                    effect->ChangeAmount(value);
+                    changed = true;
+                }
+    }
+    bool const elder = authorized(16931);
+    if (!player->HasSpell(901115))
+    {
+        bool const present = player->HasAura(901115, player->GetGUID());
+        if (elder && !present)
+        {
+            player->CastSpell(player, 901115, true);
+            changed = player->HasAura(901115, player->GetGUID()) || changed;
+        }
+        else if (!elder && present)
+        {
+            player->RemoveAurasDueToSpell(901115, player->GetGUID());
+            changed = true;
+        }
+        if (present != player->HasAura(901115, player->GetGUID()))
+            for (auto const& [spell, application] : player->GetAppliedAuras())
+                if (!application->GetRemoveMode() &&
+                    application->GetBase()->GetCasterGUID() == player->GetGUID() &&
+                    (spell == 760101 || spell == 2110101))
+                    if (AuraEffect* effect = application->GetBase()->GetEffect(EFFECT_1))
+                        effect->RecalculateAmount();
+    }
+    return changed;
+}
+
+bool SynchronizeTalentProcHelpers(Player* player)
+{
+    if (!Applies(player) || !player->IsInWorld())
+        return false;
+    bool changed = false;
+    bool const cobra = player->HasAura(53256, player->GetGUID()) ||
+        player->HasAura(53259, player->GetGUID()) || player->HasAura(53260, player->GetGUID());
+    if (!cobra && !player->HasSpell(53257) && player->HasAura(53257, player->GetGUID()))
+    {
+        player->RemoveAurasDueToSpell(53257, player->GetGUID());
+        changed = true;
+    }
+    bool const frenzy = player->HasAura(19621, player->GetGUID()) ||
+        player->HasAura(19622, player->GetGUID()) || player->HasAura(19623, player->GetGUID());
+    Pet* pet = player->GetPet();
+    if (!frenzy && pet && pet->getPetType() == HUNTER_PET &&
+        pet->GetCreatureType() == CREATURE_TYPE_BEAST && pet->GetOwner() == player && !pet->HasSpell(19615))
+        if (Aura* helper = pet->GetAura(19615, pet->GetGUID()))
+            if (SpellInfo const* source = helper->GetTriggeredByAuraSpellInfo(); source && source->Id == 20784)
+            {
+                pet->RemoveAurasDueToSpell(19615, pet->GetGUID());
+                changed = true;
+            }
+    if (!player->HasSpell(62606))
+        if (Aura* helper = player->GetAura(62606, player->GetGUID()))
+            if (SpellInfo const* source = helper->GetTriggeredByAuraSpellInfo(); source &&
+                (source->Id == 277401 || source->Id == 277402) &&
+                !CanLearnSpell(player, source->Id, false, true))
+            {
+                player->RemoveAurasDueToSpell(62606, player->GetGUID());
+                changed = true;
+            }
+    if (!player->HasSpell(60503))
+        if (Aura* helper = player->GetAura(60503, player->GetGUID()))
+            if (SpellInfo const* source = helper->GetTriggeredByAuraSpellInfo(); source &&
+                (source->Id == 56636 || source->Id == 56637 || source->Id == 56638) &&
+                !CanLearnSpell(player, source->Id, false, true))
+            {
+                player->RemoveAurasDueToSpell(60503, player->GetGUID());
+                changed = true;
+            }
+
+    bool const elementalFocus = player->HasAura(16164, player->GetGUID()) ||
+        player->HasAura(816164, player->GetGUID());
+    if (!elementalFocus && !player->HasActiveSpell(16246) && player->HasAura(16246, player->GetGUID()))
+    {
+        player->RemoveAurasDueToSpell(16246, player->GetGUID());
+        changed = true;
+    }
+
+    bool const lightningMastery = player->HasAura(16578, player->GetGUID()) ||
+        player->HasAura(16579, player->GetGUID()) || player->HasAura(16580, player->GetGUID()) ||
+        player->HasActiveSpell(453313);
+    if (!lightningMastery)
+        for (uint32 helper : {453313u, 453314u})
+            if (!player->HasActiveSpell(helper) && player->HasAura(helper, player->GetGUID()))
+            {
+                player->RemoveAurasDueToSpell(helper, player->GetGUID());
+                changed = true;
+            }
+
+    changed |= SynchronizeCarnageTalentHelpers(player, 0);
+
+    return changed;
+}
+
 bool SynchronizeSharedTalentBuffs(Player* player)
 {
     if (!Applies(player) || !player->IsInWorld())
         return false;
     if (!AscensionMysticEnchant::BuffSourcesReady(player))
         return false;
-    std::set<uint32> const helpers{12536, 16886, 410401, 14143, 14149, 17941, 71162, 71165, 410605};
+    std::set<uint32> const helpers{12536, 16886, 410401, 14143, 14149, 17941, 34936, 71162, 71165, 410605};
     if (std::none_of(helpers.begin(), helpers.end(), [&](uint32 id) { return player->HasAura(id, player->GetGUID()); }))
         return false;
     std::set<uint32> roots;
@@ -431,11 +648,22 @@ bool SynchronizeTalentRanks(Player* player)
         }
     for (auto spell : TalentSpells)
         if (approved.contains(spell) && player->HasSpell(spell))
-            if (auto const* info = sSpellMgr->GetSpellInfo(spell); info && info->IsPassive() && info->HasAnyAura()
-                && player->IsNeedCastPassiveSpellAtLearn(info) && !player->HasAura(spell))
+            if (auto const* info = sSpellMgr->GetSpellInfo(spell); info && info->IsPassive() && info->HasAnyAura())
             {
-                auto next = sSpellMgr->GetNextSpellInChain(spell);
-                if (!next || !approved.contains(next))
+                bool higher = false;
+                std::set<uint32> visited;
+                for (auto next = sSpellMgr->GetNextSpellInChain(spell); next && visited.insert(next).second;
+                    next = sSpellMgr->GetNextSpellInChain(next))
+                    higher |= approved.contains(next) && player->HasSpell(next);
+                if (higher)
+                {
+                    if (player->HasAura(spell, player->GetGUID()))
+                    {
+                        player->RemoveAurasDueToSpell(spell, player->GetGUID());
+                        changed = true;
+                    }
+                }
+                else if (player->IsNeedCastPassiveSpellAtLearn(info) && !player->HasAura(spell))
                 {
                     player->CastSpell(player, spell, true);
                     changed |= player->HasAura(spell);
@@ -448,11 +676,12 @@ bool SynchronizeTalentRanks(Player* player)
             changed = true;
         }
     for (auto const& [parent, helper] : {std::pair<uint32, uint32>{16256, 16257},
+        {47258, 54274}, {47259, 54276}, {47260, 54277},
         {44400, 966120}, {44402, 966121}, {44403, 966122}, {44403, 844405},
         {31571, 57529}, {31572, 57531},
         {52795, 59887}, {52797, 59888}, {52798, 59889}, {52799, 59890}, {52800, 59891},
         {16899, 16900}, {20711, 27727}, {16281, 16277}, {16282, 16278}, {30816, 965970}, {30818, 966150}, {30819, 966151},
-        {30664, 412000}, {30665, 412001}, {30666, 412002},
+        {30664, 412000}, {30665, 412001}, {30666, 412002}, {51479, 411252},
         {209452, 200067}, {53379, 853379}, {53484, 853484}, {53648, 853648}, {25958, 825958},
         {53379, 965715}, {53484, 965716}, {53648, 965717}})
         if (!player->HasAura(parent) && !player->HasSpell(helper) && player->HasAura(helper, player->GetGUID()))
@@ -462,7 +691,9 @@ bool SynchronizeTalentRanks(Player* player)
         }
     changed |= SynchronizeSharedTalentBuffs(player);
     changed |= SynchronizeStewardTalentHelpers(player);
+    changed |= SynchronizeThreatCapstones(player);
     changed |= SynchronizeCarefulAim(player);
+    changed |= SynchronizeTalentProcHelpers(player);
     if (!player->HasAura(830816) || !(player->HasAura(84864) || player->HasAura(84865)))
         for (uint32 buff : {830822u, 840822u})
             if (player->HasAura(buff, player->GetGUID()))
@@ -564,6 +795,52 @@ bool LearnCompanion(Player* player, std::uint32_t spell)
         return false;
     player->UpdatePlayerSetting("core.freepick.companion." + std::to_string(spell), 0, 1);
     return true;
+}
+
+void OnAstralShiftControl(Unit* target, AuraEffect const* control)
+{
+    Player* player = target ? target->ToPlayer() : nullptr;
+    if (!Applies(player) || !player->IsAlive() || !control ||
+        !player->HasAura(51479, player->GetGUID()))
+        return;
+    if (control->GetAuraType() != SPELL_AURA_MOD_STUN && control->GetAuraType() != SPELL_AURA_MOD_FEAR &&
+        control->GetAuraType() != SPELL_AURA_MOD_SILENCE)
+        return;
+    uint64 const mechanics = (1ULL << MECHANIC_STUN) | (1ULL << MECHANIC_FEAR) | (1ULL << MECHANIC_SILENCE);
+    if (!(control->GetSpellInfo()->GetAllEffectsMechanicMask() & mechanics))
+        return;
+    for (CurrentSpellTypes slot : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL})
+    {
+        Spell* current = player->GetCurrentSpell(slot);
+        if (!current || current->IsTriggered() || current->GetSpellInfo()->IsPositive() ||
+            !(current->GetSpellInfo()->GetSchoolMask() & SPELL_SCHOOL_MASK_NATURE))
+            continue;
+        if (slot == CURRENT_GENERIC_SPELL &&
+            (current->getState() != SPELL_STATE_PREPARING || current->GetCastTime() <= 0))
+            continue;
+        if (slot == CURRENT_CHANNELED_SPELL && current->getState() != SPELL_STATE_CASTING)
+            continue;
+        player->CastSpell(player, 411252, true, nullptr, control);
+        return;
+    }
+}
+
+bool RestoreSelectedAbilitiesForLogin(Player* player)
+{
+    if (!Applies(player) || player->IsInWorld() || !player->GetSession() ||
+        !player->GetSession()->PlayerLoading())
+        return false;
+    auto const selected = SelectedSpells(KnownEntries(player));
+    SpellLearningScope learning(player, selected);
+    bool changed = false;
+    for (uint32 spell : selected)
+        if (!TalentSpells.contains(spell) && !player->HasSpell(spell) && sSpellMgr->GetSpellInfo(spell) &&
+            player->GetLevel() >= LinkedSpellRequiredLevel(spell))
+        {
+            player->learnSpell(spell);
+            changed |= player->HasSpell(spell);
+        }
+    return changed;
 }
 
 bool SynchronizeLinkedSpells(Player* player)
@@ -1147,6 +1424,33 @@ class spell_ascension_ghostly_strike : public SpellScript
     }
 };
 
+class area52_carnage_talent_helpers : public UnitScript
+{
+    static bool Relevant(Player const* player, uint32 spell)
+    {
+        uint32 const root = sSpellMgr->GetFirstSpellInChain(spell);
+        return root == 16947 || root == 16929 || root == 33853 ||
+            player->MatchesSpellInteraction(spell, 5217) || player->MatchesSpellInteraction(spell, 5229) ||
+            player->MatchesSpellInteraction(spell, 5487) || player->MatchesSpellInteraction(spell, 9634);
+    }
+public:
+    area52_carnage_talent_helpers() : UnitScript("area52_carnage_talent_helpers", true,
+        {UNITHOOK_ON_AURA_APPLY, UNITHOOK_ON_AURA_REMOVE}) { }
+    void OnAuraApply(Unit* unit, Aura* aura) override
+    {
+        Player* player = unit ? unit->ToPlayer() : nullptr;
+        if (player && aura && aura->GetCasterGUID() == player->GetGUID() && Relevant(player, aura->GetId()))
+            AscensionFreePick::SynchronizeCarnageTalentHelpers(player, 0);
+    }
+    void OnAuraRemove(Unit* unit, AuraApplication* application, AuraRemoveMode) override
+    {
+        Player* player = unit ? unit->ToPlayer() : nullptr;
+        Aura const* aura = application ? application->GetBase() : nullptr;
+        if (player && aura && aura->GetCasterGUID() == player->GetGUID() && Relevant(player, aura->GetId()))
+            AscensionFreePick::SynchronizeCarnageTalentHelpers(player, aura->GetId());
+    }
+};
+
 class area52_steward_moonfury_aura : public UnitScript
 {
 public:
@@ -1315,6 +1619,7 @@ void RegisterSpecializations()
     new area52_steward_capstones();
     new area52_steward_wrath();
     new area52_steward_moonfury_aura();
+    new area52_carnage_talent_helpers();
     new area52_steward_moonfury_cast();
     RegisterSpellScript(spell_area52_improved_riposte);
     RegisterSpellScript(spell_ascension_ghostly_strike);

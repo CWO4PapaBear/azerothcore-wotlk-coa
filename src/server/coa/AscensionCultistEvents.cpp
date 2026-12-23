@@ -1,6 +1,9 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
+#include "AscensionAreaPoolCap.h"
+#include "AscensionBattlegroundCombat.h"
 #include "AscensionCultist.h"
 #include "AscensionCultistData.h"
+#include "DBCStores.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -10,13 +13,17 @@
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <cmath>
+#include <vector>
 namespace
 {
 using namespace AscensionCultist;
 constexpr uint32 NzothTentacleSummon = 500707;
+constexpr uint32 PresenceOfNzothTentacles = 2;
 constexpr uint32 YshaarjCurse = 807632;
 constexpr uint32 DespoiledGround = 805180;
 bool Infusion(uint32 id)
@@ -29,6 +36,16 @@ int32 ModifiedDuration(Player* player, uint32 id)
     int32 duration = info ? info->GetDuration() : 0;
     player->ApplySpellMod(id, SPELLMOD_DURATION, duration);
     return std::max(0, duration);
+}
+std::vector<TempSummon*> PresenceTentacles(Player* player)
+{
+    std::vector<TempSummon*> tentacles;
+    for (ObjectGuid guid : State(player).summons)
+        if (Creature* creature = ObjectAccessor::GetCreature(*player, guid); creature && creature->IsAlive() &&
+            creature->GetEntry() == 500464 && creature->GetUInt32Value(UNIT_CREATED_BY_SPELL) == PresenceOfNzoth)
+            if (TempSummon* tentacle = creature->ToTempSummon())
+                tentacles.push_back(tentacle);
+    return tentacles;
 }
 class aura_ascension_cultist_event : public AuraScript
 {
@@ -64,15 +81,14 @@ class aura_ascension_cultist_event : public AuraScript
                 case 800463: return (avoided || (damage && damage->GetAbsorb())) && Chance(player, id);
                 case 802043: return avoided;
                 case 560715: return dealt && player->GetHealthPct() < 35 && Chance(player, id, 120000);
-                case 525065: return info && (event.GetHitMask() & (PROC_HIT_DEFLECT | PROC_HIT_REFLECT));
+                case 525065:
+                    return info && info->DmgClass == SPELL_DAMAGE_CLASS_MAGIC &&
+                        (event.GetHitMask() & (PROC_HIT_DEFLECT | PROC_HIT_REFLECT));
                 default: return false;
             }
         }
         if (!owned || Derived(info))
             return false;
-        uint32 entry = event.GetActor()->GetEntry();
-        bool tentacle = event.GetActor() != player && State(player).summons.count(event.GetActor()->GetGUID()) &&
-            (entry == 50272 || entry == 501464 || entry == 500465 || entry == 50096 || entry == 500464);
         bool ability = info && !periodic;
         switch (id)
         {
@@ -85,7 +101,7 @@ class aura_ascension_cultist_event : public AuraScript
             case 520388: return (dealt || healed) && !periodic && event.GetActor() == player &&
                 Chance(player, id, 3000);
             case 500719: case 500767: return dealt && Named(info, 805573);
-            case 520405: return dealt && tentacle;
+            case 520405: return dealt && info && info->Id == Thoughtseize;
             case 524887: case 525078: return dealt && Named(info, 500720);
             case 560091: case 561336: return dealt && info && (info->SchoolMask & SPELL_SCHOOL_MASK_SHADOW) && Chance(player, id);
             case 560320: return dealt && melee && Chance(player, id);
@@ -97,7 +113,10 @@ class aura_ascension_cultist_event : public AuraScript
             case 706245: return dealt && Any(info, {800416, 800413}) && Chance(player, id);
             case 706911: return dealt && Named(info, 520332) && Chance(player, id);
             case 707640: return dealt && Named(info, 500720) && Chance(player, id);
-            case 803035: case 803037: case 803082: case 803339: case 805606:
+            case 803035:
+                return dealt && event.GetActor() == player && (!info || (info->Id != Thoughtseize &&
+                    info->Id != DespoiledGround)) && Chance(player, id);
+            case 803037: case 803082: case 803339: case 805606:
                 return dealt && event.GetActor() == player && (!info || info->Id != Thoughtseize) && Chance(player, id);
             case 805110: return dealt && !periodic && Chance(player, id);
             case 807307: return dealt && melee && ability;
@@ -182,14 +201,32 @@ class aura_ascension_cultist_event : public AuraScript
                         Copy(player, ally, 520497, CalculatePct(healing, Amount(id)));
                 break;
             case 500719: case 500767: Cast(player, target, 804369); break;
-            case 520405: Reduce(player, 560322, std::abs(Amount(520872))); break;
+            case 520405: Reduce(player, 560321, std::abs(Amount(520872))); break;
             case 524887: case 525078:
                 for (Unit* ally : Allies(player, player, 40, 1))
                 {
-                    float flat = Amount(500748, 0, player) + .4f * player->SpellBaseHealingBonusDone(SPELL_SCHOOL_MASK_SHADOW) +
+                    int32 base = Amount(500748, 0, player);
+                    if (SpellInfo const* heal = sSpellMgr->GetSpellInfo(500748))
+                        if (SpellEntry const* entry = sSpellStore.LookupEntry(500748))
+                            if (float perLevel = entry->EffectRealPointsPerLevel[0]; perLevel != 0.0f)
+                            {
+                                int32 level = int32(player->GetLevel());
+                                if (heal->MaxLevel > 0 && level > int32(heal->MaxLevel))
+                                    level = int32(heal->MaxLevel);
+                                else if (level < int32(heal->BaseLevel))
+                                    level = int32(heal->BaseLevel);
+                                level -= int32(std::max(heal->BaseLevel, heal->SpellLevel));
+                                base += int32(level * perLevel);
+                            }
+                    float flat = base + .4f * player->SpellBaseHealingBonusDone(SPELL_SCHOOL_MASK_SHADOW) +
                                  .1f * player->GetTotalAttackPowerValue(BASE_ATTACK);
                     flat *= .5f;
-                    Copy(player, ally, 500748, CalculatePct(damage, Amount(id)) + uint32(std::max(0.0f, flat)));
+                    uint32 derived = CalculatePct(damage, Amount(id));
+                    if (derived)
+                        derived = uint32(std::max<long long>(0, std::llround(double(derived) *
+                            double(AscensionBattlegroundCombat::UnscaledFactor(
+                                player, ally, sSpellMgr->GetSpellInfo(500748), true)))));
+                    Copy(player, ally, 500748, derived + uint32(std::max(0.0f, flat)));
                     MarkVoidTouched(player, ally);
                 }
                 break;
@@ -231,17 +268,28 @@ class aura_ascension_cultist_event : public AuraScript
             case 800463: Cast(player, player, 502133); break;
             case 802043: Cast(player, player, 572613); break;
             case 803035:
-                if (target && target->IsAlive())
+                if (target && target->IsAlive() &&
+                    AscensionAreaPool::PreparePool(player, target->GetPosition(), DespoiledGround, 8, 2.5f, 1200))
                     player->CastCustomSpell(DespoiledGround, SPELLVALUE_AURA_DURATION,
                         ModifiedDuration(player, YshaarjCurse), target, true);
                 break;
             case 803037:
+            {
                 OverrideSpellVisual(player, NzothTentacleSummon, PresenceTentacleVisual);
-                if (Aura* tentacles = player->AddAura(NzothTentacleSummon, player))
-                    tentacles->SetDuration(ModifiedDuration(player, NzothTentacleSummon));
-                Summon(player, 500464, player->GetPosition(),
-                    ModifiedDuration(player, NzothTentacleSummon), target, id);
+                if (Aura* visual = player->AddAura(NzothTentacleSummon, player))
+                    visual->SetDuration(ModifiedDuration(player, NzothTentacleSummon));
+                uint32 lifetime = ModifiedDuration(player, NzothTentacleSummon);
+                std::vector<TempSummon*> tentacles = PresenceTentacles(player);
+                for (TempSummon* tentacle : tentacles)
+                {
+                    tentacle->SetTimer(lifetime);
+                    if (target && tentacle->AI())
+                        tentacle->AI()->SetGUID(target->GetGUID());
+                }
+                for (std::size_t count = tentacles.size(); count < PresenceOfNzothTentacles; ++count)
+                    Summon(player, 500464, player->GetPosition(), lifetime, target, id);
                 break;
+            }
             case 803082: Cast(player, target, 803083); break;
             case 803339: Cast(player, player, 803340); break;
             case 805110: Cast(player, target, 806039); break;

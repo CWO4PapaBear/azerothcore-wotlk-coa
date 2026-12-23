@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "name": "Healing Ward and Mimic Ward render at the ordinary Healing Ward's height (#14505)",
+  "contract": [
+    "Mimic Ward 707162 summons creature 300659 with display 411428, the world doodad",
+    "8du_zuldazarraid_voodoototem01.m2. Client captures from 2026-07 to 2026-09 carry the same display. Its M2",
+    "bounding box is 10.02 yards tall and its CreatureDisplayInfo scale is 1.0, so the installed DisplayScale 1",
+    "renders the ward that blocks the Witch Doctor's view in the report. Healing Ward 500957 summons creature 50104",
+    "with display 15292 (HealingTotem.m2, 3.80 yards, display scale 1.5), about 5.7 yards at template scale 1.",
+    "The requested size is the ordinary Healing Ward's: display 2030 is the same model at scale 0.7, about 2.7 yards.",
+    "That makes creature_template_model.DisplayScale 0.7 / 1.5 = 0.47 for the Healing Ward and 2.7 / 10.02 = 0.27 for",
+    "the Mimic Ward. Captures carry no scale, so both are chosen sizes, not live values.",
+    "owned_creature_scale reads the summon's ObjectScale, which Creature::SetDisplayId sets from DisplayScale.",
+    "Expected: the summoned Mimic Ward keeps display 411428 at 0.27, and the Healing Ward keeps display 15292 at 0.47.",
+    "Client rendering itself is not observed."
+  ],
+  "timeout_ms": 60000,
+  "players": [
+    { "id": "doctor", "race": 1, "class": 13, "level": 80 }
+  ],
+  "steps": [
+    { "action": "wait", "label": "Let the world settle", "ms": 4000 },
+    { "action": "learn", "actor": "doctor", "spell": 707162 },
+    { "action": "learn", "actor": "doctor", "spell": 500957 },
+    { "action": "assert", "label": "SETUP: Mimic Ward is known", "actor": "doctor", "metric": "knows_spell", "spell": 707162, "equals": 1 },
+    { "action": "assert", "label": "SETUP: Healing Ward is known", "actor": "doctor", "metric": "knows_spell", "spell": 500957, "equals": 1 },
+
+    { "action": "cast", "label": "Summon the Mimic Ward", "actor": "doctor", "spell": 707162 },
+    {
+      "action": "assert", "label": "SETUP: the Mimic Ward is summoned", "actor": "doctor",
+      "metric": "owned_creature_count", "entry": 300659, "equals": 1, "within_ms": 2000
+    },
+    {
+      "action": "assert", "label": "SETUP: it uses the captured doodad display", "actor": "doctor",
+      "metric": "owned_creature_display", "entry": 300659, "equals": 411428
+    },
+    {
+      "action": "assert", "label": "CONTRACT: the Mimic Ward renders at scale 0.27", "actor": "doctor",
+      "metric": "owned_creature_scale", "entry": 300659, "min": 0.26, "max": 0.28
+    },
+
+    { "action": "wait", "label": "Global cooldown", "ms": 1600 },
+    { "action": "cast", "label": "Summon the Healing Ward", "actor": "doctor", "spell": 500957 },
+    {
+      "action": "assert", "label": "SETUP: the Healing Ward is summoned", "actor": "doctor",
+      "metric": "owned_creature_count", "entry": 50104, "equals": 1, "within_ms": 2000
+    },
+    {
+      "action": "assert", "label": "SETUP: it uses the captured totem display", "actor": "doctor",
+      "metric": "owned_creature_display", "entry": 50104, "equals": 15292
+    },
+    {
+      "action": "assert", "label": "CONTRACT: the Healing Ward renders at scale 0.47", "actor": "doctor",
+      "metric": "owned_creature_scale", "entry": 50104, "min": 0.46, "max": 0.48
+    }
+  ]
+}

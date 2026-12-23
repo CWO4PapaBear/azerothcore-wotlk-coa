@@ -16,6 +16,7 @@
  */
 
 #include "../../coa/Area52ArcaneBlast.h"
+#include "../../coa/Area52CarnageTalents.h"
 #include "Containers.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
@@ -127,6 +128,9 @@ class spell_dru_bear_form_passive : public AuraScript
 
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
+        if (Unit* owner = GetUnitOwner(); owner && AscensionFreePick::Applies(owner->ToPlayer()))
+            return;
+
         if (!GetUnitOwner()->HasAuraOrTwin(SPELL_DRUID_ENRAGE) || GetUnitOwner()->HasAura(SPELL_DRUID_ITEM_T10_FERAL_4P_BONUS))
         {
             return;
@@ -902,33 +906,110 @@ class spell_dru_rip : public AuraScript
 };
 
 // 62606 - Savage Defense
+class spell_area52_savage_defense_proc : public AuraScript
+{
+    PrepareAuraScript(spell_area52_savage_defense_proc);
+    bool Load() override
+    {
+        Unit* owner = GetUnitOwner();
+        return owner && AscensionFreePick::Applies(owner->ToPlayer());
+    }
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({62600, 62606, 862601, 863504, 50334});
+    }
+    bool Check(ProcEventInfo& event)
+    {
+        Player* owner = GetTarget()->ToPlayer();
+        Unit* target = event.GetActionTarget();
+        DamageInfo const* damage = event.GetDamageInfo();
+        SpellInfo const* spell = event.GetSpellInfo();
+        bool const periodic = (event.GetTypeMask() & PROC_FLAG_DONE_PERIODIC) != 0;
+        bool const melee = !spell ? (event.GetTypeMask() & PROC_FLAG_DONE_MELEE_AUTO_ATTACK) != 0 :
+            spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE;
+        if (!owner || !target || target == owner || !owner->IsValidAttackTarget(target))
+            return false;
+        if (!Area52CarnageTalents::SavageDefenseEvent(event.GetActor() == owner,
+            owner->GetShapeshiftForm() == FORM_BEAR || owner->GetShapeshiftForm() == FORM_DIREBEAR,
+            (event.GetHitMask() & PROC_HIT_CRITICAL) != 0, damage && damage->GetDamage(), melee,
+            periodic, spell && owner->MatchesSpellInteraction(spell->Id, 33745),
+            owner->HasAura(863504, owner->GetGUID())))
+            return false;
+        return !target->IsCharmedOwnedByPlayerOrPlayer() || !owner->HasAura(862601, owner->GetGUID());
+    }
+    void Handle(AuraEffect const* effect, ProcEventInfo& event)
+    {
+        PreventDefaultAction();
+        Unit* owner = GetTarget();
+        bool const playerTarget = event.GetActionTarget()->IsCharmedOwnedByPlayerOrPlayer();
+        owner->CastCustomSpell(62606, SPELLVALUE_BASE_POINT1, playerTarget ? 1 : 3,
+            owner, true, nullptr, effect);
+        if (playerTarget)
+            owner->CastSpell(owner, 862601, true, nullptr, effect);
+    }
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_area52_savage_defense_proc::Check);
+        OnEffectProc += AuraEffectProcFn(spell_area52_savage_defense_proc::Handle,
+            EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
 class spell_dru_savage_defense : public AuraScript
 {
     PrepareAuraScript(spell_dru_savage_defense);
-
-    uint32 absorbPct;
-
+    uint32 absorbPct = 0;
+    uint32 hits = 0;
+    bool area52 = false;
     bool Load() override
     {
+        Unit* owner = GetUnitOwner();
+        if (!owner)
+            return false;
+        area52 = AscensionFreePick::Applies(owner->ToPlayer());
         absorbPct = GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster());
         return true;
     }
-
-    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    void CalculateAmount(AuraEffect const*, int32& amount, bool& canBeRecalculated)
     {
-        // Set absorbtion amount to unlimited
         amount = -1;
+        if (area52)
+            canBeRecalculated = false;
     }
-
-    void Absorb(AuraEffect* aurEff, DamageInfo& /*dmgInfo*/, uint32& absorbAmount)
+    void Apply(AuraEffect const*, AuraEffectHandleModes)
     {
-        absorbAmount = uint32(CalculatePct(GetTarget()->GetTotalAttackPowerValue(BASE_ATTACK), absorbPct));
-        aurEff->SetAmount(0);
+        if (!area52)
+            return;
+        hits = GetEffect(EFFECT_1) && GetEffect(EFFECT_1)->GetAmount() == 1 ? 1 : 3;
+        GetAura()->SetCharges(0);
     }
-
+    void Absorb(AuraEffect* effect, DamageInfo& damage, uint32& absorbAmount)
+    {
+        Unit* owner = GetTarget();
+        if (!area52)
+        {
+            absorbAmount = uint32(CalculatePct(owner->GetTotalAttackPowerValue(BASE_ATTACK), absorbPct));
+            effect->SetAmount(0);
+            return;
+        }
+        absorbAmount = 0;
+        if (!hits || !damage.GetDamage() || !(damage.GetSchoolMask() & SPELL_SCHOOL_MASK_NORMAL))
+            return;
+        SpellInfo const* values = sSpellMgr->GetSpellInfo(62600);
+        if (!values)
+            return;
+        absorbAmount = Area52CarnageTalents::SavageDefenseAmount(owner->GetMaxHealth(),
+            owner->GetTotalAttackPowerValue(BASE_ATTACK), values->Effects[EFFECT_1].CalcValue(owner),
+            values->Effects[EFFECT_0].CalcValue(owner), owner->HasAura(50334));
+        if (!--hits)
+            GetAura()->Remove();
+    }
     void Register() override
     {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_savage_defense::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_savage_defense::CalculateAmount,
+            EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        AfterEffectApply += AuraEffectApplyFn(spell_dru_savage_defense::Apply,
+            EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
         OnEffectAbsorb += AuraEffectAbsorbFn(spell_dru_savage_defense::Absorb, EFFECT_0);
     }
 };
@@ -2034,9 +2115,25 @@ class spell_dru_frenzied_regeneration : public AuraScript
         target->SetPower(POWER_RAGE, rage - mod);
     }
 
+    void AfterRemove(AuraEffect const* aurEff, AuraEffectHandleModes)
+    {
+        uint64 const weighted = GetAura()->GetScriptValue(22842);
+        GetAura()->SetScriptValue(22842, 0);
+        Unit* target = GetTarget();
+        if (!target || !AscensionFreePick::Applies(target->ToPlayer()) || !target->IsAlive() || !target->IsInWorld() || GetCasterGUID() != target->GetGUID() ||
+            GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+        int32 const heal = int32(std::min<uint64>(INT32_MAX, weighted / 4));
+        if (heal > 0)
+            target->CastCustomSpell(SPELL_DRUID_FRENZIED_REGENERATION_HEAL,
+                SPELLVALUE_BASE_POINT0, heal, target, true, nullptr, aurEff, GetCasterGUID());
+    }
+
     void Register() override
     {
         OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_frenzied_regeneration::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dru_frenzied_regeneration::AfterRemove,
+            EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -2152,6 +2249,81 @@ bool HasArea52ControlledTyphoonHandlers()
 
 void RegisterArea52ControlledTyphoonReadiness(bool (*)());
 
+class spell_area52_improved_mangle : public AuraScript
+{
+    PrepareAuraScript(spell_area52_improved_mangle);
+    bool Load() override
+    {
+        Unit* owner = GetUnitOwner();
+        return owner && AscensionFreePick::Applies(owner->ToPlayer());
+    }
+    bool Check(ProcEventInfo& event)
+    {
+        Player* player = GetTarget()->ToPlayer();
+        SpellInfo const* spell = event.GetSpellInfo();
+        return player && event.GetActor() == player && spell &&
+            (player->MatchesSpellInteraction(spell->Id, 33878) ||
+                player->MatchesSpellInteraction(spell->Id, 33876));
+    }
+    void Handle(AuraEffect const*, ProcEventInfo&)
+    {
+        PreventDefaultAction();
+        Player* player = GetTarget()->ToPlayer();
+        for (auto const& [spell, state] : player->GetSpellMap())
+            if (player->HasActiveSpell(spell) &&
+                (player->MatchesSpellInteraction(spell, 5229) ||
+                    player->MatchesSpellInteraction(spell, 5217)))
+                if (uint32 remaining = player->GetSpellCooldownDelay(spell))
+                    player->ModifySpellCooldown(spell, -int32(std::min(remaining, 3000u)));
+    }
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_area52_improved_mangle::Check);
+        OnEffectProc += AuraEffectProcFn(spell_area52_improved_mangle::Handle,
+            EFFECT_2, SPELL_AURA_ADD_PCT_MODIFIER);
+    }
+};
+
+class spell_area52_taste_for_blood : public AuraScript
+{
+    PrepareAuraScript(spell_area52_taste_for_blood);
+    bool Load() override
+    {
+        Unit* owner = GetUnitOwner();
+        return owner && AscensionFreePick::Applies(owner->ToPlayer());
+    }
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({60503, 960503});
+    }
+    bool Check(ProcEventInfo& event)
+    {
+        Player* player = GetTarget()->ToPlayer();
+        Unit* victim = event.GetActionTarget();
+        SpellInfo const* spell = event.GetSpellInfo();
+        DamageInfo const* damage = event.GetDamageInfo();
+        return player && victim && victim != player && player->IsValidAttackTarget(victim) &&
+            event.GetActor() == player && damage && damage->GetDamage() &&
+            (event.GetTypeMask() & PROC_FLAG_DONE_PERIODIC) && spell &&
+            player->MatchesSpellInteraction(spell->Id, 772) &&
+            (!victim->IsPlayer() || !player->HasAura(960503, player->GetGUID()));
+    }
+    void Handle(AuraEffect const* effect, ProcEventInfo& event)
+    {
+        PreventDefaultAction();
+        Unit* owner = GetTarget();
+        owner->CastSpell(owner, 60503, true, nullptr, effect);
+        if (event.GetActionTarget()->IsPlayer())
+            owner->CastSpell(owner, 960503, true, nullptr, effect);
+    }
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_area52_taste_for_blood::Check);
+        OnEffectProc += AuraEffectProcFn(spell_area52_taste_for_blood::Handle,
+            EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
 void AddSC_druid_spell_scripts()
 {
     RegisterArea52ControlledTyphoonReadiness(HasArea52ControlledTyphoonHandlers);
@@ -2179,6 +2351,9 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_primal_tenacity);
     RegisterSpellScript(spell_dru_rip);
     RegisterSpellScript(spell_dru_savage_defense);
+    RegisterSpellScript(spell_area52_taste_for_blood);
+    RegisterSpellScript(spell_area52_improved_mangle);
+    RegisterSpellScript(spell_area52_savage_defense_proc);
     RegisterSpellAndAuraScriptPair(spell_dru_savage_roar, spell_dru_savage_roar_aura);
     RegisterSpellScript(spell_dru_starfall_aoe);
     RegisterSpellScript(spell_dru_starfall_dummy);

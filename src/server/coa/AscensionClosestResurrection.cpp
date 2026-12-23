@@ -2,12 +2,14 @@
 
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
-#include "GameGraveyard.h"
+#include "DBCStores.h"
 #include "Map.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SpellScript.h"
 #include "World.h"
+#include <algorithm>
 #include <array>
 #include <optional>
 
@@ -60,11 +62,17 @@ bool CanResurrectHere(Player* player)
 
 std::optional<Destination> FindClosestTown(Player* player)
 {
-    GraveyardStruct const* graveyard = sGraveyard->GetClosestGraveyard(player, player->GetTeamId());
-    if (!graveyard)
+    uint32 node = sObjectMgr->GetNearestTaxiNode(player->GetPositionX(), player->GetPositionY(),
+        player->GetPositionZ(), player->GetMapId(), player->GetTeamId());
+    TaxiNodesEntry const* entry = node ? sTaxiNodesStore.LookupEntry(node) : nullptr;
+    if (!entry)
         return std::nullopt;
 
-    return Destination{ graveyard->Map, graveyard->x, graveyard->y, graveyard->z, player->GetOrientation() };
+    float z = entry->z;
+    if (entry->map_id == player->GetMapId())
+        z = std::max(z, player->GetMap()->GetGridHeight(entry->x, entry->y));
+
+    return Destination{ entry->map_id, entry->x, entry->y, z, player->GetOrientation() };
 }
 
 std::optional<Destination> FindClosestCity(Player* player)

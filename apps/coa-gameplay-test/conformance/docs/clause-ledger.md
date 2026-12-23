@@ -43,8 +43,19 @@ A JSON array. Each entry is one clause:
 - `effectiveness_of` (optional, a `"claim"` entry without `claims`, ADR 0268): the spell id of the buff X in a clause
   that increases "the effectiveness of X". When X's entries, of any `kind`, state exactly one value in all (a `${...}`
   formula, a `$` token other than a duration, radius or range, or a literal number), the entries carrying it are added
-  to the claim's words for the state-promise match; with two or more values, or none, nothing changes. Templar:
-  Martyr 300530 names Gift of Zeal 300923.
+  to the claim's words for the state-promise match; with two or more values, or none, nothing changes. An entry of
+  X that is a whole `@ext:...:ext@` extension text is left out of the count and the words (ADR 1135, provisional): its
+  literal numbers ("Can only have 1 ...") restate a rule, not the buff's value. Templar: Martyr 300530 names Gift of
+  Zeal 300923; Witch Doctor: Loa Empowerment 706368 names Power Wuju 707676.
+- `promise_of` (optional, a `"claim"` entry, ADR 0707): the exact text of an earlier clause of the same spell. Its
+  words join every claim's words for the state-promise match only (`STATE_PROMISES` and the contrast rows), so a
+  clause that continues a sentence ("increasing by $s1% every ...") is promised the state its subject clause names
+  ("critical strike chance"). A source that is not an earlier clause of the spell is refused. Witch Hunter: Slayer's
+  Mark 804068.
+- `state_promise` (optional, on a declared claim, ADR 1283): a metric of the closed map `CLAIM_STATE_PROMISES`
+  (`coverage.py`; only `casting`, which adds `channel\w*`). For that claim only, the metric's promise words gain the
+  mapped words. Refused on a clause, for a metric outside the map, or when the claim's own words do not say the
+  mapped words. Felsworn: Carve 800206 "you can channel while moving".
 
 ### Stated claims
 
@@ -158,6 +169,11 @@ but leaves it without a proving test empties its `labels`, so the clause counts 
   (including a label that is simply absent from this run's verdicts), is unproven. An entry with declared
   `claims` is proven only when every one of its claims is; `ClauseCoverage.claim_evidence` holds the status of each
   claim, in the order of `evidence`.
+- A claim whose matched verdicts carry a modelled `detail['bonus_data']` (a `spell_bonus_data` row added to a
+  rolled read, ADR 0679 and 0683) is unproven unless another of its matched labels is a conformant applied hit: a
+  `hit_mean`, `melee_mean`, `periodic_total` or `behaviour_hit_ratio` verdict, or a `behaviour_metric_delta` of
+  `spell_damage_total`, `spell_heal_total` or `melee_damage_total`. When the row has a spell power coefficient
+  (`direct_bonus`), that hit must also record a non-zero `detail['spell_power']` (ADR 0686).
 - A label may omit the trailing `" #<ordinal>"` that `values.py` appends when a spell has several tokens of
   the same effect/spell/kind (`92111 effect_value 801832e1`, not `92111 effect_value 801832e1 #1`) — the audit
   (`claims-merged.json`) writes labels this way since it cannot predict the ordinal a future generate run will
@@ -259,12 +275,17 @@ not in the table fails the whole run (`EvidenceError`, no default):
 - by metric: `passive_delta`, `behaviour_metric_delta`, `behaviour_ratio`, `behaviour_oath_consumption`,
   `behaviour_group_stack_cap`, `behaviour_crit_magnitude`, `behaviour_party_stat_ratio` take the class of their
   observed metric, which `compare`
-  stamps into the verdict's `detail.metric` from the expectation model. `coverage.METRIC_EVIDENCE` is closed too:
+  stamps into the verdict's `detail.metric` from the expectation model. `coverage.METRIC_EVIDENCE` is closed too, and
+  `conformance.py generate` refuses a behaviour entry whose by-metric expectation names a metric without a class
+  (`coverage.require_generated_metric_evidence`, ADR 1411) rather than failing at the ledger step after the runs:
   `event` (hits, heals, energizes, casts, procs, auras on a unit including `water_walk`, which reads
-  `HasAuraType(SPELL_AURA_WATER_WALK)`, owned creatures, timeline events, the event times of ADR 0119) is behaviour;
-  `readback` (spell definitions, live aura values, cooldowns and the in-process damage, healing and crit probes such
-  as `spell_damage_done`, `aoe_damage_taken`, `spell_damage_taken` or `melee_damage_taken`) is data. An internal
-  damage read is behaviour only when its value comes from a damage event applied in the run (the amount a unit lost,
+  `HasAuraType(SPELL_AURA_WATER_WALK)`, owned creatures, timeline events, the event times of ADR 0119, the server
+  packet reads `server_packets`, `server_packet_u32` and `server_packet_float`, ADR 1384) is behaviour;
+  `readback` (spell definitions, live aura values including the tick interval of a pet's aura
+  `pet_aura_amplitude_ms`, ADR 1508, cooldowns and the charge count `spell_charges`, ADR 1411, and the
+  in-process damage, healing and crit probes such as `spell_damage_done`, `aoe_damage_taken`, `spell_damage_taken`
+  or `melee_damage_taken`) is data. An internal damage read is behaviour only when its value comes from a damage
+  event applied in the run (the amount a unit lost,
   or the log the server emitted for that hit, such as the `taken_hit` reads); it is a readback when the harness calls
   a calculation function or reads a stored modifier with no hit applied (trial question 4, 2026-11-11): the two
   `*_damage_taken` metrics return `SpellDamageBonusTaken` and `MeleeDamageBonusTaken` of a fixed 1000
@@ -276,16 +297,59 @@ not in the table fails the whole run (`EvidenceError`, no default):
   only the entry's own spell, ADR 0553; not the other `setup_only_after` condition contrast; a
   `stat_gain` verdict gets it from its judge under attribution reads and names its read, ADR 0258), and the clause
   text names the stat (`coverage.STATE_PROMISES`, for example `armor` needs "armor", `spell_power` "spell power" or
-  "spell damage"; `max_power` takes the power names of `passives.POWER_NAMES` and `combat_rating` "rating" or a
-  `passives.RATING_NAMES` phrase such as "armor penetration", ADR 0190). A metric in `coverage.CONTRAST_PROOF` (kind modules add rows) is behaviour only when `detail.contrast` equals its
-  row's contrast, whatever the claim words say (ADR 0616). A `behaviour_group_stack_cap` state read
-  is behaviour for a no-stack clause ("does not stack", `coverage.NO_STACK_WORDS`, ADR 0424): it reads the consumed
+  "spell damage", `max_health` "maximum health" or "total health", ADR 1521; `stat` and `stat_exact` a primary
+  attribute name, "total stats" or "all stats", ADR 1626; `max_power` takes the power names of
+  `passives.POWER_NAMES` and `combat_rating` "rating" or a
+  `passives.RATING_NAMES` phrase such as "armor penetration", ADR 0190; `loot_count`, the unlooted items of the
+  caster's open loot window, "pocket", "loot" or "unlock", ADR 1378 and ADR 1655, opening something locked, or
+  "smash ... open", ADR 1644). A `stat_exact` read in a learned or
+  own-cast `behaviour_metric_delta` contrast also counts as behaviour for a clause naming `primary attributes`
+  (`coverage.PRIMARY_ATTRIBUTES_WORDS`, ADR 1304), only when the claim's own conformant `stat_exact` verdicts cover
+  all five primary attributes (`0..4`: Strength, Agility, Stamina, Intellect, Spirit) via stamped `detail.stat`; a
+  claim measuring fewer than all five stays data conformant. A metric in `coverage.CONTRAST_PROOF` (kind modules add
+  rows) is behaviour only when `detail.contrast` equals its
+  row's contrast, whatever the claim words say (ADR 0616), unless the metric also has a `STATE_PROMISES` row: then the
+  clause or its row must use those words. A readback metric has such a row only to gate its contrast proof, as
+  `spell_done_crit_chance` does with the crit words (ADR 0691), `spell_taken_crit_chance`, the target-side
+  chance with the attacker's conditional rules, the same way (ADR 0800), and `spell_hit_bonus_taken`, the target's
+  `SPELL_AURA_MOD_ATTACKER_SPELL_HIT_CHANCE` modifier queried by `Unit::MagicSpellHitResult`, with the hit-chance words
+  ("hit chance", "chance to hit", "chance for allies to hit", "chance for spells to hit", ADR 1434) and a real learned
+  contrast (ADR 1290). `aura_crit_chance`, the crit chance a periodic aura effect snapshots at its creation
+  (`AuraEffect::CalcPeriodicCritChance`), takes the readback row, the learned contrast and the crit words of
+  `spell_done_crit_chance`, which reads 0 for a spell with no direct damage or heal (ADR 1690).
+  `run_speed_rate` takes "movement speed", "run speed", "mount speed", "mounted speed" (ADR
+  1485), "slow..." and a bare speed raised or lowered on a unit, "increase(s) / reduce(s) your / their / its speed"
+  (ADR 1429); "attack speed", "casting speed" and
+  "the speed of" keep their own rows or none. `spell_done_crit_chance_scripted`, the done
+  chance passed through the CoA crit hook (`ScriptMgr::OnSpellCritChance`), takes the same row and crit words plus a
+  partner gate (`coverage.PARTNERED_CONTRASTS`, ADR 1188): its learned verdict is behaviour only when the ledger row's
+  conformant learned verdicts of the metric hold a non-zero expected gain and, unless every row of the spell joined is
+  a plain unconditional stat sentence (`coverage.PLAIN_CRIT_SENTENCE`), also a zero gain. That the zero arm's fixture
+  breaks the condition, and that each condition has an arm, is a review check; the tool does not see it.
+  `critical_block_chance` (the engine's `SPELL_AURA_MOD_BLOCK_CRIT_CHANCE` total, ADR 1193) is a readback with the learned
+  contrast, the words "critical block" and the same partner gate; its text is never a plain crit sentence, so the zero
+  arm is always required. A
+  `behaviour_group_stack_cap` state read is behaviour for a no-stack clause ("does not stack",
+  `coverage.NO_STACK_WORDS`, ADR 0424): it reads the consumed
   value after the spell alone and after the similar spell too, and only equal readings (`compare.STACKED_SAME`,
   ADR 0446) prove the clause. A `setup_only_after` condition contrast (a state read without and with the condition
   set up, the talent known in both phases) is behaviour for a claim that states that condition: its words start with
-  "While", "Whenever" or "As long as" (`coverage.CONDITION_WORDS`, ADR 0548); the effect claim of the same sentence
+  "While", "Whenever", "As long as" (`coverage.CONDITION_WORDS`, ADR 0548) or "After killing" (a kill as the
+  condition, set up by a real killing cast on a corpse fixture, ADR 1413); the effect claim of the same sentence
   still needs its own promised read. `distance_2d` (the distance between two actors) is a state read too: behaviour
-  under a learned or own-cast contrast for a clause that promises the move ("location", "hook", "pull", ADR 0584).
+  under a learned or own-cast contrast for a clause that promises the move ("location", "hook", "pull", ADR 0584;
+  "knock back", "knockback", ADR 1469; "knock away", ADR 1660; "drag", "drags", "dragged", "dragging", ADR 1506).
+  `point_distance_2d` (the distance from a unit to a fixed point) is one as well, for a clause that promises a leap
+  or a range ("leap", "range", "yd", ADR 0708).
+  `item_count` is promised by "create", "brew", "conjure" and "receive" (ADR 1669), `temporary_spell_replacement` by
+  "transform" (also the misspelt "tranform"), "replace" and "last ... consumed" (ADR 1669), `position_z` by "teleport"
+  and a knock-up: "knocked up", "into the air", "lift" (ADR 1669). A knock-back on a player is a client-simulated
+  packet: the server `position_z` of a player stays flat, so a player's knock-up is read through `server_packets`
+  and `server_packet_float` of opcode 239 (SMSG_MOVE_KNOCK_BACK), both events.
+  `creature_type` (`Unit::GetCreatureType` of the read actor) is a state read for a clause that promises the type
+  ("demon", "demons", "creature type", ADR 1507).
+  `mana_regen` (the read actor's mana regeneration per second) is a state read for a clause that promises
+  "mana regeneration" or mana restored every period ("restoring $s1 mana every 5 seconds", ADR 1662).
   A stat read as a
   proxy for another effect stays data. A conformant verdict with `detail['data_only']` (a `passive_delta` the integer floor alone accepted, or
   whose integer stat did not move; ADR 0124) is data whatever its metric.

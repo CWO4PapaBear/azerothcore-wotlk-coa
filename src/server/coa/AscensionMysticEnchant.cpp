@@ -1,3 +1,7 @@
+#include "Area52PetMystics.h"
+#include "Area52SupplementalSpellMods.h"
+#include "NamedClientTransport.h"
+#include "Area52TrickShots.h"
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 #include "Area52WalletPending.h"
 #include "Area52WalletSnapshot.h"
@@ -13,6 +17,7 @@
 #include "Area52BuildProtocol.h"
 #include "Area52ActiveBuild.h"
 #include "AscensionMysticSpellGrants.h"
+#include "AscensionSummonedEffects.h"
 #include "AscensionFreePick.h"
 #include "AscensionCompatOpcodes.h"
 #include "AscensionCoAConfig.h"
@@ -52,6 +57,7 @@
 using namespace Acore::ChatCommands;
 
 bool HasArea52EpicEquipmentHandlers(uint32 spell);
+bool HasArea52DarkEmbraceHandlers();
 bool HasArea52WindHandlers(uint32 spell);
 bool HasArea52WhiteWalkerHandlers(uint32 spell);
 bool HasArea52HopliteHandlers(uint32 spell);
@@ -67,6 +73,7 @@ extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 #include "Area52FollowupProcRules.h"
 #include "AllSpellScript.h"
 #include "Creature.h"
+#include "Pet.h"
 #include "Area52FollowupProcs.inc"
 #include "Area52LegendaryRules.h"
 #include "GameTime.h"
@@ -92,6 +99,46 @@ namespace AscensionMysticEnchant { bool HasIndependentGrant(Player const*, std::
 #include "Area52Steward.inc"
 #include "Area52MasterShadows.inc"
 #include "Area52Locust.inc"
+#include "Area52BeastAndBlade.inc"
+#include "Area52ThunderSlam.inc"
+#include "Area52StormMystics.inc"
+#include "Area52WrathPetEffects.h"
+#include "CellImpl.h"
+#include "GridNotifiersImpl.h"
+#include "Pet.h"
+#include "Area52UnrelentingWrath.inc"
+#include "Area52BeastCleave.inc"
+#include "Area52WrathDamage.inc"
+#include "Area52WrathMetadata.inc"
+#include "Area52HunterEpics.inc"
+#include "Area52TrickShots.inc"
+#include "NamedClientTransport.inc"
+#include "Area52HunterPetEpics.inc"
+#include "Area52PetMystics.inc"
+#include "Area52BeastShot.inc"
+#include "Area52Carnage.inc"
+#include "Area52Ursoc.inc"
+#include "Area52Shadowseer.inc"
+#include "Area52ShadowseerSpells.inc"
+
+bool HasArea52TwilightHandlers()
+{
+    SpellInfo const* root = sSpellMgr->GetSpellInfo(84471);
+    SpellProcEntry const* proc = sSpellMgr->GetSpellProcEntry(15286);
+    if (!root || root->StackAmount != 1 || !root->Effects[EFFECT_0].IsAura(SPELL_AURA_DUMMY) ||
+        !sSpellMgr->GetSpellInfo(15290) || !proc || proc->SchoolMask || proc->SpellFamilyName ||
+        proc->SpellFamilyMask || !(proc->ProcFlags & PROC_FLAG_DONE_PERIODIC))
+        return false;
+    std::list<AuraScript*> scripts;
+    sScriptMgr->CreateAuraScripts(15286, scripts);
+    bool found = false;
+    for (AuraScript* script : scripts)
+    {
+        found |= *script->_GetScriptName() == "spell_pri_vampiric_embrace";
+        delete script;
+    }
+    return found;
+}
 
 namespace { void ClearInvalidDefiasBuffs(Player* player); }
 
@@ -358,6 +405,7 @@ void Synchronize(Player* player)
     }
     Area52Steward::Synchronize(player);
     Area52MasterShadows::Synchronize(player);
+    Area52BeastAndBlade::Synchronize(player);
     Area52Arcanist::Synchronize(player);
     if (Applies(player) && !state->Applied.contains(978232))
         for (uint32 helper : {978938u, 978939u, 983986u, 983974u})
@@ -375,20 +423,21 @@ void Synchronize(Player* player)
     for (auto const& grant : SpellGrants)
     {
         bool const enabled = GrantsActive(player, grant.Enchant) &&
-            ((grant.Enchant != 997115 && grant.Enchant != 997047 && grant.Enchant != 954044 &&
-                grant.Enchant != 979113) || state->Applied.contains(grant.Enchant)) &&
+            ((grant.Enchant != 92556 && grant.Enchant != 997115 && grant.Enchant != 997047 &&
+                grant.Enchant != 954044 &&
+                grant.Enchant != 979113 && grant.Enchant != 983035) || state->Applied.contains(grant.Enchant)) &&
             ((grant.Enchant != 977831 && grant.Enchant != 982330 && grant.Enchant != 997047 &&
-                grant.Enchant != 978232 && grant.Enchant != 997082) ||
+                grant.Enchant != 978232 && grant.Enchant != 997082 && grant.Enchant != 978236) ||
                 ExactGrantPrerequisiteMet(grant, [player](uint32 required) { return player->HasSpell(required); })) &&
             (grant.Enchant != 997220 || player->HasActiveSpell(grant.Requires)) &&
             (grant.Enchant != 81248 || player->HasActiveSpell(33831)) && GrantRequirementMet(player, grant.Requires);
         std::set<std::uint32_t> visited;
         for (auto rank = grant.Spell; rank && visited.insert(rank).second;
             rank = (grant.Enchant == 977831 || grant.Enchant == 997220 || grant.Enchant == 982330 || grant.Enchant == 997047 ||
-                grant.Enchant == 978232 || grant.Enchant == 997082) ? 0 : sSpellMgr->GetNextSpellInChain(rank))
+                grant.Enchant == 978232 || grant.Enchant == 997082 || grant.Enchant == 978236) ? 0 : sSpellMgr->GetNextSpellInChain(rank))
         {
             SpellInfo const* info = sSpellMgr->GetSpellInfo(rank);
-            bool const rankDue = (grant.Enchant == 965295 || grant.Enchant == 954044) ? info && info->SpellLevel <= player->GetLevel() :
+            bool const rankDue = (grant.Enchant == 965295 || grant.Enchant == 954044 || grant.Enchant == 978236 || grant.Enchant == 983035) ? info && info->SpellLevel <= player->GetLevel() :
                 (grant.Enchant == 982743 || (grant.Enchant == 979740 && grant.Spell == 826679)) ?
                 info && GrantRankDue(rank == grant.Spell, player->HasSpell(rank), info->SpellLevel, player->GetLevel()) :
                 rank == grant.Spell || player->HasSpell(rank);
@@ -404,7 +453,15 @@ void Synchronize(Player* player)
         SetGrantedSpell(player, retired.Enchant, retired.Spell, false);
     RefreshEpicReplacements(player);
     Area52Locust::Synchronize(player);
+    Area52ThunderSlam::Synchronize(player);
+    Area52StormMystics::Synchronize(player);
+    Area52UnrelentingWrath::Synchronize(player);
+    Area52BeastCleave::Synchronize(player);
+    Area52HunterEpics::Synchronize(player);
+    Area52PetMystics::Synchronize(player);
     AscensionFreePick::SynchronizeSharedTalentBuffs(player);
+    Area52Carnage::Synchronize(player);
+    Area52Ursoc::Synchronize(player);
 }
 
 void Load(Player* player)
@@ -949,6 +1006,90 @@ void LoadConnections()
         if (entry.Quality < 2 || entry.Quality > 5 || !info || !info->IsPassive() ||
             info->HasAttribute(SPELL_ATTR0_CU_FORCE_AURA_SAVING))
             continue;
+        if (spell == 92556)
+        {
+            auto const* creature = sObjectMgr->GetCreatureTemplate(80624);
+            auto creatureScript = sObjectMgr->GetScriptId("npc_ascension_summoned_effect");
+            auto script = sObjectMgr->GetScriptId("spell_ascension_summoned_effect_summon");
+            auto [begin, end] = sObjectMgr->GetSpellScriptsBounds(92560);
+            if (creature && creatureScript && creature->ScriptID == creatureScript &&
+                AscensionSummonedEffects::Find(92560, 80624, false) && sSpellMgr->GetSpellInfo(92560) &&
+                script && ScriptRegistry<SpellScriptLoader>::GetScriptById(script) &&
+                std::any_of(begin, end, [script](auto const& row) { return row.second == script; }))
+                Connected.emplace(spell, 1);
+            continue;
+        }
+        if (spell == Area52Shadowseer::Pure || spell == Area52Shadowseer::Mindburn ||
+            spell == Area52Shadowseer::Dusk || spell == 966092)
+        {
+            if (Area52Shadowseer::Ready(spell))
+                Connected.emplace(spell, spell == 966092 ? 3 : 1);
+            continue;
+        }
+        if (spell == 951268)
+        {
+            if (info->SpellFamilyName == SPELLFAMILY_DRUID && info->SpellIconID == 2859 &&
+                info->StackAmount == 3 && info->Effects[EFFECT_0].IsAura(SPELL_AURA_DUMMY) &&
+                info->Effects[EFFECT_1].IsAura(SPELL_AURA_DUMMY))
+                Connected.emplace(spell, info->StackAmount);
+            continue;
+        }
+        if (spell == 84471)
+        {
+            if (HasArea52TwilightHandlers())
+                Connected.emplace(spell, 1);
+            continue;
+        }
+        if (spell == Area52Carnage::Enchant)
+        {
+            if (Area52Carnage::Ready())
+                Connected.emplace(spell, 1);
+            continue;
+        }
+        if (spell == Area52Ursoc::Enchant)
+        {
+            if (Area52Ursoc::Ready())
+                Connected.emplace(spell, 1);
+            continue;
+        }
+        if (spell == Area52BeastAndBlade::Enchant)
+        {
+            if (HasArea52BeastAndBladeHandlers())
+                Connected.emplace(spell, 1);
+            continue;
+        }
+        if (spell == 979210)
+        {
+            if (Area52TrickShots::Ready())
+                Connected.emplace(spell, 1);
+            continue;
+        }
+        if (spell == Area52HunterEpics::Spot || spell == Area52HunterEpics::Fetch ||
+            spell == Area52HunterEpics::Hunt || spell == Area52HunterEpics::Beast)
+        {
+            if (Area52HunterEpics::Ready(spell))
+                Connected.emplace(spell, 1);
+            continue;
+        }
+        if (spell == Area52UnrelentingWrath::Enchant)
+        {
+            if (HasArea52UnrelentingWrathHandlers())
+                Connected.emplace(spell, 1);
+            continue;
+        }
+        if (spell == Area52StormMystics::Discharge || spell == Area52StormMystics::ThunderLightning ||
+            spell == Area52StormMystics::Stormgarde)
+        {
+            if (HasArea52StormMysticHandlers(spell))
+                Connected.emplace(spell, 1);
+            continue;
+        }
+        if (spell == Area52ThunderSlam::Enchant)
+        {
+            if (HasArea52ThunderSlamHandlers())
+                Connected.emplace(spell, 1);
+            continue;
+        }
         if (spell == Area52Locust::PoisonBomb || spell == Area52Locust::Expunge ||
             spell == Area52Locust::WildWrath || spell == Area52Locust::Locust)
         {
@@ -1140,6 +1281,12 @@ void LoadConnections()
                 Connected.emplace(spell, 1);
             continue;
         }
+        if (spell == 919616 || spell == 934462 || spell == 919585 || spell == 953262)
+        {
+            if (ResolveNative(spell, graph) && Area52PetMystics::Ready(spell))
+                Connected.emplace(spell, std::max<std::uint32_t>(1, info->StackAmount));
+            continue;
+        }
         if (!ResolveNative(spell, graph))
             continue;
         bool const auraOnly = std::all_of(info->Effects.begin(), info->Effects.end(), [](auto const& effect)
@@ -1211,7 +1358,7 @@ class MysticWorld final : public WorldScript
 {
 public:
     MysticWorld() : WorldScript("FreePickMysticWorld") { }
-    void OnStartup() override { LoadConnections(); RefreshTestAccess(); }
+    void OnStartup() override { Area52TrickClient::InitializeCatalog(); Area52TrickShots::RefreshMetadata(); LoadConnections(); RefreshTestAccess(); }
 };
 
 class item_area52_unidentified_mystic final : public ItemScript
@@ -1387,7 +1534,8 @@ public:
     MysticPlayer() : PlayerScript("FreePickMysticPlayer", {PLAYERHOOK_ON_LOGIN,
         PLAYERHOOK_ON_AFTER_SPEC_SLOT_CHANGED, PLAYERHOOK_ON_PLAYER_RESURRECT, PLAYERHOOK_ON_LEVEL_CHANGED,
         PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_LEARN_SPELL,
-        PLAYERHOOK_ON_FORGOT_SPELL, PLAYERHOOK_CAN_PLAYER_USE_PRIVATE_CHAT}) { }
+        PLAYERHOOK_ON_FORGOT_SPELL, PLAYERHOOK_CAN_PLAYER_USE_PRIVATE_CHAT,
+        PLAYERHOOK_ON_EQUIP, PLAYERHOOK_ON_UNEQUIP_ITEM}) { }
     bool OnPlayerCanUseChat(Player* player, uint32 type, uint32 language, std::string& message,
         Player* receiver) override
     {
@@ -1399,11 +1547,31 @@ public:
         ReorderRequests.try_emplace(player->GetGUID(), message.substr(7));
         return false;
     }
+    void OnPlayerEquip(Player* player, Item*, uint8, uint8, bool) override
+    {
+        Area52ThunderSlam::Synchronize(player);
+        Area52StormMystics::Synchronize(player);
+        Area52UnrelentingWrath::Synchronize(player);
+        Area52BeastCleave::Synchronize(player);
+        Area52HunterEpics::Synchronize(player);
+    }
+    void OnPlayerUnequip(Player* player, Item*) override
+    {
+        Area52ThunderSlam::Synchronize(player);
+        Area52StormMystics::Synchronize(player);
+        Area52UnrelentingWrath::Synchronize(player);
+        Area52BeastCleave::Synchronize(player);
+        Area52HunterEpics::Synchronize(player);
+    }
     void OnPlayerLearnSpell(Player* player, uint32 spell) override
     {
+        Area52Shadowseer::Synchronize(player);
+        if (Area52Carnage::Relevant(spell))
+            Synchronize(player);
         if (spell == Area52Arcanist::Meteor || spell == 33831 || spell == 6117 || IsRangedEnchantPrerequisite(spell) ||
             (sSpellMgr->GetFirstSpellInChain(spell) == 14914 || sSpellMgr->GetFirstSpellInChain(spell) == 8921 ||
-             sSpellMgr->GetFirstSpellInChain(spell) == 139 || sSpellMgr->GetFirstSpellInChain(spell) == 5143 || spell == 54488))
+             sSpellMgr->GetFirstSpellInChain(spell) == 139 || sSpellMgr->GetFirstSpellInChain(spell) == 5143 ||
+             sSpellMgr->GetFirstSpellInChain(spell) == 1464 || sSpellMgr->GetFirstSpellInChain(spell) == 17364 || spell == 54488))
             Synchronize(player);
         if (Applies(player) && std::find(AscensionFreePick::SpecializationSpells.begin(),
             AscensionFreePick::SpecializationSpells.end(), spell) != AscensionFreePick::SpecializationSpells.end())
@@ -1411,9 +1579,13 @@ public:
     }
     void OnPlayerForgotSpell(Player* player, uint32 spell) override
     {
+        Area52Shadowseer::Synchronize(player);
+        if (Area52Carnage::Relevant(spell))
+            Synchronize(player);
         if (spell == Area52Arcanist::Meteor || spell == 33831 || spell == 6117 || IsRangedEnchantPrerequisite(spell) ||
             (sSpellMgr->GetFirstSpellInChain(spell) == 14914 || sSpellMgr->GetFirstSpellInChain(spell) == 8921 ||
-             sSpellMgr->GetFirstSpellInChain(spell) == 139 || sSpellMgr->GetFirstSpellInChain(spell) == 5143 || spell == 54488))
+             sSpellMgr->GetFirstSpellInChain(spell) == 139 || sSpellMgr->GetFirstSpellInChain(spell) == 5143 ||
+             sSpellMgr->GetFirstSpellInChain(spell) == 1464 || sSpellMgr->GetFirstSpellInChain(spell) == 17364 || spell == 54488))
             Synchronize(player);
     }
     void OnPlayerLogin(Player* player) override
@@ -1428,17 +1600,30 @@ public:
     }
     void OnPlayerUpdate(Player* player, uint32) override
     {
+        Area52Shadowseer::Synchronize(player);
         ProcessReorderRequest(player);
         ProcessScrollRequests(player);
         ClearInvalidDefiasBuffs(player);
         Area52Steward::Synchronize(player);
         Area52MasterShadows::Synchronize(player);
+        Area52BeastAndBlade::Synchronize(player);
+        Area52ThunderSlam::Synchronize(player);
+        Area52StormMystics::Synchronize(player);
+        Area52UnrelentingWrath::Synchronize(player);
+        Area52BeastCleave::Synchronize(player);
+        Area52HunterEpics::Synchronize(player);
         if (AscensionFreePick::Applies(player) && (!player->IsAlive() || !GrantsActive(player, 81389)))
             player->RemoveAurasDueToSpell(81390, player->GetGUID());
+        Area52PetMystics::Synchronize(player);
+        Area52Carnage::Synchronize(player);
+        Area52Ursoc::Synchronize(player);
         RefreshArea52MarksmanTalentHelpers(player);
     }
     void OnPlayerLogout(Player* player) override
     {
+        Area52PetMystics::Clear(player);
+        Area52Carnage::Clear(player);
+        Area52Ursoc::Clear(player);
         {
             std::lock_guard lock(ReorderLock);
             ReorderRequests.erase(player->GetGUID());
@@ -2737,9 +2922,39 @@ void AddSC_AscensionMysticEnchant()
 {
     if (!Area52MysticRealm::UsesFreePickEngine())
         return;
+    RegisterSpellScript(spell_area52_fury_void);
+    RegisterSpellScript(aura_area52_darkness);
+    RegisterSpellScript(aura_area52_backdraft);
+    new area52_shadowseer_configuration();
+    new area52_shadowseer_metadata();
+    new area52_shadowseer_casts();
+    new area52_shadowseer_periodic();
+    new area52_shadowseer_pet_utility();
+    new area52_shadowseer_death_recoil();
     new area52_steward_metadata();
     new area52_locust_metadata();
     new area52_locust_casts();
+    new area52_beast_and_blade_casts();
+    new area52_beast_and_blade_metadata();
+    RegisterSpellScript(aura_area52_crimson_claws);
+    new area52_beast_and_blade_periodic();
+    new area52_thunder_slam_casts();
+    new area52_storm_mystic_casts();
+    new area52_hunter_pet_epics();
+    new area52_trick_shots_casts();
+    new area52_trick_shots_metadata();
+    new area52_hunter_epic_casts();
+    new area52_hunter_epic_metadata();
+    new area52_unrelenting_wrath_casts();
+    new area52_unrelenting_wrath_lifecycle();
+    new area52_unrelenting_damage();
+    new area52_unrelenting_combined_metadata();
+    new area52_beast_cleave_casts();
+    RegisterSpellScript(aura_area52_beast_cleave);
+    RegisterSpellScript(aura_area52_sicem);
+    new area52_storm_mystic_metadata();
+    RegisterSpellScript(spell_area52_supercharged);
+    new area52_thunder_slam_metadata();
     RegisterSpellScript(spell_area52_poison_bomb);
     RegisterSpellScript(spell_area52_locust_swarm);
     RegisterSpellScript(spell_area52_toxic_surge);
@@ -2856,6 +3071,14 @@ void AddSC_AscensionMysticEnchant()
     AscensionCompatOpcodes::Claim(0x60F, Handle);
     AscensionCompatOpcodes::Claim(0x617, Handle);
     RegisterAscensionClientConfig(ClientConfig);
+    new area52_carnage_metadata();
+    new area52_carnage_casts();
+    new area52_carnage_units();
+    RegisterSpellScript(aura_area52_carnage_blood);
+    RegisterSpellScript(aura_area52_carnage_transform);
+    new area52_ursoc_metadata();
+    new area52_ursoc_casts();
+    RegisterSpellScript(aura_area52_ursoc_enrage);
     new MysticWorld();
     new MysticPlayer();
     new MysticCommands();
@@ -2891,11 +3114,13 @@ void RestoreArea52MysticSpellsForLogin(Player* player, PreparedQueryResult resul
             if (InvestmentMet(player, entry, false) && InvestmentMet(player, entry, true) &&
                 (grant.Enchant != 978724 || player->HasSpell(2565)) &&
                 ((grant.Enchant != 977831 && grant.Enchant != 982330 && grant.Enchant != 997047 &&
-                grant.Enchant != 978232 && grant.Enchant != 997082) ||
+                grant.Enchant != 978232 && grant.Enchant != 997082 && grant.Enchant != 978236) ||
                 ExactGrantPrerequisiteMet(grant, [player](uint32 required) { return player->HasSpell(required); })) &&
             (grant.Enchant != 997220 || player->HasActiveSpell(grant.Requires)) &&
                 (grant.Enchant != 81248 || player->HasActiveSpell(33831)) &&
-                GrantRequirementMet(player, grant.Requires))
+                GrantRequirementMet(player, grant.Requires) &&
+                (grant.Enchant != 978236 || (sSpellMgr->GetSpellInfo(grant.Spell) &&
+                    sSpellMgr->GetSpellInfo(grant.Spell)->SpellLevel <= player->GetLevel())))
                 SetGrantedSpell(player, grant.Enchant, grant.Spell, true);
         }
     constexpr std::array<std::uint32_t, 6> spellGrantingEnchants = {81116, 92580, 926573, 954081, 978217, 983240};

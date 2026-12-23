@@ -41,11 +41,18 @@ constexpr uint32 SPELL_BONESTORM_AURA = 93369;
 constexpr float BONESTORM_RUN_SPEED_RATE = 0.85f;
 constexpr uint32 SPELL_OVERWHELMING_COSMETIC_AURA = 93414;
 
+bool IsHostileToPlayerSummoner(Creature const* creature)
+{
+    TempSummon const* summon = creature->ToTempSummon();
+    Unit const* summoner = summon ? summon->GetSummonerUnit() : nullptr;
+    return summoner && creature->IsHostileTo(summoner);
+}
+
 bool IsPlayerControlledCreature(Creature const* creature)
 {
     return creature &&
         (creature->IsControlledByPlayer() ||
-         creature->IsCreatedByPlayer() ||
+         (creature->IsCreatedByPlayer() && !IsHostileToPlayerSummoner(creature)) ||
          creature->IsCharmedOwnedByPlayerOrPlayer());
 }
 
@@ -299,6 +306,7 @@ void ManastormAffixEngine::InitializeStage(
             pair.second;
 
         if (!definition.AutomaticSelection ||
+            !definition.BoundedRuntime ||
             definition.Availability ==
                 ManastormAffixAvailabilityKind::ForcedOnly)
         {
@@ -433,11 +441,25 @@ void ManastormAffixEngine::InitializeStage(
         environmentCandidates,
         policy->EnvironmentStageAffixCount);
 
+    std::vector<uint32> activeAffixIds(
+        run.GetActiveStageAffixIds().begin(),
+        run.GetActiveStageAffixIds().end());
+    std::sort(activeAffixIds.begin(), activeAffixIds.end());
+    std::string activeAffixSummary;
+    for (std::size_t i = 0; i < activeAffixIds.size(); ++i)
+    {
+        if (i > 0)
+        {
+            activeAffixSummary += ',';
+        }
+        activeAffixSummary += std::to_string(activeAffixIds[i]);
+    }
+
     LOG_INFO(
         LOG_FILTER,
         "Manastorm run {} initialized affix state for depth {}: "
         "ownedUnlockAffixes={} creatureCandidates={} "
-        "environmentCandidates={} activeAffixes={} "
+        "environmentCandidates={} activeAffixes={} affixes=[{}] "
         "policy={} creatureChance={:.2f}% secondChance={:.2f}% "
         "bossChance={:.2f}% defaultRank={}.",
         run.GetRunId(),
@@ -446,6 +468,7 @@ void ManastormAffixEngine::InitializeStage(
         creatureCandidates.size(),
         environmentCandidates.size(),
         run.GetActiveStageAffixIds().size(),
+        activeAffixSummary,
         policy->PolicyId,
         policy->CreatureAffixChancePct,
         policy->SecondAffixChancePct,
@@ -902,6 +925,10 @@ void ManastormAffixEngine::OnCreatureAdded(
     if (IsAffixHelperCreature(
             creature->GetEntry()))
     {
+        run.RegisterActiveAffixHelper(
+            creature->GetGUID(),
+            creature->GetEntry());
+
         // Mana Bomb's existing visual helper historically follows its
         // summoner. Preserve recovered dispositions for the other helpers.
         if (creature->GetEntry() ==
@@ -1016,6 +1043,8 @@ void ManastormAffixEngine::OnCreatureAdded(
             {
                 activationSpell =
                     SPELL_OVERWHELMING_COSMETIC_AURA;
+                creature->DespawnOrUnsummon(
+                    Milliseconds(1500));
             }
             break;
 
@@ -1052,10 +1081,16 @@ void ManastormAffixEngine::OnCreatureRemoved(
     Creature* creature,
     ManastormRun& run)
 {
-    if (!creature ||
-        IsAffixHelperCreature(
+    if (!creature)
+    {
+        return;
+    }
+
+    if (IsAffixHelperCreature(
             creature->GetEntry()))
     {
+        run.UnregisterActiveAffixHelper(
+            creature->GetGUID());
         return;
     }
 

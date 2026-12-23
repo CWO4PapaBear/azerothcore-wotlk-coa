@@ -22,6 +22,7 @@
 #include "WorldSession.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace AscensionWitchDoctor
 {
@@ -157,6 +158,28 @@ static void ShowOnTotemBar(Player* player, Creature* summon, SummonPropertiesEnt
     data.SpellID = spell;
     player->SendDirectMessage(data.Write());
 }
+struct PendingTotemBar
+{
+    ObjectGuid owner;
+    uint32 entry = 0;
+    uint32 spell = 0;
+    uint32 duration = 0;
+    SummonPropertiesEntry const* totem = nullptr;
+    bool shown = false;
+};
+static thread_local PendingTotemBar* PendingBar = nullptr;
+static void ShowPendingTotemBar(Creature* creature)
+{
+    PendingTotemBar* pending = PendingBar;
+    if (!pending || pending->shown || creature->GetEntry() != pending->entry || !creature->IsSummon() ||
+        creature->ToTempSummon()->GetSummonerGUID() != pending->owner)
+        return;
+    if (Player* player = ObjectAccessor::FindConnectedPlayer(pending->owner))
+    {
+        ShowOnTotemBar(player, creature, pending->totem, pending->spell, pending->duration);
+        pending->shown = true;
+    }
+}
 static Creature* TotemBarSummon(Player* player, uint32 slot)
 {
     for (ObjectGuid guid : State(player).summons)
@@ -204,15 +227,19 @@ void Summon(Player* player, uint32 spell, Unit* target, Position const& location
         if (slot <= EffigySlot || count > 1)
             player->MovePositionToFirstCollision(position, count > 1 ? 2.5f : 1.5f,
                                                  float(i) * float(2 * M_PI) / count + slot * 0.8f);
+        PendingTotemBar bar{player->GetGUID(), entry, spell, uint32(std::max(1, duration)), totem};
+        if (totem)
+            PendingBar = &bar;
         TempSummon* summon = player->SummonCreature(entry, position, TEMPSUMMON_TIMED_DESPAWN, std::max(1, duration));
+        PendingBar = nullptr;
         if (!summon)
             continue;
         summon->SetOwnerGUID(player->GetGUID());
         summon->AI()->SetData(DataSource, spell);
         if (target)
             summon->AI()->SetGUID(target->GetGUID(), DataTarget);
-        if (totem)
-            ShowOnTotemBar(player, summon, totem, spell, uint32(std::max(1, duration)));
+        if (totem && !bar.shown)
+            ShowOnTotemBar(player, summon, totem, spell, bar.duration);
         if (slot != NoSlot)
             for (ObjectGuid guid : previous)
                 if (Creature* old = ObjectAccessor::GetCreature(*player, guid))
@@ -257,6 +284,9 @@ class npc_ascension_witch_doctor : public ScriptedAI
             me->SetOwnerGUID(_owner);
             me->SetCreatorGUID(_owner);
             me->SetFaction(player->GetFaction());
+            me->m_ControlledByPlayer = true;
+            me->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+            me->SetByteValue(UNIT_FIELD_BYTES_2, 1, player->GetByteValue(UNIT_FIELD_BYTES_2, 1));
             me->SetLevel(player->GetLevel());
             me->SetMaxHealth(std::max(5u, uint32(player->GetLevel()) * 10));
             me->SetHealth(me->GetMaxHealth());
@@ -280,6 +310,8 @@ class npc_ascension_witch_doctor : public ScriptedAI
         me->SetHealth(me->GetMaxHealth());
         me->SetReactState(REACT_PASSIVE);
         me->SetCombatMovement(false);
+        if (me->GetEntry() != NpcFool && me->GetEntry() != NpcMarionette && me->GetEntry() != NpcMirage)
+            me->ApplySpellImmune(0, IMMUNITY_STATE, SPELL_AURA_MOD_FEAR, true);
         if (me->GetEntry() == NpcCauldron)
             me->SetVisible(false);
         State(player).summons.push_back(me->GetGUID());
@@ -342,7 +374,10 @@ class npc_ascension_witch_doctor : public ScriptedAI
         if (me->GetEntry() == NpcFool)
             if (Unit* target = ObjectAccessor::GetUnit(*me, guid))
             {
-                me->SetDisplayId(target->GetDisplayId());
+                if (target->IsPlayer())
+                    target->AddAura(CloneMe, me);
+                else
+                    me->SetDisplayId(target->GetDisplayId());
                 me->SetReactState(REACT_AGGRESSIVE);
                 me->SetFloatValue(UNIT_FIELD_MINDAMAGE, target->GetFloatValue(UNIT_FIELD_MINDAMAGE));
                 me->SetFloatValue(UNIT_FIELD_MAXDAMAGE, target->GetFloatValue(UNIT_FIELD_MAXDAMAGE));
@@ -422,8 +457,8 @@ class npc_ascension_witch_doctor : public ScriptedAI
         if (!player->IsInCombat())
             return nullptr;
         Unit* target = player->GetSelectedUnit();
-        if (target && player->IsValidAttackTarget(target) && me->IsWithinDistInMap(target, 30.0f) &&
-            me->IsWithinLOSInMap(target))
+        if (target && player->IsValidAttackTarget(target) && player->IsInCombatWith(target) &&
+            me->IsWithinDistInMap(target, 30.0f) && me->IsWithinLOSInMap(target))
             return target;
         for (Unit* unit : Nearby(me, 30.0f))
             if (player->IsValidAttackTarget(unit) && player->IsInCombatWith(unit) && me->IsWithinLOSInMap(unit))
@@ -438,7 +473,7 @@ class npc_ascension_witch_doctor : public ScriptedAI
             me->DespawnOrUnsummon();
             return;
         }
-        if (player->getClass() == CLASS_WITCH_DOCTOR)
+        if (player->getClass() == CLASS_WITCH_DOCTOR || me->GetEntry() == NpcHauntVisage)
             me->SetByteValue(UNIT_FIELD_BYTES_2, 1, player->GetByteValue(UNIT_FIELD_BYTES_2, 1));
         if (me->GetEntry() == NpcHauntVisage)
             return;
@@ -522,9 +557,15 @@ class npc_ascension_witch_doctor : public ScriptedAI
             for (Unit* enemy : Nearby(me, 30.0f))
                 if (player->IsHostileTo(enemy) && me->IsWithinLOSInMap(enemy))
                     if (Aura* reveal = player->AddAura(SentryRevealSpell, enemy))
+                    {
                         reveal->SetDuration(2200);
+                        enemy->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
+                        enemy->RemoveAurasByType(SPELL_AURA_MOD_INVISIBILITY);
+                    }
         if (entry == NpcShadow || entry == NpcGraven || entry == NpcCursed)
-            for (Unit* enemy : Nearby(me, 10.0f))
+            for (Unit* enemy : Nearby(me, entry == NpcCursed   ? Radius(CursedField)
+                                          : entry == NpcShadow ? Radius(ShadowField)
+                                                               : float(std::abs(Amount(ShadowField)))))
                 if (player->IsValidAttackTarget(enemy))
                 {
                     Field(enemy, entry == NpcShadow   ? ShadowField
@@ -547,7 +588,7 @@ class npc_ascension_witch_doctor : public ScriptedAI
         }
         if (entry == NpcCauldron)
         {
-            for (Unit* ally : Allies(player, me, 10.0f))
+            for (Unit* ally : Allies(player, me, Radius(VoodooCauldron, EFFECT_2)))
             {
                 Field(ally, CauldronBuff);
                 Copy(player, ally, LoaEchoHeal, Amount(VoodooCauldron, EFFECT_2, player));
@@ -649,11 +690,16 @@ bool CanMirrorSpell(SpellInfo const* info)
     auto scripts = sObjectMgr->GetSpellScriptsBounds(info->Id);
     if (scripts.first != scripts.second)
         return false;
-    for (SpellEffectInfo const& effect : info->Effects)
-        if (effect.IsEffect() && effect.Effect != SPELL_EFFECT_SCHOOL_DAMAGE &&
-            effect.Effect != SPELL_EFFECT_WEAPON_PERCENT_DAMAGE && effect.Effect != SPELL_EFFECT_WEAPON_DAMAGE &&
-            effect.Effect != SPELL_EFFECT_NORMALIZED_WEAPON_DMG)
+    for (uint8 index = 0; index < MAX_SPELL_EFFECTS; ++index)
+    {
+        SpellEffectInfo const& effect = info->Effects[index];
+        if (!effect.IsEffect() || effect.Effect == SPELL_EFFECT_SCHOOL_DAMAGE ||
+            effect.Effect == SPELL_EFFECT_WEAPON_PERCENT_DAMAGE || effect.Effect == SPELL_EFFECT_WEAPON_DAMAGE ||
+            effect.Effect == SPELL_EFFECT_NORMALIZED_WEAPON_DMG)
+            continue;
+        if (effect.Effect != SPELL_EFFECT_APPLY_AURA || info->IsPositiveEffect(index))
             return false;
+    }
     return true;
 }
 
@@ -693,7 +739,7 @@ class witch_doctor_magnet : public UnitScript
 {
   public:
     witch_doctor_magnet() : UnitScript("witch_doctor_magnet", true, {UNITHOOK_SPELL_MAGNET_TARGET}) {}
-    Unit* SpellMagnetTarget(Unit* attacker, Unit* victim, SpellInfo const* info) override
+    Unit* SpellMagnetTarget(Unit* attacker, Unit* victim, SpellInfo const* info, bool&) override
     {
         if (!attacker || !victim || !info || info->IsPositive())
             return nullptr;
@@ -734,6 +780,15 @@ class witch_doctor_totem_bar_dismiss : public ServerScript
         return false;
     }
 };
+class witch_doctor_totem_bar_announce : public AllCreatureScript
+{
+  public:
+    witch_doctor_totem_bar_announce() : AllCreatureScript("witch_doctor_totem_bar_announce") {}
+    void OnCreatureAddWorld(Creature* creature) override
+    {
+        ShowPendingTotemBar(creature);
+    }
+};
 }
 void AddAscensionWitchDoctorSummonScripts()
 {
@@ -743,4 +798,5 @@ void AddAscensionWitchDoctorSummonScripts()
     new witch_doctor_summon_events();
     new witch_doctor_magnet();
     new witch_doctor_totem_bar_dismiss();
+    new witch_doctor_totem_bar_announce();
 }

@@ -19,6 +19,7 @@ enum DoctorSpells : uint32
 {
     Puppeteer = 92084,
     Brewer = 92085,
+    BackCauldron = 561287,
     Shadowhunter = 92086,
     ShadowhunterCost = 680880,
     Spirit = 561136,
@@ -108,6 +109,7 @@ enum DoctorSpells : uint32
     MojoMadness = 705871,
     MojoFree = 503693,
     Unleashed = 705901,
+    UnleashedCooldown = 504607,
     MaliciousGolems = 705912,
     GolemHaste = 705913,
     HollowSpirit = 705917,
@@ -173,6 +175,8 @@ enum DoctorSpells : uint32
     FishField = 803269,
     BonesField = 803697,
     ThistleField = 802771,
+    PotentMixes = 503748,
+    PotentMixesGreater = 504888,
     PotionShrooms = 802973,
     PotionFish = 802969,
     PotionBones = 802971,
@@ -244,8 +248,10 @@ enum DoctorSpells : uint32
     CursedField = 506820,
     Mimic = 707162,
     ChosenOne = 503742,
+    Seeker = 705880,
     MojoHigh = 706488,
     WarGolem = 800330,
+    GolemsVigilCut = 707333,
     StasisWard = 801678,
     Stasis = 801677,
     BigVoodoo = 802719,
@@ -399,6 +405,7 @@ std::list<Unit*> Nearby(Unit* center, float range);
 std::list<Unit*> Allies(Player* player, Unit* center, float range, uint32 cap = 0);
 bool Friendly(Player* player, Unit* target);
 int32 Amount(uint32 id, uint8 effect = 0, Unit* caster = nullptr);
+float Radius(uint32 id, uint8 effect = 0);
 void Cast(Unit* caster, Unit* target, uint32 id);
 void Copy(Unit* caster, Unit* target, uint32 id, uint32 amount);
 uint8 Spirits(Player* player);

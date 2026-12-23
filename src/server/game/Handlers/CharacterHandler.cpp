@@ -1,3 +1,7 @@
+#include "../LoginSpellModifiers.h"
+#include "../../coa/NamedClientTransport.h"
+#include "../../coa/Area52WalletSnapshot.h"
+#include "../../coa/Area52WalletBoundReserve.h"
 #include "../../coa/Area52WalletRuntime.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
@@ -29,6 +33,7 @@
 #include "CharacterCache.h"
 #include "CharacterPackets.h"
 #include "Chat.h"
+#include "CoALoginPrefetch.h"
 #include "Common.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
@@ -70,13 +75,23 @@
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 
+namespace
+{
+    constexpr std::size_t PLAYER_LOGIN_QUERY_COA_ACCOUNT_REPUTATIONS = MAX_PLAYER_LOGIN_QUERY + 0;
+    constexpr std::size_t PLAYER_LOGIN_QUERY_COA_ACCOUNT_APPEARANCES = MAX_PLAYER_LOGIN_QUERY + 1;
+    constexpr std::size_t PLAYER_LOGIN_QUERY_COA_CHARACTER_APPEARANCES = MAX_PLAYER_LOGIN_QUERY + 2;
+    constexpr std::size_t PLAYER_LOGIN_QUERY_COA_CHARACTER_APPEARANCE_OUTFITS = MAX_PLAYER_LOGIN_QUERY + 3;
+    constexpr std::size_t PLAYER_LOGIN_QUERY_COA_CHARACTER_APPEARANCE_SETTINGS = MAX_PLAYER_LOGIN_QUERY + 4;
+    constexpr std::size_t PLAYER_LOGIN_QUERY_COA_ACCOUNT_VANITY_ITEMS = MAX_PLAYER_LOGIN_QUERY + 5;
+}
+
 LoginQueryHolder::LoginQueryHolder(uint32 accountId, ObjectGuid guid) : m_accountId(accountId), m_guid(guid)
 {
 }
 
 bool LoginQueryHolder::Initialize()
 {
-    SetSize(MAX_PLAYER_LOGIN_QUERY);
+    SetSize(MAX_PLAYER_LOGIN_QUERY + 6);
 
     bool res = true;
     uint64 rawGUID = m_guid.GetRawValue();
@@ -224,6 +239,33 @@ bool LoginQueryHolder::Initialize()
     stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_ACHIEVEMENT_OFFLINE_UPDATES);
     stmt->SetData(0, rawGUID);
     res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_LOAD_OFFLINE_ACHIEVEMENTS_UPDATES, stmt);
+
+    uint32 const guidCounter = m_guid.GetCounter();
+
+    stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_ACCOUNT_REPUTATIONS);
+    stmt->SetData(0, m_accountId);
+    stmt->SetData(1, guidCounter);
+    res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_COA_ACCOUNT_REPUTATIONS, stmt);
+
+    stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_ACCOUNT_APPEARANCE_COLLECTION);
+    stmt->SetData(0, m_accountId);
+    res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_COA_ACCOUNT_APPEARANCES, stmt);
+
+    stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_APPEARANCE);
+    stmt->SetData(0, guidCounter);
+    res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_COA_CHARACTER_APPEARANCES, stmt);
+
+    stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_APPEARANCE_OUTFIT);
+    stmt->SetData(0, m_accountId);
+    res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_COA_CHARACTER_APPEARANCE_OUTFITS, stmt);
+
+    stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_APPEARANCE_SETTINGS);
+    stmt->SetData(0, guidCounter);
+    res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_COA_CHARACTER_APPEARANCE_SETTINGS, stmt);
+
+    stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_ACCOUNT_VANITY_COLLECTION);
+    stmt->SetData(0, m_accountId);
+    res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_COA_ACCOUNT_VANITY_ITEMS, stmt);
 
     return res;
 }
@@ -885,6 +927,9 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
 
 void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
 {
+    LoginSpellModifiers loginMods(this);
+    GetTrickClientState().ClientMapsCleared(); // fresh client glue state, including offline-session reconnect
+
     m_playerLoading = true;
     ObjectGuid playerGuid = holder.GetGuid();
 
@@ -900,6 +945,30 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
         delete pCurrChar; // delete it manually
         m_playerLoading = false;
         return;
+    }
+
+    struct CoALoginPrefetchGuard
+    {
+        Player* player;
+        ~CoALoginPrefetchGuard()
+        {
+            if (player)
+                player->CustomData.Erase(CoALoginPrefetchKey);
+        }
+    } coaLoginPrefetchGuard{ pCurrChar };
+
+    if (CoALoginPrefetchData* prefetch =
+            pCurrChar->CustomData.GetDefault<CoALoginPrefetchData>(CoALoginPrefetchKey))
+    {
+        prefetch->accountReputations = holder.GetPreparedResult(PLAYER_LOGIN_QUERY_COA_ACCOUNT_REPUTATIONS);
+        prefetch->accountAppearances = holder.GetPreparedResult(PLAYER_LOGIN_QUERY_COA_ACCOUNT_APPEARANCES);
+        prefetch->characterAppearances = holder.GetPreparedResult(PLAYER_LOGIN_QUERY_COA_CHARACTER_APPEARANCES);
+        prefetch->characterAppearanceOutfits =
+            holder.GetPreparedResult(PLAYER_LOGIN_QUERY_COA_CHARACTER_APPEARANCE_OUTFITS);
+        prefetch->characterAppearanceSettings =
+            holder.GetPreparedResult(PLAYER_LOGIN_QUERY_COA_CHARACTER_APPEARANCE_SETTINGS);
+        prefetch->accountVanityItems = holder.GetPreparedResult(PLAYER_LOGIN_QUERY_COA_ACCOUNT_VANITY_ITEMS);
+        prefetch->loaded = true;
     }
 
     pCurrChar->GetMotionMaster()->Initialize();
@@ -1005,6 +1074,8 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     }
 
     pCurrChar->SendInitialPacketsAfterAddToMap();
+    if (Area52::Wallet::CanPublishSnapshot(*pCurrChar))
+        SendItemQuerySingleResponse(Area52::Wallet::BazaarToken);
 
     if (!sToCloud9Sidecar->ClusterModeEnabled())
     {
@@ -1155,6 +1226,11 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
         pCurrChar->SetStandState(UNIT_STAND_STATE_STAND);
 
     m_playerLoading = false;
+    loginMods.Flush([pCurrChar](uint16 opcode, uint8 bit, uint8 op, int32 value, uint32 family)
+    {
+        LOG_INFO("server", "Area52 login modifier opcode={} bit={} op={} value={} family={}", opcode, bit, op, value, family);
+        pCurrChar->SendSpellModifier(opcode, bit, op, value, family);
+    });
 
     // Handle Login-Achievements (should be handled after loading)
     _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ON_LOGIN, 1);
@@ -1216,6 +1292,10 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     _rafRewardsNextUpdate = 0;
     UpdateRecruitAFriendRewards(true);
     sScriptMgr->OnPlayerLogin(pCurrChar);
+    bool const finalizeDeferredButtons = !pCurrChar->IsActionButtonFinalizationDeferred();
+    if (pCurrChar->RestoreDeferredActionButtons(finalizeDeferredButtons))
+        pCurrChar->SendInitialActionButtons();
+    Area52TrickClient::Refresh(pCurrChar);
 
     if (pCurrChar->HasAtLoginFlag(AT_LOGIN_FIRST))
     {
@@ -1228,6 +1308,9 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
 
 void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
 {
+    LoginSpellModifiers loginMods(this);
+    GetTrickClientState().ClientMapsCleared(); // fresh client glue state, including offline-session reconnect
+
     ChatHandler chH = ChatHandler(this);
     m_playerLoading = true;
 
@@ -1238,6 +1321,7 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     if (pCurrChar->GetVehicle())
         pCurrChar->ExitVehicle();
 
+    pCurrChar->SetQuestLogExtended(false);
     pCurrChar->SendDungeonDifficulty(false);
 
     WorldPacket data(SMSG_LOGIN_VERIFY_WORLD, 20);
@@ -1297,6 +1381,8 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
 
     pCurrChar->CleanupChannels();
     pCurrChar->SendInitialPacketsAfterAddToMap();
+    if (Area52::Wallet::CanPublishSnapshot(*pCurrChar))
+        SendItemQuerySingleResponse(Area52::Wallet::BazaarToken);
     uint32 currZone, currArea;
     pCurrChar->GetZoneAndAreaId(currZone, currArea);
     pCurrChar->SendInitWorldStates(currZone, currArea);
@@ -1405,6 +1491,12 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
         ChatHandler(pCurrChar->GetSession()).SendNotification(LANG_GM_ON);
 
     m_playerLoading = false;
+    loginMods.Flush([pCurrChar](uint16 opcode, uint8 bit, uint8 op, int32 value, uint32 family)
+    {
+        LOG_INFO("server", "Area52 login modifier opcode={} bit={} op={} value={} family={}", opcode, bit, op, value, family);
+        pCurrChar->SendSpellModifier(opcode, bit, op, value, family);
+    });
+    Area52TrickClient::Refresh(pCurrChar);
 }
 
 void WorldSession::HandlePlayerLoginToCharOutOfWorld(Player* /*pCurrChar*/)
@@ -2187,26 +2279,7 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
         }
 
         // check auctions, current packet is processed single-threaded way, so not a problem
-        bool has_auctions = false;
-
-        for (uint8 i = 0; i < 2; ++i) // check both neutral and faction-specific AH
-        {
-            AuctionHouseObject* auctionHouse = sAuctionMgr->GetAuctionsMap(i == 0 ? 0 : (((1 << (playerData->Race - 1)) & sRaceMgr->GetAllianceRaceMask()) ? 12 : 29));
-
-            for (auto const& [auID, Aentry] : auctionHouse->GetAuctions())
-            {
-                if (Aentry && (Aentry->owner == factionChangeInfo->Guid || Aentry->bidder == factionChangeInfo->Guid))
-                {
-                    has_auctions = true;
-                    break;
-                }
-            }
-
-            if (has_auctions)
-                break;
-        }
-
-        if (has_auctions)
+        if (sAuctionMgr->HasAuctionsBlockingFactionChange(factionChangeInfo->Guid, playerData->Race))
         {
             SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
             return;
