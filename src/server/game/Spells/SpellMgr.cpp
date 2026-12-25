@@ -1562,6 +1562,38 @@ SpellProcEntry const* SpellMgr::GetSpellProcEntry(uint32 spellId, bool allowPlay
 
 bool SpellMgr::CanSpellTriggerProcOnEvent(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const
 {
+    if (Player const* actor = eventInfo.GetActor() ? eventInfo.GetActor()->ToPlayer() : nullptr;
+        AscensionFreePick::Applies(actor))
+        for (uint32 source : {47509u, 47511u, 47515u, 53501u, 53502u, 53503u})
+            if (&procEntry == GetSpellProcEntry(source))
+            {
+                SpellProcEntry adjusted = procEntry;
+                adjusted.SchoolMask = SPELL_SCHOOL_MASK_HOLY;
+                adjusted.SpellFamilyName = 0;
+                adjusted.SpellFamilyMask = flag96();
+                adjusted.ProcFlags = PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_POS |
+                    PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_POS | PROC_FLAG_DONE_PERIODIC;
+                adjusted.SpellTypeMask = PROC_SPELL_TYPE_HEAL;
+                adjusted.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+                adjusted.HitMask = PROC_HIT_CRITICAL;
+                return CanSpellTriggerProcOnEvent(adjusted, eventInfo);
+            }
+    if (Player const* actor = eventInfo.GetActor() ? eventInfo.GetActor()->ToPlayer() : nullptr;
+        AscensionFreePick::Applies(actor))
+        for (uint32 source : {81520u, 53651u})
+            if (&procEntry == GetSpellProcEntry(source))
+            {
+                SpellProcEntry adjusted = procEntry;
+                adjusted.SpellFamilyName = 0;
+                adjusted.SpellFamilyMask = flag96();
+                adjusted.ProcFlags = source == 81520 ?
+                    PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_POS | PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_POS :
+                    PROC_FLAG_TAKEN_SPELL_MAGIC_DMG_CLASS_POS | PROC_FLAG_TAKEN_SPELL_NONE_DMG_CLASS_POS;
+                adjusted.SpellTypeMask = PROC_SPELL_TYPE_HEAL;
+                adjusted.SpellPhaseMask = PROC_SPELL_PHASE_HIT;
+                return CanSpellTriggerProcOnEvent(adjusted, eventInfo);
+            }
+
     if (AscensionFreePick::Enabled() && &procEntry == GetSpellProcEntry(53486))
     {
         Player const* actor = eventInfo.GetActor() ? eventInfo.GetActor()->ToPlayer() : nullptr;
@@ -1604,6 +1636,41 @@ bool SpellMgr::CanSpellTriggerProcOnEvent(SpellProcEntry const& procEntry, ProcE
         for (uint32 source : {63730u, 63733u, 63737u, 63731u, 63734u, 63735u})
             if (&procEntry == GetSpellProcEntry(source))
                 return false;
+    if (Player const* actor = eventInfo.GetActor() ? eventInfo.GetActor()->ToPlayer() : nullptr;
+        AscensionFreePick::Applies(actor))
+        for (uint32 source : {31833u, 31835u, 31836u, 63730u, 63733u, 63737u})
+            if (&procEntry == GetSpellProcEntry(source))
+            {
+                SpellInfo const* info = eventInfo.GetSpellInfo();
+                if (!info || (eventInfo.GetTypeMask() & PROC_FLAG_DONE_PERIODIC))
+                    return false;
+                auto matches = [actor, info](uint32 root)
+                {
+                    return actor->MatchesSpellInteraction(info->Id, root);
+                };
+                bool const grace = source == 31833 || source == 31835 || source == 31836;
+                bool const renew = !grace && matches(139);
+                bool eligible = false;
+                if (grace)
+                    eligible = matches(635) || matches(596);
+                else if (renew)
+                    eligible = true;
+                else if (matches(585))
+                    eligible = eventInfo.GetDamageInfo() && eventInfo.GetDamageInfo()->GetDamage();
+                else if (matches(32546) || matches(2061) || matches(635) || matches(19750))
+                    eligible = eventInfo.GetHealInfo() && eventInfo.GetHealInfo()->GetHeal();
+                if (!eligible)
+                    return false;
+                SpellProcEntry adjusted = procEntry;
+                adjusted.SpellFamilyName = 0;
+                adjusted.SpellFamilyMask = flag96();
+                adjusted.ProcFlags = PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_POS | PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_POS;
+                if (!grace)
+                    adjusted.ProcFlags |= PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG | PROC_FLAG_DONE_SPELL_NONE_DMG_CLASS_NEG;
+                adjusted.SpellTypeMask = PROC_SPELL_TYPE_MASK_ALL;
+                adjusted.SpellPhaseMask = grace || renew ? PROC_SPELL_PHASE_CAST : PROC_SPELL_PHASE_HIT;
+                return CanSpellTriggerProcOnEvent(adjusted, eventInfo);
+            }
     // proc type doesn't match
     if (!(eventInfo.GetTypeMask() & procEntry.ProcFlags))
         return false;

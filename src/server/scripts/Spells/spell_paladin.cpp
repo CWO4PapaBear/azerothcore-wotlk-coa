@@ -436,17 +436,28 @@ class spell_pal_aura_mastery : public AuraScript
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_PALADIN_AURA_MASTERY_IMMUNE });
+        return ValidateSpellInfo({ SPELL_PALADIN_AURA_MASTERY_IMMUNE, 831821 });
     }
 
     void HandleEffectApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         GetTarget()->CastSpell(GetTarget(), SPELL_PALADIN_AURA_MASTERY_IMMUNE, true);
+        if (AscensionFreePick::Applies(GetTarget()->ToPlayer()))
+        {
+            GetTarget()->CastSpell(GetTarget(), 831821, true);
+            if (Aura* control = GetTarget()->GetAura(831821, GetTarget()->GetGUID()))
+            {
+                control->SetMaxDuration(GetAura()->GetMaxDuration());
+                control->SetDuration(GetAura()->GetDuration());
+            }
+        }
     }
 
     void HandleEffectRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         GetTarget()->RemoveOwnedAura(SPELL_PALADIN_AURA_MASTERY_IMMUNE, GetCasterGUID());
+        if (AscensionFreePick::Applies(GetTarget()->ToPlayer()))
+            GetTarget()->RemoveOwnedAura(831821, GetCasterGUID());
     }
 
     void Register() override
@@ -468,6 +479,20 @@ class spell_pal_aura_mastery_immune : public AuraScript
 
     bool CheckAreaTarget(Unit* target)
     {
+        Unit* owner = GetCaster();
+        if (owner && AscensionFreePick::Applies(owner->ToPlayer()))
+        {
+            AuraEffect const* mastery = owner->GetAuraEffect(31821, EFFECT_0, owner->GetGUID());
+            if (!mastery)
+                return false;
+            for (auto const& [id, application] : target->GetAppliedAuras())
+            {
+                Aura const* aura = application->GetBase();
+                if (aura->GetCasterGUID() == owner->GetGUID() && mastery->IsAffectedOnSpell(aura->GetSpellInfo()))
+                    return true;
+            }
+            return false;
+        }
         return target->HasAura(SPELL_PALADIN_CONCENTRACTION_AURA, GetCasterGUID());
     }
 
@@ -487,6 +512,13 @@ class spell_pal_beacon_of_light : public AuraScript
         return ValidateSpellInfo({ spellInfo->Effects[EFFECT_0].TriggerSpell });
     }
 
+    void HandleArea52Beacon(AuraEffect const*, AuraEffectHandleModes)
+    {
+        Unit* owner = GetCaster();
+        if (owner && AscensionFreePick::Applies(owner->ToPlayer()))
+            GetTarget()->RemoveAura(979201, owner->GetGUID());
+    }
+
     void PeriodicTick(AuraEffect const* aurEff)
     {
         PreventDefaultAction();
@@ -499,6 +531,8 @@ class spell_pal_beacon_of_light : public AuraScript
 
     void Register() override
     {
+        AfterEffectApply += AuraEffectApplyFn(spell_pal_beacon_of_light::HandleArea52Beacon, EFFECT_0,
+            SPELL_AURA_LINKED, AURA_EFFECT_HANDLE_REAL);
         OnEffectPeriodic += AuraEffectPeriodicFn(spell_pal_beacon_of_light::PeriodicTick, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
     }
 };
@@ -798,6 +832,32 @@ class spell_pal_eye_for_an_eye : public AuraScript
     void Register() override
     {
         OnEffectProc += AuraEffectProcFn(spell_pal_eye_for_an_eye::OnProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+class spell_area52_light_of_dawn : public SpellScript
+{
+    PrepareSpellScript(spell_area52_light_of_dawn);
+
+    bool Load() override
+    {
+        Unit* caster = GetCaster();
+        return caster && AscensionFreePick::Applies(caster->ToPlayer());
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject* object)
+        {
+            Unit* unit = object->ToUnit();
+            return !unit || !unit->IsAlive() || unit->IsFullHealth();
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_area52_light_of_dawn::FilterTargets,
+            EFFECT_0, TARGET_UNIT_CONE_ALLY);
     }
 };
 
@@ -1426,12 +1486,38 @@ class spell_pal_sheath_of_light : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
+        if (AscensionFreePick::Applies(GetTarget()->ToPlayer()))
+        {
+            HealInfo const* heal = eventInfo.GetHealInfo();
+            SpellInfo const* info = eventInfo.GetSpellInfo();
+            return heal && heal->GetHeal() && eventInfo.GetActor() == GetTarget() &&
+                eventInfo.GetProcTarget() && info && info->Id != SPELL_PALADIN_SHEATH_OF_LIGHT_HOT &&
+                (info->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY) &&
+                (eventInfo.GetHitMask() & PROC_HIT_CRITICAL);
+        }
+
         HealInfo* healInfo = eventInfo.GetHealInfo();
         return healInfo && healInfo->GetHeal();
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
+        if (AscensionFreePick::Applies(GetTarget()->ToPlayer()))
+        {
+            PreventDefaultAction();
+            SpellInfo const* periodic = sSpellMgr->GetSpellInfo(SPELL_PALADIN_SHEATH_OF_LIGHT_HOT);
+            if (!periodic || !periodic->GetMaxTicks())
+                return;
+            double amount = double(eventInfo.GetHealInfo()->GetHeal()) * aurEff->GetAmount() / 100.0;
+            if (eventInfo.GetSpellInfo()->IsAffectingArea())
+                amount *= 0.5;
+            int32 const tick = int32(amount / periodic->GetMaxTicks());
+            if (tick > 0)
+                GetTarget()->CastCustomSpell(SPELL_PALADIN_SHEATH_OF_LIGHT_HOT, SPELLVALUE_BASE_POINT0,
+                    tick, eventInfo.GetActionTarget(), true, nullptr, aurEff);
+            return;
+        }
+
         PreventDefaultAction();
 
         Unit* caster = eventInfo.GetActor();
@@ -1689,9 +1775,25 @@ class spell_pal_infusion_of_light : public AuraScript
             PreventDefaultAction();
     }
 
+    void HandleDawningLight(AuraEffect const*, ProcEventInfo& eventInfo)
+    {
+        Unit* owner = GetTarget();
+        SpellInfo const* info = eventInfo.GetSpellInfo();
+        if (!AscensionFreePick::Applies(owner->ToPlayer()) || !owner->HasAura(979164) ||
+            !owner->HasAura(53576) || owner->HasAura(986033) || !info ||
+            eventInfo.GetActor() != owner || !(eventInfo.GetHitMask() & PROC_HIT_CRITICAL) ||
+            (eventInfo.GetTypeMask() & PROC_FLAG_DONE_PERIODIC))
+            return;
+        uint32 const root = sSpellMgr->GetSpellTwinSource(sSpellMgr->GetFirstSpellInChain(info->Id));
+        if ((root == 25914 || root == 25912) && owner->HasAura(54149))
+            owner->CastSpell(owner, 854149, true);
+    }
+
     void Register() override
     {
         OnEffectProc += AuraEffectProcFn(spell_pal_infusion_of_light::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+        AfterEffectProc += AuraEffectProcFn(spell_pal_infusion_of_light::HandleDawningLight, EFFECT_0,
+            SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
 
@@ -2369,6 +2471,21 @@ class spell_pal_light_s_beacon : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
+        Unit* actor = eventInfo.GetActor();
+        if (actor && AscensionFreePick::Applies(actor->ToPlayer()))
+        {
+            HealInfo const* heal = eventInfo.GetHealInfo();
+            SpellInfo const* info = eventInfo.GetSpellInfo();
+            if (!heal || !heal->GetHeal() || !info || !heal->GetTarget() ||
+                (eventInfo.GetTypeMask() & PROC_FLAG_DONE_PERIODIC) ||
+                !actor->IsInRaidWith(heal->GetTarget()))
+                return false;
+            uint32 const root = sSpellMgr->GetSpellTwinSource(sSpellMgr->GetFirstSpellInChain(info->Id));
+            if (root == 53652 || root == 53653 || root == 53654 || root == 979200 ||
+                root == 270665 || root == 986085)
+                return false;
+        }
+
         // Don't proc if the heal target is the beacon target (no double heal)
         if (GetTarget()->HasAura(SPELL_PALADIN_BEACON_OF_LIGHT_AURA, eventInfo.GetActor()->GetGUID()))
             return false;
@@ -2397,7 +2514,11 @@ class spell_pal_light_s_beacon : public AuraScript
 
         // Use heal amount before target-specific modifiers to avoid copying them
         uint32 healAmount = healInfo->GetHealBeforeTakenMods();
-        int32 heal = CalculatePct(healAmount, aurEff->GetAmount());
+        int32 percent = aurEff->GetAmount();
+        if (Player* player = eventInfo.GetActor()->ToPlayer(); AscensionFreePick::Applies(player))
+            if (AuraEffect const* light = player->GetAuraEffect(986035, EFFECT_0, player->GetGUID()))
+                AddPct(percent, light->GetAmount());
+        int32 heal = CalculatePct(healAmount, percent);
 
         Unit* beaconTarget = GetCaster();
         if (!beaconTarget || !beaconTarget->HasAura(SPELL_PALADIN_BEACON_OF_LIGHT_AURA, eventInfo.GetActor()->GetGUID()))
@@ -2479,6 +2600,7 @@ void AddSC_paladin_spell_scripts()
     RegisterSpellScript(spell_pal_divine_storm_dummy);
     RegisterSpellScript(spell_pal_exorcism_and_holy_wrath_damage);
     RegisterSpellScript(spell_pal_eye_for_an_eye);
+    RegisterSpellScript(spell_area52_light_of_dawn);
     RegisterSpellScript(spell_pal_glyph_of_holy_light);
     RegisterSpellScript(spell_pal_guarded_by_the_light);
     RegisterSpellAndAuraScriptPair(spell_pal_hand_of_sacrifice, spell_pal_hand_of_sacrifice_aura);

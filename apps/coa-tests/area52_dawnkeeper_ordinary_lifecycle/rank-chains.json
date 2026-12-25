@@ -1,0 +1,893 @@
+[
+  {
+    "id": 1152,
+    "name": "Primary Stat: Spirit",
+    "chain": [
+      {
+        "spell": 84867
+      }
+    ]
+  },
+  {
+    "id": 2709,
+    "name": "Holy Light",
+    "chain": [
+      {
+        "spell": 635
+      },
+      {
+        "spell": 639
+      },
+      {
+        "spell": 647
+      },
+      {
+        "spell": 1026
+      },
+      {
+        "spell": 1042
+      },
+      {
+        "spell": 3472
+      },
+      {
+        "spell": 10328
+      },
+      {
+        "spell": 10329
+      },
+      {
+        "spell": 25292
+      },
+      {
+        "spell": 27135
+      },
+      {
+        "spell": 27136
+      },
+      {
+        "spell": 48781
+      },
+      {
+        "spell": 48782
+      }
+    ]
+  },
+  {
+    "id": 2699,
+    "name": "Smite",
+    "chain": [
+      {
+        "spell": 585
+      },
+      {
+        "spell": 591
+      },
+      {
+        "spell": 598
+      },
+      {
+        "spell": 984
+      },
+      {
+        "spell": 1004
+      },
+      {
+        "spell": 6060
+      },
+      {
+        "spell": 10933
+      },
+      {
+        "spell": 10934
+      },
+      {
+        "spell": 25363
+      },
+      {
+        "spell": 25364
+      },
+      {
+        "spell": 48122
+      },
+      {
+        "spell": 48123
+      }
+    ]
+  },
+  {
+    "id": 2856,
+    "name": "Conjure Water",
+    "chain": [
+      {
+        "spell": 5504
+      },
+      {
+        "spell": 5505
+      },
+      {
+        "spell": 5506
+      },
+      {
+        "spell": 6127
+      },
+      {
+        "spell": 10138
+      },
+      {
+        "spell": 10139
+      },
+      {
+        "spell": 10140
+      },
+      {
+        "spell": 37420
+      },
+      {
+        "spell": 27090
+      }
+    ]
+  },
+  {
+    "id": 1369,
+    "name": "Blessing Mastery",
+    "chain": [
+      {
+        "spell": 954711
+      }
+    ]
+  },
+  {
+    "id": 2938,
+    "name": "Blessing of Wisdom",
+    "chain": [
+      {
+        "spell": 19742
+      },
+      {
+        "spell": 19850
+      },
+      {
+        "spell": 19852
+      },
+      {
+        "spell": 19853
+      },
+      {
+        "spell": 19854
+      },
+      {
+        "spell": 25894
+      },
+      {
+        "spell": 25290
+      },
+      {
+        "spell": 25918
+      },
+      {
+        "spell": 27142
+      },
+      {
+        "spell": 27143
+      },
+      {
+        "spell": 48935
+      },
+      {
+        "spell": 48937
+      },
+      {
+        "spell": 48936
+      },
+      {
+        "spell": 48938
+      }
+    ]
+  },
+  {
+    "id": 1314,
+    "name": "Paladin Aura Mastery",
+    "chain": [
+      {
+        "spell": 92157
+      }
+    ]
+  },
+  {
+    "id": 2939,
+    "name": "Concentration Aura",
+    "chain": [
+      {
+        "spell": 19746
+      }
+    ]
+  },
+  {
+    "id": 1312,
+    "name": "Mage Armor Mastery",
+    "chain": [
+      {
+        "spell": 92155
+      }
+    ]
+  },
+  {
+    "id": 2864,
+    "name": "Mage Armor",
+    "chain": [
+      {
+        "spell": 6117
+      }
+    ]
+  },
+  {
+    "id": 2929,
+    "name": "Holy Nova",
+    "chain": [
+      {
+        "spell": 15237
+      },
+      {
+        "spell": 15430
+      },
+      {
+        "spell": 15431
+      },
+      {
+        "spell": 27799
+      },
+      {
+        "spell": 27800
+      },
+      {
+        "spell": 27801
+      },
+      {
+        "spell": 25331
+      },
+      {
+        "spell": 48077
+      },
+      {
+        "spell": 48078
+      }
+    ]
+  },
+  {
+    "id": 2794,
+    "name": "Resurrection",
+    "chain": [
+      {
+        "spell": 2006
+      },
+      {
+        "spell": 2010
+      },
+      {
+        "spell": 10880
+      },
+      {
+        "spell": 10881
+      },
+      {
+        "spell": 20770
+      },
+      {
+        "spell": 25435
+      },
+      {
+        "spell": 48171
+      }
+    ]
+  },
+  {
+    "id": 2804,
+    "name": "Counterspell",
+    "chain": [
+      {
+        "spell": 2139
+      }
+    ]
+  },
+  {
+    "id": 2693,
+    "name": "Dispel Magic",
+    "chain": [
+      {
+        "spell": 527
+      },
+      {
+        "spell": 988
+      }
+    ]
+  },
+  {
+    "id": 2940,
+    "name": "Flash of Light",
+    "chain": [
+      {
+        "spell": 19750
+      },
+      {
+        "spell": 19939
+      },
+      {
+        "spell": 19940
+      },
+      {
+        "spell": 19941
+      },
+      {
+        "spell": 19942
+      },
+      {
+        "spell": 19943
+      },
+      {
+        "spell": 27137
+      },
+      {
+        "spell": 48784
+      },
+      {
+        "spell": 48785
+      }
+    ]
+  },
+  {
+    "id": 3015,
+    "name": "Water Shield",
+    "chain": [
+      {
+        "spell": 52127
+      },
+      {
+        "spell": 52129
+      },
+      {
+        "spell": 52131
+      },
+      {
+        "spell": 52134
+      },
+      {
+        "spell": 52136
+      },
+      {
+        "spell": 52138
+      },
+      {
+        "spell": 24398
+      },
+      {
+        "spell": 33736
+      },
+      {
+        "spell": 57960
+      }
+    ]
+  },
+  {
+    "id": 2928,
+    "name": "Holy Fire",
+    "chain": [
+      {
+        "spell": 14914
+      },
+      {
+        "spell": 15262
+      },
+      {
+        "spell": 15263
+      },
+      {
+        "spell": 15264
+      },
+      {
+        "spell": 15265
+      },
+      {
+        "spell": 15266
+      },
+      {
+        "spell": 15267
+      },
+      {
+        "spell": 15261
+      },
+      {
+        "spell": 25384
+      },
+      {
+        "spell": 48134
+      },
+      {
+        "spell": 48135
+      }
+    ]
+  },
+  {
+    "id": 2919,
+    "name": "Evocation",
+    "chain": [
+      {
+        "spell": 12051
+      }
+    ]
+  },
+  {
+    "id": 2704,
+    "name": "Prayer of Healing",
+    "chain": [
+      {
+        "spell": 596
+      },
+      {
+        "spell": 996
+      },
+      {
+        "spell": 10960
+      },
+      {
+        "spell": 10961
+      },
+      {
+        "spell": 25316
+      },
+      {
+        "spell": 25308
+      },
+      {
+        "spell": 48072
+      }
+    ]
+  },
+  {
+    "id": 3741,
+    "name": "Beacon of Light",
+    "chain": [
+      {
+        "spell": 53563
+      }
+    ]
+  },
+  {
+    "id": 1637,
+    "name": "Light of Dawn",
+    "chain": [
+      {
+        "spell": 760106
+      },
+      {
+        "spell": 760134
+      },
+      {
+        "spell": 760135
+      },
+      {
+        "spell": 760136
+      },
+      {
+        "spell": 760137
+      },
+      {
+        "spell": 760138
+      },
+      {
+        "spell": 760139
+      },
+      {
+        "spell": 760140
+      },
+      {
+        "spell": 760141
+      }
+    ]
+  },
+  {
+    "id": 3397,
+    "name": "Divine Favor",
+    "chain": [
+      {
+        "spell": 20216
+      }
+    ]
+  },
+  {
+    "id": 1607,
+    "name": "Light's Hammer",
+    "chain": [
+      {
+        "spell": 954801
+      },
+      {
+        "spell": 954903
+      },
+      {
+        "spell": 954904
+      },
+      {
+        "spell": 954905
+      },
+      {
+        "spell": 954906
+      },
+      {
+        "spell": 954907
+      },
+      {
+        "spell": 954908
+      }
+    ]
+  },
+  {
+    "id": 1315,
+    "name": "Weapon Enhancement Mastery",
+    "chain": [
+      {
+        "spell": 92158
+      }
+    ]
+  },
+  {
+    "id": 3014,
+    "name": "Earthliving Weapon",
+    "chain": [
+      {
+        "spell": 51730
+      },
+      {
+        "spell": 51988
+      },
+      {
+        "spell": 51991
+      },
+      {
+        "spell": 51992
+      },
+      {
+        "spell": 51993
+      },
+      {
+        "spell": 51994
+      }
+    ]
+  },
+  {
+    "id": 3412,
+    "name": "Holy Shock",
+    "chain": [
+      {
+        "spell": 20473
+      },
+      {
+        "spell": 20929
+      },
+      {
+        "spell": 20930
+      },
+      {
+        "spell": 27174
+      },
+      {
+        "spell": 33072
+      },
+      {
+        "spell": 48824
+      },
+      {
+        "spell": 48825
+      }
+    ]
+  },
+  {
+    "id": 1648,
+    "name": "Shimmer",
+    "chain": [
+      {
+        "spell": 760216
+      }
+    ]
+  },
+  {
+    "id": 2835,
+    "name": "Cleanse",
+    "chain": [
+      {
+        "spell": 4987
+      }
+    ]
+  },
+  {
+    "id": 2674,
+    "name": "Renew",
+    "chain": [
+      {
+        "spell": 139
+      },
+      {
+        "spell": 6074
+      },
+      {
+        "spell": 6075
+      },
+      {
+        "spell": 6076
+      },
+      {
+        "spell": 6077
+      },
+      {
+        "spell": 6078
+      },
+      {
+        "spell": 10927
+      },
+      {
+        "spell": 10928
+      },
+      {
+        "spell": 10929
+      },
+      {
+        "spell": 25315
+      },
+      {
+        "spell": 25221
+      },
+      {
+        "spell": 25222
+      },
+      {
+        "spell": 48067
+      },
+      {
+        "spell": 48068
+      }
+    ]
+  },
+  {
+    "id": 2708,
+    "name": "Lay on Hands",
+    "chain": [
+      {
+        "spell": 633
+      },
+      {
+        "spell": 2800
+      },
+      {
+        "spell": 10310
+      },
+      {
+        "spell": 27154
+      },
+      {
+        "spell": 48788
+      }
+    ]
+  },
+  {
+    "id": 3526,
+    "name": "Divine Illumination",
+    "chain": [
+      {
+        "spell": 31842
+      }
+    ]
+  },
+  {
+    "id": 2956,
+    "name": "Rebirth",
+    "chain": [
+      {
+        "spell": 20484
+      },
+      {
+        "spell": 20739
+      },
+      {
+        "spell": 20742
+      },
+      {
+        "spell": 20747
+      },
+      {
+        "spell": 20748
+      },
+      {
+        "spell": 26994
+      },
+      {
+        "spell": 48477
+      }
+    ]
+  },
+  {
+    "id": 2871,
+    "name": "Fear Ward",
+    "chain": [
+      {
+        "spell": 6346
+      }
+    ]
+  },
+  {
+    "id": 3169,
+    "name": "Power Infusion",
+    "chain": [
+      {
+        "spell": 10060
+      }
+    ]
+  },
+  {
+    "id": 2927,
+    "name": "Divine Spirit",
+    "chain": [
+      {
+        "spell": 14752
+      },
+      {
+        "spell": 14818
+      },
+      {
+        "spell": 14819
+      },
+      {
+        "spell": 27841
+      },
+      {
+        "spell": 27681
+      },
+      {
+        "spell": 25312
+      },
+      {
+        "spell": 32999
+      },
+      {
+        "spell": 48073
+      },
+      {
+        "spell": 48074
+      }
+    ]
+  },
+  {
+    "id": 2762,
+    "name": "Arcane Intellect",
+    "chain": [
+      {
+        "spell": 1459
+      },
+      {
+        "spell": 1460
+      },
+      {
+        "spell": 1461
+      },
+      {
+        "spell": 10156
+      },
+      {
+        "spell": 10157
+      },
+      {
+        "spell": 23028
+      },
+      {
+        "spell": 27126
+      },
+      {
+        "spell": 27127
+      },
+      {
+        "spell": 42995
+      },
+      {
+        "spell": 43002
+      }
+    ]
+  },
+  {
+    "id": 2989,
+    "name": "Prayer of Mending",
+    "chain": [
+      {
+        "spell": 33076
+      },
+      {
+        "spell": 48112
+      },
+      {
+        "spell": 48113
+      }
+    ]
+  },
+  {
+    "id": 2710,
+    "name": "Divine Shield",
+    "chain": [
+      {
+        "spell": 642
+      }
+    ]
+  },
+  {
+    "id": 2720,
+    "name": "Ritual of Summoning",
+    "chain": [
+      {
+        "spell": 698
+      }
+    ]
+  },
+  {
+    "id": 2701,
+    "name": "Conjure Food",
+    "chain": [
+      {
+        "spell": 587
+      },
+      {
+        "spell": 597
+      },
+      {
+        "spell": 990
+      },
+      {
+        "spell": 6129
+      },
+      {
+        "spell": 10144
+      },
+      {
+        "spell": 10145
+      },
+      {
+        "spell": 28612
+      },
+      {
+        "spell": 33717
+      }
+    ]
+  },
+  {
+    "id": 2983,
+    "name": "Avenging Wrath",
+    "chain": [
+      {
+        "spell": 31884
+      }
+    ]
+  },
+  {
+    "id": 2773,
+    "name": "Levitate",
+    "chain": [
+      {
+        "spell": 1706
+      }
+    ]
+  },
+  {
+    "id": 2900,
+    "name": "Tremor Totem",
+    "chain": [
+      {
+        "spell": 8143
+      }
+    ]
+  },
+  {
+    "id": 3398,
+    "name": "Aura Mastery",
+    "chain": [
+      {
+        "spell": 31821
+      }
+    ]
+  }
+]

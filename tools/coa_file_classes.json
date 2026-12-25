@@ -41,6 +41,7 @@
     "src/server/coa/Area52CreationSummary.h",
     "src/server/coa/Area52CrusaderAbilityRules.h",
     "src/server/coa/Area52CryotherapistRules.h",
+    "src/server/coa/Area52Dawnkeeper.h",
     "src/server/coa/Area52DeadPet.cpp",
     "src/server/coa/Area52DeadPet.h",
     "src/server/coa/Area52DefensiveCooldowns.h",

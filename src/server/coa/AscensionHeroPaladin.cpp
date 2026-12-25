@@ -88,7 +88,11 @@ class aura_hero_paladin_sanctified_light : public AuraScript
     bool CheckProc(ProcEventInfo& eventInfo)
     {
         SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
-        return spellInfo && spellInfo->Id == BlindingLight;
+        if (!spellInfo)
+            return false;
+        if (Player* owner = GetTarget()->ToPlayer(); AscensionFreePick::Applies(owner))
+            return eventInfo.GetActor() == owner && owner->MatchesSpellInteraction(spellInfo->Id, BlindingLight);
+        return spellInfo->Id == BlindingLight;
     }
 
     void Register() override

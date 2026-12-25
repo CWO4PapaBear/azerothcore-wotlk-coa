@@ -562,6 +562,8 @@ class spell_ascension_family_call : public SpellScript
             auto const archetype = Area52Build::GetReadyFeaturedArchetype(player);
             if (!archetype)
                 return SPELL_FAILED_TRY_AGAIN;
+            if (*archetype == 143)
+                starter.Starter = 230020;
             constexpr uint32 Cryotherapist = 13;
             constexpr uint32 TheradrimShardling = 11783;
             if (*archetype == Cryotherapist)
@@ -698,8 +700,49 @@ class spell_ascension_pet_lowest_health_allies : public SpellScript
 };
 }
 
+#include "SpellAuras.h"
+#include "SpellAuraEffects.h"
+class Area52BloodElemental final : public UnitScript
+{
+public:
+    Area52BloodElemental() : UnitScript("Area52BloodElemental", true, { UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN, UNITHOOK_ON_PERIODIC_DAMAGE_RESULT }) { }
+
+    void ModifySpellDamageTaken(Unit* target, Unit* caster, int32& damage, SpellInfo const* spell) override
+    {
+        if (!spell || spell->Id != 987501 || !target || !caster || caster->GetEntry() != 230020 || damage <= 0)
+            return;
+        auto* owner = caster->GetOwner() ? caster->GetOwner()->ToPlayer() : nullptr;
+        if (!owner || owner->GetPet() != caster || !AscensionFreePick::Applies(owner))
+            return;
+        for (auto const* effect : target->GetAuraEffectsByType(SPELL_AURA_PERIODIC_DAMAGE))
+            if (effect->GetBase()->GetCasterGUID() == owner->GetGUID() &&
+                (effect->GetSpellInfo()->GetAllEffectsMechanicMask() & (uint64(1) << MECHANIC_BLEED)))
+            {
+                AddPct(damage, 25);
+                break;
+            }
+    }
+
+    void OnPeriodicDamageResult(Unit*, Unit* source, uint32 amount, SpellInfo const* spell) override
+    {
+        auto* player = source ? source->ToPlayer() : nullptr;
+        if (!player || !spell || amount < 10 || !(spell->GetAllEffectsMechanicMask() & (uint64(1) << MECHANIC_BLEED)))
+            return;
+        auto* pet = player->GetPet();
+        if (!pet || pet->GetEntry() != 230020 || !pet->IsAlive() || pet->IsFullHealth() ||
+            !pet->HasSpell(987504) || !AscensionFreePick::Applies(player))
+            return;
+        if (auto const* bond = sSpellMgr->GetSpellInfo(987504))
+        {
+            HealInfo heal(pet, pet, amount / 10, bond, SPELL_SCHOOL_MASK_SHADOW);
+            pet->HealBySpell(heal);
+        }
+    }
+};
+
 void AddAscensionTamingScripts()
 {
+    new Area52BloodElemental();
     RegisterSpellScriptWithArgs(AscensionTaming::spell_ascension_family_call, "spell_ascension_family_call");
     new AscensionTaming::AscensionTamingPlayer();
     new AscensionTaming::AscensionTamingPet();

@@ -1,0 +1,2579 @@
+[
+  {
+    "spell": 139,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.207,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 585,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.12300000339746475,
+    "dmgclass": 1,
+    "bonus": [
+      0.123,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 591,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.2709999978542328,
+    "dmgclass": 1,
+    "bonus": [
+      0.271,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 596,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.5260000228881836,
+    "dmgclass": 1,
+    "bonus": [
+      0.526,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 598,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5540000200271606,
+    "dmgclass": 1,
+    "bonus": [
+      0.554,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 633,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 635,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.48100000619888306,
+    "dmgclass": 1,
+    "bonus": [
+      0.481,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 639,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.7960000038146973,
+    "dmgclass": 1,
+    "bonus": [
+      0.796,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 647,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.2999999523162842,
+    "dmgclass": 1,
+    "bonus": [
+      1.3,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 984,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.7139999866485596,
+    "dmgclass": 1,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 996,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.5260000228881836,
+    "dmgclass": 1,
+    "bonus": [
+      0.526,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 1004,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.7139999866485596,
+    "dmgclass": 1,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 1026,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6790000200271606,
+    "dmgclass": 1,
+    "bonus": [
+      1.66,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 1042,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6790000200271606,
+    "dmgclass": 1,
+    "bonus": [
+      1.66,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 2050,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.23100000619888306,
+    "dmgclass": 1,
+    "bonus": [
+      0.231,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 2052,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.4309999942779541,
+    "dmgclass": 1,
+    "bonus": [
+      0.431,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 2053,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8389999866485596,
+    "dmgclass": 1,
+    "bonus": [
+      0.755,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 2054,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.371000051498413,
+    "dmgclass": 1,
+    "bonus": [
+      1.37,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 2055,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.37,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 2060,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.611,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 2061,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.158964,
+      0.0,
+      0.072,
+      0.0
+    ]
+  },
+  {
+    "spell": 2800,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 3472,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6790000200271606,
+    "dmgclass": 1,
+    "bonus": [
+      1.66,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 6060,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.7139999866485596,
+    "dmgclass": 1,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 6063,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.37,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 6064,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.37,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 6074,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.29100000858306885,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.291,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 6075,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 6076,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 6077,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 6078,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 8034,
+    "slot": 1,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": [
+      0.1,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 8037,
+    "slot": 1,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.10000000149011612,
+    "dmgclass": 1,
+    "bonus": [
+      0.1,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 9472,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.158964,
+      0.0,
+      0.072,
+      0.0
+    ]
+  },
+  {
+    "spell": 9473,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.158964,
+      0.0,
+      0.072,
+      0.0
+    ]
+  },
+  {
+    "spell": 9474,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.158964,
+      0.0,
+      0.072,
+      0.0
+    ]
+  },
+  {
+    "spell": 10310,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 10328,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6790000200271606,
+    "dmgclass": 1,
+    "bonus": [
+      1.66,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10329,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6790000200271606,
+    "dmgclass": 1,
+    "bonus": [
+      1.66,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10458,
+    "slot": 1,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.10000000149011612,
+    "dmgclass": 1,
+    "bonus": [
+      0.1,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10915,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.158964,
+      0.0,
+      0.072,
+      0.0
+    ]
+  },
+  {
+    "spell": 10916,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.158964,
+      0.0,
+      0.072,
+      0.0
+    ]
+  },
+  {
+    "spell": 10917,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.158964,
+      0.0,
+      0.072,
+      0.0
+    ]
+  },
+  {
+    "spell": 10927,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10928,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10929,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10933,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.7139999866485596,
+    "dmgclass": 1,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10934,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.7139999866485596,
+    "dmgclass": 1,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10960,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.5260000228881836,
+    "dmgclass": 1,
+    "bonus": [
+      0.526,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10961,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.5260000228881836,
+    "dmgclass": 1,
+    "bonus": [
+      0.526,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10963,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.611,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10964,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.611,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 10965,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.611,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 14914,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5709999799728394,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 14914,
+    "slot": 1,
+    "dot": true,
+    "heal": false,
+    "dbc": 0.024000000208616257,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15237,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.16099999845027924,
+    "dmgclass": 1,
+    "bonus": [
+      0.161,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15261,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5709999799728394,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15261,
+    "slot": 1,
+    "dot": true,
+    "heal": false,
+    "dbc": 0.024000000208616257,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15262,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5709999799728394,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15262,
+    "slot": 1,
+    "dot": true,
+    "heal": false,
+    "dbc": 0.024000000208616257,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15263,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5709999799728394,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15263,
+    "slot": 1,
+    "dot": true,
+    "heal": false,
+    "dbc": 0.024000000208616257,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15264,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5709999799728394,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15264,
+    "slot": 1,
+    "dot": true,
+    "heal": false,
+    "dbc": 0.024000000208616257,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15265,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5709999799728394,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15265,
+    "slot": 1,
+    "dot": true,
+    "heal": false,
+    "dbc": 0.024000000208616257,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15266,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5709999799728394,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15266,
+    "slot": 1,
+    "dot": true,
+    "heal": false,
+    "dbc": 0.024000000208616257,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15267,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5709999799728394,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15267,
+    "slot": 1,
+    "dot": true,
+    "heal": false,
+    "dbc": 0.024000000208616257,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15430,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.16099999845027924,
+    "dmgclass": 1,
+    "bonus": [
+      0.161,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 15431,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.16099999845027924,
+    "dmgclass": 1,
+    "bonus": [
+      0.161,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 16352,
+    "slot": 1,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.10000000149011612,
+    "dmgclass": 1,
+    "bonus": [
+      0.1,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 16353,
+    "slot": 1,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.10000000149011612,
+    "dmgclass": 1,
+    "bonus": [
+      0.1,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 19750,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.0089999437332153,
+    "dmgclass": 1,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 19939,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.0089999437332153,
+    "dmgclass": 1,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 19940,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.0089999437332153,
+    "dmgclass": 1,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 19941,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.0089999437332153,
+    "dmgclass": 1,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 19942,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.0089999437332153,
+    "dmgclass": 1,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 19943,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.0089999437332153,
+    "dmgclass": 1,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 23455,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.30300000309944153,
+    "dmgclass": 1,
+    "bonus": [
+      0.303,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 23458,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.30300000309944153,
+    "dmgclass": 1,
+    "bonus": [
+      0.303,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 23459,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.30300000309944153,
+    "dmgclass": 1,
+    "bonus": [
+      0.303,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25210,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.611,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25213,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.611,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25221,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25222,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25233,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.158964,
+      0.0,
+      0.072,
+      0.0
+    ]
+  },
+  {
+    "spell": 25235,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.158964,
+      0.0,
+      0.072,
+      0.0
+    ]
+  },
+  {
+    "spell": 25292,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6790000200271606,
+    "dmgclass": 1,
+    "bonus": [
+      1.66,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25308,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.5260000228881836,
+    "dmgclass": 1,
+    "bonus": [
+      0.526,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25314,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.611,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25315,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25316,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.5260000228881836,
+    "dmgclass": 1,
+    "bonus": [
+      0.526,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25329,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.30300000309944153,
+    "dmgclass": 1,
+    "bonus": [
+      0.303,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25331,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.16099999845027924,
+    "dmgclass": 1,
+    "bonus": [
+      0.161,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25363,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.7139999866485596,
+    "dmgclass": 1,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25364,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.7139999866485596,
+    "dmgclass": 1,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25384,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5709999799728394,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25384,
+    "slot": 1,
+    "dot": true,
+    "heal": false,
+    "dbc": 0.024000000208616257,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25501,
+    "slot": 1,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.10000000149011612,
+    "dmgclass": 1,
+    "bonus": [
+      0.1,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25902,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.42899999022483826,
+    "dmgclass": 1,
+    "bonus": [
+      0.4286,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25903,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25911,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.42899999022483826,
+    "dmgclass": 1,
+    "bonus": [
+      0.4286,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25912,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.42899999022483826,
+    "dmgclass": 1,
+    "bonus": [
+      0.4286,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25913,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 25914,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 27135,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6790000200271606,
+    "dmgclass": 1,
+    "bonus": [
+      1.66,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 27136,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6790000200271606,
+    "dmgclass": 1,
+    "bonus": [
+      1.66,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 27137,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.0089999437332153,
+    "dmgclass": 1,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 27154,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 27175,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 27176,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.42899999022483826,
+    "dmgclass": 1,
+    "bonus": [
+      0.4286,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 27799,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.16099999845027924,
+    "dmgclass": 1,
+    "bonus": [
+      0.161,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 27800,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.16099999845027924,
+    "dmgclass": 1,
+    "bonus": [
+      0.161,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 27801,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.16099999845027924,
+    "dmgclass": 1,
+    "bonus": [
+      0.161,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 27803,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.30300000309944153,
+    "dmgclass": 1,
+    "bonus": [
+      0.303,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 27804,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.30300000309944153,
+    "dmgclass": 1,
+    "bonus": [
+      0.303,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 27805,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.30300000309944153,
+    "dmgclass": 1,
+    "bonus": [
+      0.303,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 32546,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 32546,
+    "slot": 1,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 33073,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.42899999022483826,
+    "dmgclass": 1,
+    "bonus": [
+      0.4286,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 33074,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 33110,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 34913,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 43043,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 43044,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 48062,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.611,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48063,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6109999418258667,
+    "dmgclass": 1,
+    "bonus": [
+      1.611,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48067,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48068,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.37599998712539673,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.376,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48070,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.158964,
+      0.0,
+      0.072,
+      0.0
+    ]
+  },
+  {
+    "spell": 48071,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.158964,
+      0.0,
+      0.072,
+      0.0
+    ]
+  },
+  {
+    "spell": 48072,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.5260000228881836,
+    "dmgclass": 1,
+    "bonus": [
+      0.526,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48075,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.30300000309944153,
+    "dmgclass": 1,
+    "bonus": [
+      0.303,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48076,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.30300000309944153,
+    "dmgclass": 1,
+    "bonus": [
+      0.303,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48077,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.16099999845027924,
+    "dmgclass": 1,
+    "bonus": [
+      0.161,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48078,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.16099999845027924,
+    "dmgclass": 1,
+    "bonus": [
+      0.161,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48119,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48119,
+    "slot": 1,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48120,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48120,
+    "slot": 1,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48122,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.7139999866485596,
+    "dmgclass": 1,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48123,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.7139999866485596,
+    "dmgclass": 1,
+    "bonus": [
+      0.714,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48134,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5709999799728394,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48134,
+    "slot": 1,
+    "dot": true,
+    "heal": false,
+    "dbc": 0.024000000208616257,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48135,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.5709999799728394,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48135,
+    "slot": 1,
+    "dot": true,
+    "heal": false,
+    "dbc": 0.024000000208616257,
+    "dmgclass": 1,
+    "bonus": [
+      0.571,
+      0.0529,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48781,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6790000200271606,
+    "dmgclass": 1,
+    "bonus": [
+      1.66,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48782,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.6790000200271606,
+    "dmgclass": 1,
+    "bonus": [
+      1.66,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48784,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.0089999437332153,
+    "dmgclass": 1,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48785,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.0089999437332153,
+    "dmgclass": 1,
+    "bonus": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48788,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 48820,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48821,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": [
+      0.8057,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48822,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.42899999022483826,
+    "dmgclass": 1,
+    "bonus": [
+      0.4286,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 48823,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.42899999022483826,
+    "dmgclass": 1,
+    "bonus": [
+      0.4286,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 51945,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.17100000381469727,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.164,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 51990,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.17100000381469727,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.164,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 51997,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.17100000381469727,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.164,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 51998,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.17100000381469727,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.164,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 51999,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.17100000381469727,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.164,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 52000,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.17100000381469727,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.164,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 53652,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 0,
+    "bonus": null
+  },
+  {
+    "spell": 53653,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 0,
+    "bonus": null
+  },
+  {
+    "spell": 53654,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 0,
+    "bonus": null
+  },
+  {
+    "spell": 54203,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 0,
+    "bonus": null
+  },
+  {
+    "spell": 58797,
+    "slot": 1,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.10000000149011612,
+    "dmgclass": 1,
+    "bonus": [
+      0.1,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 58798,
+    "slot": 1,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.10000000149011612,
+    "dmgclass": 1,
+    "bonus": [
+      0.1,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 58799,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.10000000149011612,
+    "dmgclass": 1,
+    "bonus": [
+      0.1,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 270665,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "spell": 760106,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 760134,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 760135,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 760136,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 760137,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 760138,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 760139,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 760140,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 760141,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954848,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954921,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954922,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954923,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954924,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954925,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954926,
+    "slot": 0,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 965999,
+    "slot": 1,
+    "dot": false,
+    "heal": false,
+    "dbc": 0.11999999731779099,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 979200,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.8069999814033508,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 986085,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 1.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 66922,
+    "slot": 0,
+    "dot": true,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 0,
+    "bonus": null
+  },
+  {
+    "spell": 954849,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954927,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954928,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954929,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954930,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954931,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  },
+  {
+    "spell": 954932,
+    "slot": 0,
+    "dot": false,
+    "heal": true,
+    "dbc": 0.0,
+    "dmgclass": 1,
+    "bonus": null
+  }
+]

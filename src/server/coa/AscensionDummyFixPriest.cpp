@@ -2,6 +2,7 @@
 
 #include "AscensionDummyFixes.h"
 #include "AscensionFreePick.h"
+#include "Area52MysticRealm.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -824,8 +825,24 @@ public:
 };
 }
 
-void ApplyAscensionDummyFixPriestContracts(SpellInfo* )
+void ApplyAscensionDummyFixPriestContracts(SpellInfo* info)
 {
+    if (!info || !Area52MysticRealm::UsesFreePickEngine())
+        return;
+    switch (info->Id)
+    {
+        case 14913:
+        case 15012:
+        case 215012:
+        case 34908:
+        case 34909:
+        case 34910:
+            if (info->Effects[EFFECT_1].IsAura(SPELL_AURA_MOD_CASTING_SPEED_NOT_STACK))
+                info->Effects[EFFECT_1].ApplyAuraName = SPELL_AURA_MELEE_SLOW;
+            break;
+        default:
+            break;
+    }
 }
 
 void AddAscensionDummyFixPriestScripts()

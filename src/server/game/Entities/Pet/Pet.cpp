@@ -1060,7 +1060,7 @@ bool Pet::CreateBaseAtCreatureInfo(CreatureTemplate const* cinfo, Unit* owner)
     if (!CreateBaseAtTamed(cinfo, owner->GetMap(), owner->GetPhaseMask()))
         return false;
 
-    if (getPetType() == HUNTER_PET && cinfo->type == CREATURE_TYPE_BEAST)
+    if (getPetType() == HUNTER_PET && (cinfo->type == CREATURE_TYPE_BEAST || (cinfo->Entry == 230020 && AscensionFreePick::Applies(owner->ToPlayer()))))
         SetName(cinfo->Name);
     else if (CreatureFamilyEntry const* cFamily = sCreatureFamilyStore.LookupEntry(cinfo->family))
         SetName(cFamily->Name[sWorld->GetDefaultDbcLocale()]);
@@ -2047,11 +2047,31 @@ void Pet::InitLevelupSpellsForLevel(bool syncBite)
         }
     }
 
+    // Keep the elemental scaling skills. Replace only this template's active kit.
+    bool const blood = GetEntry() == 230020 && getPetType() == HUNTER_PET &&
+        GetOwner() && AscensionFreePick::Applies(GetOwner()->ToPlayer());
+    if (blood)
+    {
+        for (uint32 old : {892131u, 892132u, 892133u})
+            if (HasSpell(old))
+                unlearnSpell(old, false);
+        for (uint32 id = 987501; id <= 987505; ++id)
+            if (auto const* info = sSpellMgr->GetSpellInfo(id))
+            {
+                if (level >= info->SpellLevel)
+                    learnSpell(id);
+                else if (HasSpell(id))
+                    unlearnSpell(id, false);
+            }
+    }
+
     if (PetLevelupSpellSet const* levelupSpells = GetCreatureTemplate()->family ? sSpellMgr->GetPetLevelupSpellList(GetCreatureTemplate()->family) : nullptr)
     {
         // PetLevelupSpellSet ordered by levels, process in reversed order
         for (PetLevelupSpellSet::const_reverse_iterator itr = levelupSpells->rbegin(); itr != levelupSpells->rend(); ++itr)
         {
+            if (blood && itr->second >= 892131 && itr->second <= 892133)
+                continue;
             // will called first if level down
             if (itr->first > level && sScriptMgr->CanUnlearnSpellSet(this, itr->first, itr->second))
                 unlearnSpell(itr->second, true);                 // will learn prev rank if any

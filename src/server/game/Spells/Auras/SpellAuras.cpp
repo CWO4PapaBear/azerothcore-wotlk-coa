@@ -20,6 +20,7 @@
 #include "../../../coa/Area52ArcaneBlast.h"
 #include "ArenaSpectator.h"
 #include "../../../coa/AscensionFreePick.h"
+#include "../../../coa/Area52MysticRealm.h"
 #include "AscensionMergedAuraIcons.h"
 #include "../../../coa/Area52WrathPetEffects.h"
 #include "CellImpl.h"
@@ -1177,6 +1178,11 @@ bool Aura::CanBeSentToClient() const
 
 bool Aura::IsSingleTargetWith(Aura const* aura) const
 {
+    if (GetId() == 979201 && aura->GetId() == 979201 && GetCasterGUID() == aura->GetCasterGUID())
+        if (Unit* caster = GetCaster(); caster && AscensionFreePick::Applies(caster->ToPlayer()) &&
+            caster->HasAura(979202))
+            return false;
+
     // Same spell?
     if (GetSpellInfo()->IsRankOf(aura->GetSpellInfo()))
         return true;
@@ -1348,6 +1354,8 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
             {
                 for (std::vector<int32>::const_iterator itr = spellTriggered->begin(); itr != spellTriggered->end(); ++itr)
                 {
+                    if (GetId() == 53563 && *itr == 53651 && Area52MysticRealm::UsesFreePickEngine())
+                        continue;
                     if (*itr < 0)
                         target->ApplySpellImmune(GetId(), IMMUNITY_ID, -(*itr), true);
                     else if (caster)
@@ -1372,6 +1380,8 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
             {
                 for (std::vector<int32>::const_iterator itr = spellTriggered->begin(); itr != spellTriggered->end(); ++itr)
                 {
+                    if (GetId() == 53563 && *itr == 53651 && Area52MysticRealm::UsesFreePickEngine())
+                        continue;
                     if (*itr < 0)
                         target->ApplySpellImmune(GetId(), IMMUNITY_ID, -(*itr), false);
                     else
@@ -1386,9 +1396,13 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
         if (std::vector<int32> const* spellTriggered = sSpellMgr->GetSpellLinked(GetId() + SPELL_LINK_AURA))
         {
             for (std::vector<int32>::const_iterator itr = spellTriggered->begin(); itr != spellTriggered->end(); ++itr)
+            {
+                if (GetId() == 53563 && *itr == 53651 && Area52MysticRealm::UsesFreePickEngine())
+                    continue;
                 if (*itr > 0)
                     if (Aura* triggeredAura = target->GetAura(*itr, GetCasterGUID()))
                         triggeredAura->ModStackAmount(GetStackAmount() - triggeredAura->GetStackAmount());
+            }
         }
     }
 

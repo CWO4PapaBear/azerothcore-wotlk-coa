@@ -785,6 +785,13 @@ class spell_sha_earthliving_weapon : public AuraScript
             return false;
         }
 
+        if (AscensionFreePick::Applies(caster->ToPlayer()))
+        {
+            HealInfo const* heal = eventInfo.GetHealInfo();
+            if (!heal || !heal->GetHeal() || (eventInfo.GetTypeMask() & PROC_FLAG_DONE_PERIODIC))
+                return false;
+        }
+
         if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo())
         {
             if (sSpellMgr->GetSpellTwinSource(spellInfo->Id) == SPELL_SHAMAN_EARTH_SHIELD_HEAL)
