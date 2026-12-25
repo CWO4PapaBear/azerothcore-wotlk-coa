@@ -1,0 +1,372 @@
+[
+  {
+    "kind": "mystic",
+    "id": 81520,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "mystic",
+    "id": 916266,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "mystic",
+    "id": 920237,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "mystic",
+    "id": 920359,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "mystic",
+    "id": 979164,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "mystic",
+    "id": 979202,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "mystic",
+    "id": 986084,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 1152,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2709,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2699,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2856,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 1369,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2938,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 1314,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2939,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 749,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 1312,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2864,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 995,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2929,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2794,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 536,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2804,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2693,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2940,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 753,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 3015,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 522,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2928,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2919,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 751,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2704,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 3741,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 756,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 1637,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 531,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 3397,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 1607,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 1315,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 3014,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 999,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 3412,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 1089,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 871,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 1648,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2835,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 872,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2674,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2708,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 893,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 3526,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 992,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2956,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 1084,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2871,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 3169,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 894,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2927,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 888,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2762,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2989,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 1700,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2710,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 916,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2720,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 673,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2701,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2983,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 948,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2773,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 2900,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 779,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "ability",
+    "id": 3398,
+    "status": "VERIFIED"
+  },
+  {
+    "kind": "talent",
+    "id": 764,
+    "status": "VERIFIED"
+  }
+]

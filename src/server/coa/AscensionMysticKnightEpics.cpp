@@ -375,7 +375,25 @@ class aura_area52_lights_grace : public AuraScript
         return actor && (actor->MatchesSpellInteraction(info->Id, 635) ||
             actor->MatchesSpellInteraction(info->Id, 596));
     }
-    void Register() override { DoCheckProc += AuraCheckProcFn(aura_area52_lights_grace::Check); }
+    void Handle(AuraEffect const* effect, ProcEventInfo& event)
+    {
+        PreventDefaultAction();
+        Player* player = GetTarget()->ToPlayer();
+        if (!player || !Applies(player))
+            return;
+        Spell* cast = const_cast<Spell*>(event.GetProcSpell());
+        if (Aura* previous = player->GetAura(31834, player->GetGUID()))
+            if (cast && previous->IsUsingCharges() && previous->GetCharges() &&
+                cast->m_appliedMods.erase(previous))
+                previous->DropCharge(AURA_REMOVE_BY_EXPIRE);
+        player->CastSpell(player, 31834, true, nullptr, effect);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(aura_area52_lights_grace::Check);
+        OnEffectProc += AuraEffectProcFn(aura_area52_lights_grace::Handle, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
 };
 class spell_area52_exorcist_boon : public SpellScript
 {

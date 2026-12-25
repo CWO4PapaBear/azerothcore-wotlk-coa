@@ -1,6 +1,8 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
 #include "AscensionDummyFixes.h"
+#include "AscensionFreePick.h"
+#include "Area52MysticRealm.h"
 #include "CellImpl.h"
 #include "Containers.h"
 #include "Creature.h"
@@ -24,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <list>
+#include <limits>
 #include <set>
 #include <string_view>
 #include <unordered_map>
@@ -584,6 +587,100 @@ struct SpentFavorData final : DataMap::Base
     SpentFavor Favor{};
 };
 
+class aura_area52_glimmer_of_light : public AuraScript
+{
+    PrepareAuraScript(aura_area52_glimmer_of_light);
+
+    bool Validate(SpellInfo const*) override
+    {
+        return ValidateSpellInfo({979200, 979201, 979203});
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        Unit* owner = GetTarget();
+        HealInfo const* heal = eventInfo.GetHealInfo();
+        return AscensionFreePick::Applies(owner->ToPlayer()) && eventInfo.GetActor() == owner &&
+            heal && heal->GetHeal() && eventInfo.GetActionTarget() &&
+            eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id != 979200 &&
+            !(eventInfo.GetTypeMask() & PROC_FLAG_DONE_PERIODIC);
+    }
+
+    void HandleProc(AuraEffect const* effect, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        Unit* owner = GetTarget();
+        Unit* target = eventInfo.GetActionTarget();
+        uint32 const root = sSpellMgr->GetSpellTwinSource(
+            sSpellMgr->GetFirstSpellInChain(eventInfo.GetSpellInfo()->Id));
+        if (root == 25914 && !target->HasAura(53563, owner->GetGUID()))
+            owner->CastSpell(target, 979201, true, nullptr, effect);
+        std::list<Aura*> marks;
+        for (Aura* aura : owner->GetSingleCastAuras())
+            if (aura->GetId() == 979201 && aura->GetCasterGUID() == owner->GetGUID())
+                marks.push_back(aura);
+        for (auto it = marks.begin(); it != marks.end();)
+        {
+            Unit* ally = (*it)->GetOwner()->ToUnit();
+            if (!ally || ally->HasAura(53563, owner->GetGUID()))
+            {
+                Aura* expired = *it;
+                it = marks.erase(it);
+                expired->Remove();
+            }
+            else
+                ++it;
+        }
+        while (marks.size() > 3)
+        {
+            Aura* oldest = marks.front();
+            marks.pop_front();
+            oldest->Remove();
+        }
+        SpellInfo const* radiance = sSpellMgr->GetSpellInfo(979200);
+        SpellInfo const* scale = sSpellMgr->GetSpellInfo(979203);
+        if (!radiance || !scale)
+            return;
+        int32 percent = scale->Effects[EFFECT_0].CalcValue(owner);
+        if (owner->ToPlayer()->MatchesSpellInteraction(eventInfo.GetSpellInfo()->Id, 19750))
+            percent *= 2;
+        if (percent <= 0)
+            return;
+        uint32 const amount = CalculatePct(eventInfo.GetHealInfo()->GetHeal(), percent);
+        for (Aura* mark : marks)
+        {
+            Unit* ally = mark->GetOwner()->ToUnit();
+            if (!ally || !ally->IsAlive() || !owner->IsValidAssistTarget(ally) ||
+                !owner->IsInMap(ally))
+                continue;
+            HealInfo heal(owner, ally, amount, radiance, radiance->GetSchoolMask());
+            float const threat = float(owner->HealBySpell(heal)) * 0.5f;
+            ally->GetThreatMgr().ForwardThreatForAssistingMe(owner, threat, radiance);
+        }
+    }
+
+    void HandleRemove(AuraEffect const*, AuraEffectHandleModes)
+    {
+        Unit* owner = GetTarget();
+        if (!AscensionFreePick::Applies(owner->ToPlayer()))
+            return;
+        std::list<Aura*> marks;
+        for (Aura* aura : owner->GetSingleCastAuras())
+            if (aura->GetId() == 979201 && aura->GetCasterGUID() == owner->GetGUID())
+                marks.push_back(aura);
+        for (Aura* mark : marks)
+            mark->Remove();
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(aura_area52_glimmer_of_light::CheckProc);
+        OnEffectProc += AuraEffectProcFn(aura_area52_glimmer_of_light::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+        AfterEffectRemove += AuraEffectRemoveFn(aura_area52_glimmer_of_light::HandleRemove, EFFECT_0,
+            SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 class spell_dummysystem_healing_beacon_of_divinity : public AuraScript
 {
     PrepareAuraScript(spell_dummysystem_healing_beacon_of_divinity);
@@ -602,6 +699,9 @@ class spell_dummysystem_healing_beacon_of_divinity : public AuraScript
     {
         if (!IsDirectHeal(eventInfo) || AuraNamed(GetTarget(), "Natural Zeal"))
             return false;
+        if (AscensionFreePick::Applies(GetTarget()->ToPlayer()) &&
+            (eventInfo.GetActor() != GetTarget() || !eventInfo.GetHealInfo()->GetHeal()))
+            return false;
         SpellInfo const* info = eventInfo.GetHealInfo()->GetSpellInfo();
         return info->Id != BEACON_OF_DIVINITY_HEAL && !Named(info, "Beacon of Light");
     }
@@ -614,12 +714,29 @@ class spell_dummysystem_healing_beacon_of_divinity : public AuraScript
         SpellInfo const* info = heal->GetSpellInfo();
         Unit* target = heal->GetTarget();
 
-        if (Named(info, "Holy Light") && heal->GetEffectiveHeal())
-            caster->m_Events.AddEventAtOffset([caster]() { caster->CastSpell(caster, BEACON_OF_DIVINITY_CDR, true); },
-                100ms);
+        bool holyLight = Named(info, "Holy Light");
+        if (Player* player = caster->ToPlayer(); AscensionFreePick::Applies(player))
+            holyLight = player->MatchesSpellInteraction(info->Id, 635);
+        if (holyLight && heal->GetEffectiveHeal())
+        {
+            ObjectGuid const owner = caster->GetGUID();
+            caster->m_Events.AddEventAtOffset([owner]()
+            {
+                if (Player* player = ObjectAccessor::FindPlayer(owner))
+                    player->CastSpell(player, BEACON_OF_DIVINITY_CDR, true);
+            }, 100ms);
+        }
 
-        if (!target || !(info->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY) || !AuraNamed(target, "Beacon of Light", caster->GetGUID()))
+        if (!target || !(info->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY) ||
+            (AscensionFreePick::Applies(caster->ToPlayer()) ? !target->HasAura(53563, caster->GetGUID()) :
+                !AuraNamed(target, "Beacon of Light", caster->GetGUID())))
             return;
+        if (AscensionFreePick::Applies(caster->ToPlayer()))
+        {
+            Spell const* cast = eventInfo.GetProcSpell();
+            if (!cast || cast->m_area52FavorHealingPct <= 0)
+                return;
+        }
         time_t const favor = DivineFavor(caster);
         if (!favor || favor == _spentFavor)
             return;
@@ -627,14 +744,25 @@ class spell_dummysystem_healing_beacon_of_divinity : public AuraScript
         int32 const amount = int32(CalculatePct(heal->GetHeal(), aurEff->GetAmount()));
         if (amount <= 0)
             return;
-        std::vector<Unit*> allies = MostInjuredAllies(caster, target, BEACON_OF_DIVINITY_RANGE, BEACON_OF_DIVINITY_TARGETS,
-            target);
+        bool const area52 = AscensionFreePick::Applies(caster->ToPlayer());
+        std::size_t const limit = area52 ? std::numeric_limits<std::size_t>::max() : BEACON_OF_DIVINITY_TARGETS;
+        std::vector<Unit*> allies = MostInjuredAllies(caster, target, BEACON_OF_DIVINITY_RANGE, limit, target);
+        if (area52)
+        {
+            std::erase_if(allies, [caster](Unit* ally)
+            {
+                return !caster->IsInRaidWith(ally) || !caster->IsWithinLOSInMap(ally);
+            });
+            if (allies.size() > BEACON_OF_DIVINITY_TARGETS)
+                allies.resize(BEACON_OF_DIVINITY_TARGETS);
+        }
         allies.insert(allies.begin(), target);
         SpellInfo const* radiance = sSpellMgr->GetSpellInfo(BEACON_OF_DIVINITY_HEAL);
         if (!radiance)
             return;
         CustomSpellValues values;
-        values.AddSpellMod(SPELLVALUE_BASE_POINT0, CustomBasePoints(BEACON_OF_DIVINITY_HEAL, amount));
+        values.AddSpellMod(SPELLVALUE_BASE_POINT0,
+            area52 ? amount : CustomBasePoints(BEACON_OF_DIVINITY_HEAL, amount));
         for (Unit* ally : allies)
         {
             SpellCastTargets targets;
@@ -686,8 +814,20 @@ class spell_dummysystem_healing_beacon_of_divinity_heal : public SpellScript
             targets.push_back(explicitTarget);
     }
 
+    void PreserveArea52Amount()
+    {
+        Unit* caster = GetOriginalCaster();
+        if (!caster || !AscensionFreePick::Applies(caster->ToPlayer()))
+            return;
+        int32 amount = GetSpell()->GetSpellValue()->EffectBasePoints[EFFECT_0];
+        if (GetSpellInfo()->Effects[EFFECT_0].DieSides)
+            ++amount;
+        SetHitHeal(std::max(0, amount));
+    }
+
     void Register() override
     {
+        OnHit += SpellHitFn(spell_dummysystem_healing_beacon_of_divinity_heal::PreserveArea52Amount);
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(
             spell_dummysystem_healing_beacon_of_divinity_heal::Filter, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
     }
@@ -1271,6 +1411,14 @@ void ApplyAscensionDummySystemHealingContracts(SpellInfo* spellInfo)
 
     switch (spellInfo->Id)
     {
+        case 854149:
+            if (!Area52MysticRealm::UsesFreePickEngine())
+                break;
+            spellInfo->Effects[EFFECT_0].Effect = SPELL_EFFECT_APPLY_AURA;
+            spellInfo->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_313;
+            spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_UNIT_CASTER);
+            spellInfo->Effects[EFFECT_0].SpellClassMask = flag96(512, 0, 0);
+            break;
         case 86438:
         {
             SpellEffectInfo& effect = spellInfo->Effects[EFFECT_0];
@@ -1355,6 +1503,7 @@ void AddAscensionDummySystemHealingScripts()
     RegisterSpellScript(spell_dummysystem_healing_dominant_word_shield);
     RegisterSpellScript(spell_dummysystem_healing_dominant_rapture);
     RegisterSpellScript(spell_dummysystem_healing_adorned_by_light);
+    RegisterSpellScript(aura_area52_glimmer_of_light);
     RegisterSpellScript(spell_dummysystem_healing_beacon_of_divinity);
     RegisterSpellScript(spell_dummysystem_healing_beacon_of_divinity_heal);
     RegisterSpellScript(spell_dummysystem_healing_divine_favor_spent);

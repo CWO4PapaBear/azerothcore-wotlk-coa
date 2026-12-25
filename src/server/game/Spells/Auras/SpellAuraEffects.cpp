@@ -25,6 +25,7 @@
 #include "../../../coa/Area52HunterEpics.h"
 #include "../../../coa/Area52Worldforged.h"
 #include "../../../coa/AscensionFreePick.h"
+#include "../../../coa/Area52Dawnkeeper.h"
 #include "../../../coa/Area52WrathPetEffects.h"
 #include "../../../coa/AscensionTaming.h"
 #include "Item.h"
@@ -661,23 +662,15 @@ int32 AuraEffect::CalculateAmount(Unit* caster)
     // Aura 317's healing clauses use independent healing-taken auras in the
     // copied data. This channel modifies only the completed absorb capacity.
     if (amount > 0 && GetBase()->GetType() == UNIT_AURA_TYPE &&
-        (GetAuraType() == SPELL_AURA_SCHOOL_ABSORB || GetAuraType() == SPELL_AURA_MANA_SHIELD))
+        (GetAuraType() == SPELL_AURA_SCHOOL_ABSORB || GetAuraType() == SPELL_AURA_MANA_SHIELD) &&
+        !(GetId() == 47753 && caster && AscensionFreePick::Applies(caster->ToPlayer())))
     {
         Unit* target = GetBase()->GetUnitOwner();
         if (Unit* caster = GetCaster(); caster && caster->IsPlayer() &&
             ((caster->ToPlayer()->getClass() == CLASS_PYROMANCER && m_spellInfo->SpellFamilyName == 30) ||
              (caster->ToPlayer()->getClass() == CLASS_CULTIST && m_spellInfo->SpellFamilyName == 31)))
             target = caster;
-        float const absorbMultiplier = target->GetTotalAuraMultiplier(
-            SPELL_AURA_ASCENSION_MOD_ABSORB_AMOUNT_PCT, [this](AuraEffect const* aurEff)
-            {
-                int32 const schoolMask = aurEff->GetMiscValue();
-                if (schoolMask && !(uint32(schoolMask) & uint32(m_spellInfo->GetSchoolMask())))
-                    return false;
-
-                return !aurEff->HasSpellClassMask() || aurEff->IsAffectedOnSpell(m_spellInfo);
-            });
-        amount = int32(float(amount) * absorbMultiplier);
+        amount = int32(Area52Dawnkeeper::ModifiedAbsorbAmount(target, m_spellInfo, float(amount)));
     }
 
     m_area52PeriodicAgilityDamage *= GetBase()->GetStackAmount();
@@ -7342,13 +7335,28 @@ void AuraEffect::HandlePeriodicHealAurasTick(Unit* target, Unit* caster) const
 
         // These owned HoTs already copied their source heal after outgoing modifiers.
         if (caster && GetBase()->GetType() == UNIT_AURA_TYPE &&
+            !(AscensionFreePick::Applies(caster->ToPlayer()) && (GetId() == 54203 || GetId() == 66922)) &&
             !(GetSpellInfo()->AscensionInheritsResolvedAmount &&
               ((GetSpellInfo()->SpellFamilyName == 31 && GetSpellInfo()->Id == 520497) ||
                (GetSpellInfo()->SpellFamilyName == 34 && GetSpellInfo()->Id == 706255) ||
                (GetSpellInfo()->SpellFamilyName == 28 && GetSpellInfo()->Id == 561231) ||
                (GetSpellInfo()->SpellFamilyName == 28 && GetSpellInfo()->Id == 560355) ||
                (GetSpellInfo()->SpellFamilyName == 33 && GetSpellInfo()->Id == 505370))))
-            damage = int32(float(damage) * caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_DONE_PERCENT));
+        {
+            float multiplier;
+            if (AscensionFreePick::Applies(caster->ToPlayer()))
+                multiplier = caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_DONE_PERCENT,
+                    [this](AuraEffect const* effect)
+                {
+                    uint32 const id = effect->GetId();
+                    if (id == 47586 || id == 47587 || id == 47588 || id == 52802 || id == 52803)
+                        return bool(GetSpellInfo()->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY);
+                    return true;
+                });
+            else
+                multiplier = caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_DONE_PERCENT);
+            damage = int32(float(damage) * multiplier);
+        }
 
         damage = target->SpellHealingBonusTaken(caster, GetSpellInfo(), damage, DOT, GetBase()->GetStackAmount());
     }

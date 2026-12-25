@@ -407,6 +407,12 @@ void Synchronize(Player* player)
     Area52MasterShadows::Synchronize(player);
     Area52BeastAndBlade::Synchronize(player);
     Area52Arcanist::Synchronize(player);
+    if (Applies(player))
+        for (auto const& [enchant, helper] : std::array<std::pair<uint32, uint32>, 2>{{
+            {81520, 986035}, {979164, 854149}}})
+            if (!state->Applied.contains(enchant))
+                if (Aura* aura = player->GetAura(helper, player->GetGUID()); aura && aura->GetCastItemGUID().IsEmpty())
+                    player->RemoveAurasDueToSpell(helper, player->GetGUID());
     if (Applies(player) && !state->Applied.contains(978232))
         for (uint32 helper : {978938u, 978939u, 983986u, 983974u})
             player->RemoveAurasDueToSpell(helper, player->GetGUID());
@@ -1006,6 +1012,58 @@ void LoadConnections()
         if (entry.Quality < 2 || entry.Quality > 5 || !info || !info->IsPassive() ||
             info->HasAttribute(SPELL_ATTR0_CU_FORCE_AURA_SAVING))
             continue;
+        if (spell == 81520 || spell == 979164 || spell == 979202 || spell == 986084)
+        {
+            if (!Area52MysticRealm::UsesFreePickEngine())
+                continue;
+            auto bound = [](uint32 id, char const* name)
+            {
+                auto script = sObjectMgr->GetScriptId(name);
+                auto [begin, end] = sObjectMgr->GetSpellScriptsBounds(id);
+                return script && ScriptRegistry<SpellScriptLoader>::GetScriptById(script) &&
+                    std::any_of(begin, end, [script](auto const& row) { return row.second == script; });
+            };
+            bool supported = false;
+            if (spell == 81520)
+            {
+                supported = bound(spell, "spell_dummyfix_mage_growing_light") &&
+                    bound(53651, "spell_pal_light_s_beacon") && sSpellMgr->GetSpellProcEntry(spell) &&
+                    sSpellMgr->GetSpellProcEntry(53651) &&
+                    sSpellMgr->IsSpellMemberOfSpellGroup(977990, SpellGroup(1095)) &&
+                    sSpellMgr->GetSpellGroupStackRule(SpellGroup(1095)) == SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST;
+                for (uint32 id : {53563u, 53651u, 53652u, 53653u, 53654u, 977990u, 986035u, 270665u})
+                    supported = supported && sSpellMgr->GetSpellInfo(id);
+            }
+            else if (spell == 979164)
+            {
+                SpellInfo const* helper = sSpellMgr->GetSpellInfo(854149);
+                supported = bound(53576, "spell_pal_infusion_of_light") && sSpellMgr->GetSpellInfo(54149) &&
+                    sSpellMgr->GetSpellProcEntry(53576) && helper && helper->ProcCharges == 1 &&
+                    helper->Effects[EFFECT_0].IsAura(SPELL_AURA_313) &&
+                    helper->Effects[EFFECT_0].TargetA.GetTarget() == TARGET_UNIT_CASTER &&
+                    helper->Effects[EFFECT_0].SpellClassMask == flag96(512, 0, 0) &&
+                    helper->Effects[EFFECT_1].IsAura(SPELL_AURA_ADD_PCT_MODIFIER);
+            }
+            else if (spell == 979202)
+            {
+                supported = bound(spell, "aura_area52_glimmer_of_light") &&
+                    bound(53563, "spell_pal_beacon_of_light") && sSpellMgr->GetSpellProcEntry(spell);
+                for (uint32 id : {53563u, 979200u, 979201u, 979203u})
+                    supported = supported && sSpellMgr->GetSpellInfo(id);
+            }
+            else
+            {
+                supported = bound(spell, "spell_dummysystem_healing_beacon_of_divinity") &&
+                    bound(986085, "spell_dummysystem_healing_beacon_of_divinity_heal") &&
+                    bound(20216, "spell_dummysystem_healing_divine_favor_spent") &&
+                    sSpellMgr->GetSpellProcEntry(spell);
+                for (uint32 id : {20216u, 53563u, 986085u, 986087u})
+                    supported = supported && sSpellMgr->GetSpellInfo(id);
+            }
+            if (supported)
+                Connected.emplace(spell, 1);
+            continue;
+        }
         if (spell == 92556)
         {
             auto const* creature = sObjectMgr->GetCreatureTemplate(80624);

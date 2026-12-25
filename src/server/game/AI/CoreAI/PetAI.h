@@ -87,6 +87,8 @@ private:
     GuidSet m_AllySet;
     uint32 m_updateAlliesTimer;
     float combatRange;
+    bool m_opened = false;
+    uint32 m_areaCheck = 0;
 
     Unit* SelectNextTarget(bool allowAutoSelect) const;
     void HandleReturnMovement();
