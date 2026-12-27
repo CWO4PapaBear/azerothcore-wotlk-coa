@@ -149,7 +149,7 @@ public:
 class area52_wind_rager_amount final : public UnitScript
 {
 public:
-    area52_wind_rager_amount() : UnitScript("area52_wind_rager_amount", {UNITHOOK_ON_AFTER_AURA_EFFECT_CALCULATE_AMOUNT}) { }
+    area52_wind_rager_amount() : UnitScript("area52_wind_rager_amount", true, {UNITHOOK_ON_AFTER_AURA_EFFECT_CALCULATE_AMOUNT}) { }
 
     void OnAfterAuraEffectCalculateAmount(AuraEffect const* effect, Unit* caster, int32& amount) override
     {
@@ -163,7 +163,7 @@ public:
 class area52_wind_rager_cleanup final : public UnitScript
 {
 public:
-    area52_wind_rager_cleanup() : UnitScript("area52_wind_rager_cleanup", {UNITHOOK_ON_AURA_REMOVE}) { }
+    area52_wind_rager_cleanup() : UnitScript("area52_wind_rager_cleanup", true, {UNITHOOK_ON_AURA_REMOVE}) { }
 
     void OnAuraRemove(Unit* unit, AuraApplication* application, AuraRemoveMode) override
     {

@@ -1,9 +1,9 @@
-"""Copy with client-runtime.py/fixture to apps/coa-tests/area52-trick-client/.
+pass
 
-Run only via tools/verify_all.py --stages harness --harness area52-trick-client.
-The fixture compiles the actual candidate transport and Aura callbacks with CXX
-native API adapters; it never launches a worldserver or modifies installed data.
-"""
+
+
+
+
 from pathlib import Path
 import subprocess, sys, tempfile
 
@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix='area52-trick-client-runtime-') as direc
  subprocess.run([sys.executable,'-B',str(here/'client-runtime.py'),'--source',str(root),'--build-dir',directory],check=True)
 print('PASS actual Trick client transport, mirror/state lifecycle, and native Aura charge/effect callbacks; world/session/catalog and aura-membership adapters are explicit.')
 
-# Exercise the merged login and reconnect call sites with a recording session adapter.
+
 import os
 handler=(root/'src/server/game/Handlers/CharacterHandler.cpp').read_text()
 compat=(root/'src/server/coa/AscensionCompat.cpp').read_text()

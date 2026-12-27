@@ -516,7 +516,7 @@ public:
     void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
     {
         if (!ActiveFights.load(std::memory_order_relaxed) || !attacker || !victim || !damage ||
-            victim->GetTypeId() != TYPEID_UNIT || victim->IsCharmedOwnedByPlayerOrPlayer())
+            !victim->IsCreature() || victim->IsCharmedOwnedByPlayerOrPlayer())
             return;
         Player* source = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
         Group* group = source ? source->GetGroup() : nullptr;
@@ -537,7 +537,7 @@ public:
     void NoteDamage(Unit* attacker, Unit* victim, uint32 damage, uint32 spellId)
     {
         if (!ActiveFights.load(std::memory_order_relaxed) || !attacker || !victim || !damage ||
-            victim->GetTypeId() != TYPEID_UNIT || victim->IsCharmedOwnedByPlayerOrPlayer())
+            !victim->IsCreature() || victim->IsCharmedOwnedByPlayerOrPlayer())
             return;
         Player* source = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
         Group* group = source ? source->GetGroup() : nullptr;

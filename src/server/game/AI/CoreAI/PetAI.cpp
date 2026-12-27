@@ -85,7 +85,6 @@ namespace PetTactics
     }
 }
 
-
 int32 PetAI::Permissible(Creature const* creature)
 {
     if (creature->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))

@@ -23,7 +23,7 @@ void Run(int amount,unsigned kind)
     for(unsigned mode:{0u,1u,2u})for(unsigned classMask:{0u,1u})
     {
         Unit unit;unit.classMask=classMask;AuraApplication app{&unit};AuraEffect effect{amount};
-        auto call=[&](bool apply){if(kind==344)effect.HandleAscensionModAttackPowerFlat(&app,mode,apply);else if(kind==99)effect.HandleAuraModAttackPower(&app,mode,apply);else effect.HandleAuraModRangedAttackPower(&app,mode,apply);};
+        auto call=[&](bool apply){if(kind==344)effect.HandleAscensionModAttackPowerFlat(&app,mode,apply);else if (kind==99)effect.HandleAuraModAttackPower(&app,mode,apply);else effect.HandleAuraModRangedAttackPower(&app,mode,apply);};
         call(true);
         assert(unit.values[0]==123+((mode&&kind!=124)?amount:0));
         assert(unit.values[1]==456+((mode&&kind!=99&&!classMask)?amount:0));

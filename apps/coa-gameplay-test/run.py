@@ -805,7 +805,8 @@ def validate(scenario, clock=REAL_CLOCK):
               'expertise_rating', 'attack_power', 'ranged_attack_power', 'spell_power',
               'allow_regeneration', 'name', 'expansion', 'ascension_client', 'address', 'account_of',
               'role', 'rotation', 'heal_spell', 'taunt_spell', 'rotation_assist', 'security',
-              'trial_account'}, 'player')
+              'trial_account', 'daily_login_claimed', 'wallet_fixture_tokens', 'wallet_fixture_bound_tokens',
+              'wallet_fixture_gold', 'wallet_fixture_honor'}, 'player')
         identity = player['id']
         require(isinstance(identity, str) and ACTOR_ID.fullmatch(identity), 'Invalid player id')
         require(identity not in actor_ids, 'Duplicate actor id')
@@ -813,6 +814,15 @@ def validate(scenario, clock=REAL_CLOCK):
             require(isinstance(player['account_of'], str) and player['account_of'] in player_ids,
                     'account_of must reference an earlier player')
         require(type(player.get('trial_account', False)) is bool, 'trial_account must be boolean')
+        require(type(player.get('daily_login_claimed', False)) is bool, 'daily_login_claimed must be boolean')
+        for field in ('wallet_fixture_tokens', 'wallet_fixture_bound_tokens', 'wallet_fixture_gold',
+                      'wallet_fixture_honor'):
+            number(player.get(field, 0), field, 0, 2**32 - 1, True)
+        require(player.get('wallet_fixture_bound_tokens', 0) <= player.get('wallet_fixture_tokens', 0),
+                'Bound fixture exceeds owned tokens')
+        require(player.get('wallet_fixture_tokens', 0) or not any(player.get(field, 0) for field in
+                ('wallet_fixture_gold', 'wallet_fixture_honor', 'wallet_fixture_bound_tokens')),
+                'Wallet fixture balances require token seeding')
         require(not ('trial_account' in player and 'account_of' in player),
                 'trial_account belongs to the account owner, not to an account_of player')
         actor_ids.add(identity)

@@ -564,15 +564,15 @@ bool ReadPilotPlan(CoaFeaturedRevision revision, uint32 legendary, Area52Build::
     {
         char const* first=wire.data()+2*i;
         auto read=std::from_chars(first,first+2,bytes[i],16);
-        if(read.ec!=std::errc{} || read.ptr!=first+2) { error="invalid Featured wire encoding";return false; }
+        if (read.ec!=std::errc{} || read.ptr!=first+2) { error="invalid Featured wire encoding";return false; }
     }
     if (!Area52Build::Decode(bytes,plan) || plan.Id!=std::to_string(revision.first) ||
         plan.Category!=8 || plan.Class!=CoaHeroClass || plan.Spells.empty())
     { error="invalid Featured identity, class, category or selections";return false; }
     unsigned copies=0;
     for (auto const& enchant:plan.Enchants)
-        if(enchant.Id==legendary) copies+=enchant.Stacks;
-    if(copies!=1) { error="Featured revision must contain its registered Legendary exactly once";return false; }
+        if (enchant.Id==legendary) copies+=enchant.Stacks;
+    if (copies!=1) { error="Featured revision must contain its registered Legendary exactly once";return false; }
     return true;
 }
 
@@ -635,7 +635,7 @@ bool AdvanceCoaPartyBot(Player* bot, uint32 level, std::string& error)
     {
         std::lock_guard<std::mutex> guard(StatesLock);
         auto& state=States[bot->GetGUID().GetRawValue()];
-        if(state.usesFeaturedSlots) state.appliedLevel=level;
+        if (state.usesFeaturedSlots) state.appliedLevel=level;
     }
     bot->SaveToDB(false,false);
     return true;
@@ -683,11 +683,11 @@ bool ApplyCoaFeaturedRevision(Player* bot, CoaLegendaryClass const& build, CoaFe
     std::vector<Area52Build::Enchant> priorEnchants;
     if (auto previousSlots=bot->FindPlayerSettings(SlotSetting(bot)))
         for(size_t i=0;i<17 && i<previousSlots->size();++i)
-            if(auto id=(*previousSlots)[i].value)
+            if (auto id=(*previousSlots)[i].value)
             {
                 auto entry=std::find_if(priorEnchants.begin(),priorEnchants.end(),
                     [id](auto const& enchant){return enchant.Id==id;});
-                if(entry==priorEnchants.end())
+                if (entry==priorEnchants.end())
                 {
                     Area52Build::Enchant enchant;
                     enchant.Id=id;enchant.Stacks=1;priorEnchants.push_back(enchant);
@@ -708,8 +708,8 @@ bool ApplyCoaFeaturedRevision(Player* bot, CoaLegendaryClass const& build, CoaFe
     for(auto const& enchant:plan.Enchants)
         for(unsigned i=0;i<enchant.Stacks;++i) expected.insert(enchant.Id);
     for(unsigned i=0;slots && i<17 && i<slots->size();++i)
-        if((*slots)[i].value) actual.insert((*slots)[i].value);
-    if(!slots || !bot->HasAura(build.legendary) || actual!=expected)
+        if ((*slots)[i].value) actual.insert((*slots)[i].value);
+    if (!slots || !bot->HasAura(build.legendary) || actual!=expected)
     {
         bool restoredSlots=AscensionMysticEnchant::ApplyDraftEnchants(bot,priorEnchants);
         auto restoredPicks=AscensionFreePick::Apply(bot,priorSelection,false);
@@ -718,8 +718,8 @@ bool ApplyCoaFeaturedRevision(Player* bot, CoaLegendaryClass const& build, CoaFe
         return false;
     }
     RemoveUnpickedSpells(bot,build);
-    if(previous && previous!=&build) LeaveClass(bot,*previous,build);
-    if(revision!=saved)
+    if (previous && previous!=&build) LeaveClass(bot,*previous,build);
+    if (revision!=saved)
     {
         auto key=PinKey(profile->archetype);
         bot->UpdatePlayerSetting(key,0,uint32(revision.first));
@@ -756,11 +756,11 @@ bool ApplyCoaLegendaryClass(Player* bot, CoaLegendaryClass const& legendaryClass
     if (CoaDungeonPool::IsPilot(bot))
     {
         auto profile=Area52PilotProfiles::Find(legendaryClass.legendary);
-        if(!profile) return false;
+        if (!profile) return false;
         auto revision=SavedRevision(bot,profile->archetype);
-        if(!revision.first)
+        if (!revision.first)
         {
-            if(bot->GetGroup() || bot->IsInCombat() || bot->duel || bot->FindMap()->Instanceable())
+            if (bot->GetGroup() || bot->IsInCombat() || bot->duel || bot->FindMap()->Instanceable())
             {error="awaiting idle preparation";return false;}
             revision=CurrentCoaFeaturedRevision(profile->archetype);
         }

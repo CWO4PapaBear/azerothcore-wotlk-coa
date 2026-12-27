@@ -722,7 +722,7 @@ struct PlayerCollectionState {
     std::string Token;
     std::array<uint32, APPEARANCE_CATEGORY_COUNT> Request{}, Before{};
   } PendingPet;
-  std::string PetReply; // protected by _stateMutex
+  std::string PetReply;
 
     bool CheckHeirloomCaches = false;
   uint32 AccountId = 0;
@@ -4918,7 +4918,6 @@ bool ReceivesClientRequests(Player const *player) {
   return !player->GetSession()->IsBot();
 }
 
-// Local timing receipt. No character or account fields.
 class AscensionDisplayPatchService {
 public:
   static AscensionDisplayPatchService &Instance() {
@@ -5322,7 +5321,7 @@ public:
         bytes += SendSpellRow(player, active);
         ++sentSpells;
       }
-    // This passive has a Druid skill row but is hidden by the source spell.
+
     if (AscensionFreePick::Applies(player))
         if (auto passive = ClientSpellRow(player, 17007))
             bytes += SendSpellRow(player, *passive);
@@ -7713,7 +7712,7 @@ static bool LoadsCollectionsForBot(Player *player) {
             _allAppearanceIds.push_back(640202);
         }
     }
-    // Additional Area 52 elemental choice. Keep the original lodestone mapping intact.
+
     if (Area52MysticRealm::UsesFreePickEngine() && _appearances.contains(180038) &&
         _appearances.at(180038).CreatureEntry == 13130038 && !_appearances.contains(640201) &&
         !_petTokens.contains(9908838) && sObjectMgr->GetCreatureTemplate(230020) &&
@@ -9232,7 +9231,7 @@ static bool LoadsCollectionsForBot(Player *player) {
     uint32 GetIncarnationFormDisplay(Player* player, ShapeshiftForm form)
     {
         AppearanceInfo const* appearance = GetActiveFormIncarnation(player, form);
-        // Astral Form keeps Moonkin mechanics and the existing celestial overlay.
+
         if (form == FORM_MOONKIN && appearance && appearance->AstralVisage && appearance->IncarnationSpell == 499397 &&
             AscensionFreePick::Applies(player))
             return player->GetNativeDisplayId();
@@ -10667,7 +10666,6 @@ private:
       }
     }
 
-    // A single Apply cannot perform multiple stable transactions atomically.
     if (AscensionFreePick::Applies(player))
     {
       uint32 selected = 0;
@@ -10675,11 +10673,13 @@ private:
       for (auto const& [id, pet] : _petCategories)
         if (requested[id] && requested[id] != state->ActiveAppearances[id])
           { ++swaps; selected = requested[id]; }
-      if (swaps == 1 && !abandon && state->CollectedAppearances.contains(selected)) {
+      if (swaps == 1 && !abandon && state->CollectedAppearances.contains(selected))
+      {
         auto* pet = player->GetPet();
         auto const& a = _appearances.at(selected);
         auto entry = a.BeastEntry ? a.BeastEntry : a.CreatureEntry;
-        if (pet && pet->getPetType() == HUNTER_PET && pet->GetEntry() != entry && pet->GetCharmInfo()) {
+        if (pet && pet->getPetType() == HUNTER_PET && pet->GetEntry() != entry && pet->GetCharmInfo())
+        {
           auto& pending = state->PendingPet;
           pending.Number = pet->GetCharmInfo()->GetPetNumber();
           pending.PetGuid = pet->GetGUID();
@@ -11288,7 +11288,6 @@ private:
       }
   }
 
-  // Only durable ownership participates. Draft leases never enter this set.
   bool IncludeMirror(PlayerCollectionState& state, FistMirror const& pair)
   {
       if (!state.CollectedAppearances.contains(pair.Original))
@@ -12959,7 +12958,8 @@ public:
                 AscensionDisplayPatchService::Instance().ReceiveVanity(player, message.substr(8));
             return false;
         }
-        if (type == CHAT_MSG_WHISPER && language == LANG_ADDON && message.starts_with("A52PET\t")) {
+        if (type == CHAT_MSG_WHISPER && language == LANG_ADDON && message.starts_with("A52PET\t"))
+        {
             if (player == receiver && AscensionFreePick::Applies(player))
                 AscensionCollectionService::Instance().QueuePetReply(player, message.substr(7));
             return false;

@@ -384,7 +384,6 @@ bool IsClasslessHero(Player*) { return true; }
 
 // ACTUAL_TAMING_DATA
 
-
 struct Families {bool LookupEntry(unsigned f){return f==302;}} sCreatureFamilyStore;
 struct Skills {
  bool passive=false;

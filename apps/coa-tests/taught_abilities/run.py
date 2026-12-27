@@ -83,7 +83,7 @@ def check_data(header, catalog, replacement_header, dbc, trainer):
     assert replacement_roots == REPLACEMENT_ROOTS, (replacement_roots, REPLACEMENT_ROOTS)
     children = {spell for _, _, _, ranks in replacements for spell, _ in ranks}
     assert not children & {value for _, parent, original, _ in replacements for value in (parent, original)}
-    # Eternal Curse is taught only when Blood Curse cannot be replaced.
+
     overlaps = {(cls, spec, level, parent, child) for cls, spec, level, parent, child in entries
                 if child in children}
     assert overlaps == {(20, 99, 10, 92114, 800157)}, overlaps

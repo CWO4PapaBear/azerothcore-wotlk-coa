@@ -1511,7 +1511,7 @@ public:
 class area52_steward_moonfury_aura : public UnitScript
 {
 public:
-    area52_steward_moonfury_aura() : UnitScript("area52_steward_moonfury_aura", {UNITHOOK_ON_AURA_REMOVE}) { }
+    area52_steward_moonfury_aura() : UnitScript("area52_steward_moonfury_aura", true, {UNITHOOK_ON_AURA_REMOVE}) { }
 
     void OnAuraRemove(Unit*, AuraApplication* application, AuraRemoveMode mode) override
     {

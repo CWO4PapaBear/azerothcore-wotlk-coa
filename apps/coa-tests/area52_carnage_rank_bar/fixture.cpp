@@ -225,7 +225,7 @@ int main()
         for (unsigned i=0;i<10;++i)
         {
             player.level=levels[i];
-            if(i) player.learnSpell(Rend[i],false,false);
+            if (i) player.learnSpell(Rend[i],false,false);
             assert(player.HasActiveSpell(Rend[i]));
             assert(player.HasActiveSpell(986011+i));
             if (i) assert(!player.HasActiveSpell(986010+i));

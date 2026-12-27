@@ -349,8 +349,7 @@ void InitialKnown(Player* player, State& state)
 {
     if (state.Known.size() <= 128 || player->GetSession()->IsBot())
         return SendKnown(player, state);
-    // Never change the authoritative set. A legacy client receives the full
-    // snapshot automatically unless it announces support for lazy loading.
+
     State initial;
     for (auto spell : ReadSlots(player))
         if (spell && state.Known.contains(spell))
@@ -1951,7 +1950,7 @@ void SetGrantedSpell(Player* player, std::uint32_t enchant, std::uint32_t spell,
         return;
     auto const it = player->GetSpellMap().find(spell);
     bool const temporary = it != player->GetSpellMap().end() && it->second->State == PLAYERSPELL_TEMPORARY;
-    // Repeated reconciliation must still restore missing spells and migrate temporary grants.
+
     if (enabled && existing && existing->size() == 2 && (*existing)[1].value == enchant &&
         !temporary && player->HasSpell(spell))
         return;
@@ -2076,7 +2075,7 @@ bool ValidFeaturedEnchantLayout(std::vector<Area52Build::Enchant> const& enchant
         for (std::uint32_t i = 0; i < enchant.Stacks; ++i)
             slots[next++] = enchant.Id;
     }
-    // Validate the plan independently of the editor's level and personal collection.
+
     return ArrangeSlots(Data, slots) && ValidateSlots(Data, slots, 80, planned, Connected);
 }
 
@@ -3276,7 +3275,7 @@ void RestoreArea52MysticSpellsForLogin(Player* player, PreparedQueryResult resul
         } while (result->NextRow());
     auto const slots = ReadSlots(player);
     AddTestAccess(player, known);
-    // The login holder has already read this account. Defer world state until OnPlayerLogin.
+
     login->LoginSnapshot = true;
     if (!ValidateSlots(Data, slots, player->GetLevel(), known, Connected))
         return;

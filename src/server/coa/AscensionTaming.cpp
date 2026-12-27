@@ -304,7 +304,6 @@ std::size_t FreeStableSlots(PetStable const& stable)
 }
 }
 
-
 char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t entry, bool creatureName, uint32 abandon)
 {
     std::uint32_t const kind = CosmeticPetKind(tier);
@@ -336,7 +335,7 @@ char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t 
             return ability.first <= player->GetLevel() && info && !info->IsPassive();
         }))
             return "APPLY_APPEARANCES_BAD_CREATURE_TEMPLATE";
-        // Reuse the transactional stable swap instead of deleting same-kind pets.
+
         return SelectWardrobeBeast(player, entry, spells.Summon, spells.Dismiss, abandon);
     }
 

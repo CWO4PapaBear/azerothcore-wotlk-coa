@@ -47,7 +47,7 @@ int main(){using namespace Area52TrickClient;
  assert(!Ready());Refresh(&p);assert(p.packets.empty());InitializeCatalog();assert(Ready());
  p.session.loading=true;ObserveFamily(&p,0x267,12,14,30,9);ObserveFamily(&p,0x266,12,14,25,9);assert(p.packets.empty());
  p.session.loading=false;Refresh(&p);assert(p.session.state.percentage.applied.at({2643,14})==-130);assert(p.session.state.flat.applied.at({2643,14})==-25);
- assert(!p.session.state.percentage.applied.count({978762,14}));assert(!p.session.state.percentage.applied.count({900001,14})); // unmapped replacement fails closed
+ assert(!p.session.state.percentage.applied.count({978762,14}));assert(!p.session.state.percentage.applied.count({900001,14}));
  for(auto const& binding:Bindings){assert(p.session.state.percentage.applied.at({binding.target,14})==-130);assert(p.session.state.flat.applied.at({binding.target,14})==-25);}
  unsigned packets=p.packets.size();Refresh(&p);p.aura.SetCharges(1);assert(p.packets.size()==packets);
  for(auto const& mod:p.packets){assert(mod.opcode==0x266||mod.opcode==0x267);assert(mod.bytes.size()==10&&mod.bytes[0]==1);uint32 helper=read32(mod.bytes,6);auto binding=std::find_if(Bindings.begin(),Bindings.end(),[helper](auto const& b){return b.helper==helper;});assert(binding!=Bindings.end()&&binding->target!=978762);}

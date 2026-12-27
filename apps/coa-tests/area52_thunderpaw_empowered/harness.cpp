@@ -48,23 +48,23 @@ int main()
         rolls={a,b,c};rollIndex=0;Area52Thunderpaw::EmpoweredHit(&actor,&target,&manager.rows.at(32175),100);Area52Thunderpaw::EmpoweredHit(&actor,&target,&manager.rows.at(32176),100);
         Spell cast{&actor,&manager.rows.at(17364)};Area52Thunderpaw::EmpoweredAfterCast(&cast);
         assert(rollIndex==3&&actor.casts.size()==unsigned(a)+unsigned(b)&&actor.buffs==unsigned(c));
-        if(a)assert(actor.casts.front()==std::make_pair(987622u,0));
-        if(b)assert(actor.casts.back()==std::make_pair(987623u,1));
+        if (a)assert(actor.casts.front()==std::make_pair(987622u,0));
+        if (b)assert(actor.casts.back()==std::make_pair(987623u,1));
     }
     {Unit actor;AuraEffect talent{&manager.rows.at(830798)};actor.talent=&talent;actor.known={17364,830798};actor.weapons={&frost,&fire};rolls.clear();rollIndex=0;Area52Thunderpaw::EmpoweredHit(&actor,&target,&manager.rows.at(32175),100);Area52Thunderpaw::EmpoweredHit(&actor,&target,&manager.rows.at(32176),100);Spell cast{&actor,&manager.rows.at(17364)};Area52Thunderpaw::EmpoweredAfterCast(&cast);assert((rollIndex==0&&actor.casts==std::vector<std::pair<unsigned,int>>({{987623,0},{987622,1}})&&actor.buffs==1));}
     {Unit actor;AuraEffect talent{&manager.rows.at(830798)};actor.talent=&talent;actor.known={17364,830798,92826};actor.mapped=true;actor.weapons={&frost,&fire};Area52Thunderpaw::EmpoweredHit(&actor,&target,&manager.rows.at(92830),100);Spell cast{&actor,&manager.rows.at(92826)};Area52Thunderpaw::EmpoweredAfterCast(&cast);assert((actor.casts==std::vector<std::pair<unsigned,int>>({{987623,0}})&&actor.buffs==1));}
     for(unsigned failure=0;failure<9;++failure)
     {
         Unit actor;AuraEffect talent{&manager.rows.at(830798)};actor.talent=&talent;actor.known={17364,830798};actor.weapons={&frost,&fire};
-        if(failure==0)actor.area=false;
-        if(failure==1)actor.world=false;
-        if(failure==2)actor.player=false;
-        if(failure==3)actor.talent=nullptr;
-        if(failure==4)actor.known.erase(830798);
-        if(failure==5)actor.known.erase(17364);
-        if(failure==6)actor.usable[0]=false;
-        if(failure==7)actor.weapons[0]=nullptr;
-        if(failure==8)actor.weapons[0]=&plain;
+        if (failure==0)actor.area=false;
+        if (failure==1)actor.world=false;
+        if (failure==2)actor.player=false;
+        if (failure==3)actor.talent=nullptr;
+        if (failure==4)actor.known.erase(830798);
+        if (failure==5)actor.known.erase(17364);
+        if (failure==6)actor.usable[0]=false;
+        if (failure==7)actor.weapons[0]=nullptr;
+        if (failure==8)actor.weapons[0]=&plain;
         Area52Thunderpaw::EmpoweredHit(&actor,&target,&manager.rows.at(32175),100);assert(actor.casts.empty());
     }
     {Unit actor;AuraEffect talent{&manager.rows.at(830798)};actor.talent=&talent;actor.known={17364,830798};actor.weapons={&fire,&frost};fire.broken=true;Area52Thunderpaw::EmpoweredHit(&actor,&target,&manager.rows.at(32175),100);fire.broken=false;Area52Thunderpaw::EmpoweredHit(&actor,&target,&manager.rows.at(32175),0);Area52Thunderpaw::EmpoweredHit(&actor,&actor,&manager.rows.at(32175),100);Area52Thunderpaw::EmpoweredHit(&actor,&target,&manager.rows.at(987622),100);assert(actor.casts.empty());}

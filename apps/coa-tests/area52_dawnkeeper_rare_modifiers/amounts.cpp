@@ -31,7 +31,7 @@ int main(){
   for(uint32 n=1;n<=3;++n){
    AuraEffect a;a.id=c.id;a.m_effIndex=int(c.index);a.aura=int(c.aura);a.misc=int(c.operation);a.base.stacks=n;a.info.Effects[c.index].SpellClassMask=c.mask;
    a.amount=a.scale(c.amount);assert(a.amount==c.amount*int(n));a.CalculateSpellMod();
-   if(c.aura==107||c.aura==108){assert(a.m_spellmod);assert(a.m_spellmod->value==c.amount*int(n));assert(a.m_spellmod->op==int(c.operation));assert(a.m_spellmod->mask==c.mask);a.amount=c.amount;a.CalculateSpellMod();assert(a.m_spellmod->value==c.amount);}
+   if (c.aura==107||c.aura==108){assert(a.m_spellmod);assert(a.m_spellmod->value==c.amount*int(n));assert(a.m_spellmod->op==int(c.operation));assert(a.m_spellmod->mask==c.mask);a.amount=c.amount;a.CalculateSpellMod();assert(a.m_spellmod->value==c.amount);}
    else assert(!a.m_spellmod);
   }
  }

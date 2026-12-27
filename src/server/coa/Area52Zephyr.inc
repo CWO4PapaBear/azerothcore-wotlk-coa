@@ -73,7 +73,7 @@ public:
 class area52_zephyr_cleanup final : public UnitScript
 {
 public:
-    area52_zephyr_cleanup() : UnitScript("area52_zephyr_cleanup", {UNITHOOK_ON_AURA_REMOVE}) { }
+    area52_zephyr_cleanup() : UnitScript("area52_zephyr_cleanup", true, {UNITHOOK_ON_AURA_REMOVE}) { }
 
     void OnAuraRemove(Unit* unit, AuraApplication* application, AuraRemoveMode) override
     {

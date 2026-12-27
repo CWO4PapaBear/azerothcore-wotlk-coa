@@ -808,10 +808,10 @@ void Classify(SpellInfo const* info, CoaAbility& ability, uint8 depth = 0)
     if (!depth && (ability.kind & KIND_SHARE_HARM))
         ability.kind &= ~(KIND_HEAL | KIND_GROUP_HEAL | KIND_HOT);
 
-    // Un soin mis de côté à la main (AiPlayerbot.CoaHealsExcluded) : il garde tous ses autres
+    // Un soin mis de cÃ´tÃ© Ã  la main (AiPlayerbot.CoaHealsExcluded) : il garde tous ses autres
     // effets, il cesse seulement de compter comme un soin. Le bot ne le mettra donc plus dans sa
-    // trousse et n'ira jamais le chercher. C'est le seul endroit qui le tienne à l'écart des deux
-    // chemins à la fois, la rotation et la trousse — et il n'est parcouru qu'au démarrage, quand
+    // trousse et n'ira jamais le chercher. C'est le seul endroit qui le tienne Ã  l'Ã©cart des deux
+    // chemins Ã  la fois, la rotation et la trousse â€” et il n'est parcouru qu'au dÃ©marrage, quand
     // la table des sorts de chaque classe est construite.
     if (!depth && !sPlayerbotAIConfig.coaHealsExcluded.empty() &&
         sPlayerbotAIConfig.coaHealsExcluded.count(info->SpellName[LOCALE_enUS]))
@@ -1231,7 +1231,6 @@ Player* GroupPlayer(PlayerbotAI* botAI, Player* bot)
     return nullptr;
 }
 
-
 // The living tank of the bot's group on its own map instance, other than the bot itself.
 Player* GroupTank(Player* bot)
 {
@@ -1466,10 +1465,10 @@ float GroupMissingHealth(Player* bot)
 // that still fits the gap first, and none at all when even the smallest would mostly land on full
 // health.
 //
-// Ce que rend chaque soin est calculé UNE fois, avant le tri. Le calculer dans le comparateur, comme
-// c'était écrit, fait dépendre le résultat du nombre d'appels : si deux appels ne rendent pas
-// exactement la même valeur, l'ordre cesse d'être strict, et le tri de MSVC sort alors du tableau et
-// lit de la mémoire quelconque. Onze plantages dans `HealAmount` le 23/09, un par heure.
+// Ce que rend chaque soin est calculÃ© UNE fois, avant le tri. Le calculer dans le comparateur, comme
+// c'Ã©tait Ã©crit, fait dÃ©pendre le rÃ©sultat du nombre d'appels : si deux appels ne rendent pas
+// exactement la mÃªme valeur, l'ordre cesse d'Ãªtre strict, et le tri de MSVC sort alors du tableau et
+// lit de la mÃ©moire quelconque. Onze plantages dans `HealAmount` le 23/09, un par heure.
 void OrderByFit(Player* bot, Unit* target, std::vector<Usable>& spells, float room, float fits, float waste)
 {
     if (spells.empty() || !target)
@@ -1505,8 +1504,8 @@ void OrderByHotFit(Player* bot, Unit* target, std::vector<Usable>& spells)
     if (!target)
         return;
 
-    // Santé manquante sans soustraction non signée : un bot porté au-dessus de son maximum par une
-    // aura donnerait un trou immense au lieu de zéro, et tous les soins « tiendraient » dedans.
+    // SantÃ© manquante sans soustraction non signÃ©e : un bot portÃ© au-dessus de son maximum par une
+    // aura donnerait un trou immense au lieu de zÃ©ro, et tous les soins Â« tiendraient Â» dedans.
     uint32 const maxHealth = target->GetMaxHealth();
     uint32 const health = target->GetHealth();
     float room = float(maxHealth > health ? maxHealth - health : 0);
@@ -4013,7 +4012,7 @@ public:
 float ThreatShare(Player* bot, Unit* target)
 {
     Group* group = bot->GetGroup();
-    if (!group || !target || target->GetTypeId() != TYPEID_UNIT || !target->IsInCombat())
+    if (!group || !target || !target->IsCreature() || !target->IsInCombat())
         return 0.0f;
 
     bool tank = false;

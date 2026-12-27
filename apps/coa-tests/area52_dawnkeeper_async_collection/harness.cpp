@@ -12,7 +12,6 @@ struct Database{Statement statement;Statement* GetPreparedStatement(int){return 
 void AddTestAccess(Player*,std::set<uint32>&){}void SendKnown(Player*,State const&){}
 @LOAD@
 
-
 std::array<std::pair<uint32,uint32>,9> chosen{{{81520,1},{986084,1},{979164,1},{979202,1},{920237,3},{920359,3},{916266,3},{947509,3},{965385,1}}};
 PreparedQueryResult collection(){auto r=std::make_shared<Result>();for(auto[id,count]:chosen)r->rows.push_back({id});r->rows.push_back({999});return r;}
 void selected(Player&p){p.slots.fill(0);unsigned slot=0;for(auto[id,count]:chosen)for(unsigned n=0;n<count;++n)p.slots[slot++]=id;}

@@ -1260,109 +1260,109 @@ bool CoaCryotherapistAction::Execute(Event)
     {return unit && !botAI->HasAura(name,unit) && cast(name,unit);};
     auto ground=[&](char const* name,Unit* unit)
     {
-        if(!unit) return false;
+        if (!unit) return false;
         uint32 id=AI_VALUE2(uint32,"spell id",name);
         float x=unit->GetPositionX(),y=unit->GetPositionY(),z=unit->GetPositionZ();
         return id && botAI->CanCastSpell(id,x,y,z) && botAI->CastSpell(id,x,y,z);
     };
-    if(qualifier=="emergency") return tank && tank->GetHealthPct()<25 && cast("Lay on Hands",tank);
-    if(qualifier=="mana")
+    if (qualifier=="emergency") return tank && tank->GetHealthPct()<25 && cast("Lay on Hands",tank);
+    if (qualifier=="mana")
     {
-        if(!bot->GetMaxPower(POWER_MANA) || uint64(bot->GetPower(POWER_MANA))*100 >= uint64(bot->GetMaxPower(POWER_MANA))*30)
+        if (!bot->GetMaxPower(POWER_MANA) || uint64(bot->GetPower(POWER_MANA))*100 >= uint64(bot->GetMaxPower(POWER_MANA))*30)
             return false;
         return ward("Innervate",bot) || cast("Evocation",bot);
     }
-    if(qualifier=="pet autocast")
+    if (qualifier=="pet autocast")
     {
         Pet* pet=bot->GetPet();
-        if(!pet || !pet->IsAlive() || pet->GetEntry()!=11783) return false;
+        if (!pet || !pet->IsAlive() || pet->GetEntry()!=11783) return false;
         bool changed=false;
         for(auto const& [id,spell]:pet->m_spells)
-            if(spell.state!=PETSPELL_REMOVED && spell.active!=ACT_ENABLED)
-                if(auto info=sSpellMgr->GetSpellInfo(id); info && info->IsAutocastable())
+            if (spell.state!=PETSPELL_REMOVED && spell.active!=ACT_ENABLED)
+                if (auto info=sSpellMgr->GetSpellInfo(id); info && info->IsAutocastable())
                 {pet->ToggleAutocast(info,true);changed=true;}
         return changed;
     }
-    if(qualifier=="catch up")
+    if (qualifier=="catch up")
     {
-        if(!tank && bot->GetGroup())
+        if (!tank && bot->GetGroup())
             for(GroupReference* ref=bot->GetGroup()->GetFirstMember();ref;ref=ref->next())
-                if(auto m=ref->GetSource();m && m!=bot && m->IsAlive() && m->IsInWorld() && m->GetMap()==bot->GetMap() && PlayerbotAI::IsTank(m))
+                if (auto m=ref->GetSource();m && m!=bot && m->IsAlive() && m->IsInWorld() && m->GetMap()==bot->GetMap() && PlayerbotAI::IsTank(m))
                 {tank=m;break;}
-        if(!tank || bot->IsWithinDistInMap(tank,32.f) || !bot->IsWithinLOSInMap(tank) ||
+        if (!tank || bot->IsWithinDistInMap(tank,32.f) || !bot->IsWithinLOSInMap(tank) ||
             (nextCatchUp && int32(getMSTime()-nextCatchUp)<0)) return false;
         bool ok=ground("Angelic Feather",bot);
-        if(!ok){bot->SetFacingToObject(tank);ok=cast("Shimmer",bot);}
-        if(ok) nextCatchUp=getMSTime()+3000;
+        if (!ok){bot->SetFacingToObject(tank);ok=cast("Shimmer",bot);}
+        if (ok) nextCatchUp=getMSTime()+3000;
         return ok;
     }
-    if(qualifier=="frozen light") return ward("Frozen Light",tank);
-    if(qualifier=="tank wards") return ward("Power Word: Shield",tank) || ward("Prayer of Mending",tank) || ward("Frozen Light",tank);
-    if(qualifier=="cleanse")
+    if (qualifier=="frozen light") return ward("Frozen Light",tank);
+    if (qualifier=="tank wards") return ward("Power Word: Shield",tank) || ward("Prayer of Mending",tank) || ward("Frozen Light",tank);
+    if (qualifier=="cleanse")
     {
         auto cleanse=[&](Player* who)
         {
-            if(!who) return false;
-            if((botAI->HasAuraToDispel(who,DISPEL_DISEASE) || botAI->HasAuraToDispel(who,DISPEL_POISON) ||
+            if (!who) return false;
+            if ((botAI->HasAuraToDispel(who,DISPEL_DISEASE) || botAI->HasAuraToDispel(who,DISPEL_POISON) ||
                 botAI->HasAuraToDispel(who,DISPEL_MAGIC)) && cast("Purify",who)) return true;
             return botAI->HasAuraToDispel(who,DISPEL_CURSE) && cast("Dispel Curse",who);
         };
-        if(cleanse(tank) || cleanse(bot)) return true;
+        if (cleanse(tank) || cleanse(bot)) return true;
         for(auto member:CoaGroupInReach(bot))
-            if(member!=tank && member!=bot && (!bot->IsInCombat() || (!PlayerbotAI::IsTank(member) && !PlayerbotAI::IsHeal(member))) && cleanse(member)) return true;
+            if (member!=tank && member!=bot && (!bot->IsInCombat() || (!PlayerbotAI::IsTank(member) && !PlayerbotAI::IsHeal(member))) && cleanse(member)) return true;
         return false;
     }
-    if(qualifier=="escape")
+    if (qualifier=="escape")
     {
         Unit* enemy=nullptr;
         for(auto guid:AI_VALUE(GuidVector,"attackers"))
-            if(auto u=botAI->GetUnit(guid);u && u->IsAlive() && u->GetVictim()==bot){enemy=u;break;}
-        if(!enemy && !bot->getAttackers().empty()) enemy=*bot->getAttackers().begin();
-        if(!enemy){escapeStep=0;return false;}
-        if(auto gcd=sSpellMgr->GetSpellInfo(1752);gcd && bot->GetGlobalCooldownMgr().HasGlobalCooldown(gcd))return false;
+            if (auto u=botAI->GetUnit(guid);u && u->IsAlive() && u->GetVictim()==bot){enemy=u;break;}
+        if (!enemy && !bot->getAttackers().empty()) enemy=*bot->getAttackers().begin();
+        if (!enemy){escapeStep=0;return false;}
+        if (auto gcd=sSpellMgr->GetSpellInfo(1752);gcd && bot->GetGlobalCooldownMgr().HasGlobalCooldown(gcd))return false;
         char const* names[]={"Fade","Cone of Cold","Frost Nova","Shimmer"};
         while(escapeStep<4)
         {
             auto i=escapeStep++;
-            if(i==1) bot->SetFacingToObject(enemy);
-            if(i==3) bot->SetFacingTo(enemy->GetAngle(bot));
-            if(cast(names[i],i==1?enemy:bot)) return true;
+            if (i==1) bot->SetFacingToObject(enemy);
+            if (i==3) bot->SetFacingTo(enemy->GetAngle(bot));
+            if (cast(names[i],i==1?enemy:bot)) return true;
         }
         return false;
     }
     auto members=CoaGroupInReach(bot);
-    if(qualifier=="group heal")
+    if (qualifier=="group heal")
         return std::count_if(members.begin(),members.end(),[&](Player* m){return !PlayerbotAI::IsTank(m) && m->GetHealthPct()<75;})>=2 && cast("Prayer of Healing",bot);
-    if(qualifier=="tremor")
+    if (qualifier=="tremor")
     {
         for(auto member:members)
-            if(member->HasAuraWithMechanic((1ULL<<MECHANIC_FEAR)|(1ULL<<MECHANIC_CHARM)|(1ULL<<MECHANIC_SLEEP)))
+            if (member->HasAuraWithMechanic((1ULL<<MECHANIC_FEAR)|(1ULL<<MECHANIC_CHARM)|(1ULL<<MECHANIC_SLEEP)))
                 return cast("Tremor Totem",bot);
         return false;
     }
     Aura* frost=botAI->GetAura("Spirit Frost",bot);
     unsigned stacks=frost?frost->GetStackAmount():0;
-    if(qualifier=="greater heal") return tank && stacks>=2 && stacks<=5 && tank->GetHealthPct()<75 && cast("Greater Heal",tank);
-    if(qualifier=="flash heal") return tank && stacks<2 && tank->GetHealthPct()<50 && cast("Flash Heal",tank);
+    if (qualifier=="greater heal") return tank && stacks>=2 && stacks<=5 && tank->GetHealthPct()<75 && cast("Greater Heal",tank);
+    if (qualifier=="flash heal") return tank && stacks<2 && tank->GetHealthPct()<50 && cast("Flash Heal",tank);
     Unit* target=tank?tank->GetVictim():nullptr;
-    if(!target && tank) target=tank->GetSelectedUnit();
-    if(!target || !target->IsAlive() || !bot->IsValidAttackTarget(target) || CoaPullsAheadOfTank(bot,target)) return false;
-    if(qualifier=="hard fight")
+    if (!target && tank) target=tank->GetSelectedUnit();
+    if (!target || !target->IsAlive() || !bot->IsValidAttackTarget(target) || CoaPullsAheadOfTank(bot,target)) return false;
+    if (qualifier=="hard fight")
     {
         auto c=target->ToCreature();
-        if(!(c && (c->IsDungeonBoss() || c->isWorldBoss())) && !botAI->GetAiObjectContext()->GetTrigger("generic boost")->IsActive())return false;
+        if (!(c && (c->IsDungeonBoss() || c->isWorldBoss())) && !botAI->GetAiObjectContext()->GetTrigger("generic boost")->IsActive())return false;
         return ward("Beacon of Light",tank) || ground("Ring of Frost",tank);
     }
-    if(qualifier=="glacial") return !botAI->HasAura("Glacial Light",target,true) && cast("Glacial Light",target);
-    if(qualifier=="penance") return cast("Icy Penance",target);
-    if(qualifier=="frost cycle" && stacks<2)
+    if (qualifier=="glacial") return !botAI->HasAura("Glacial Light",target,true) && cast("Glacial Light",target);
+    if (qualifier=="penance") return cast("Icy Penance",target);
+    if (qualifier=="frost cycle" && stacks<2)
     {
         for(unsigned n=0;n<2;++n){unsigned i=(nextShot+n)%2;if(cast(i?"Ice Lance":"Frostbolt",target)){nextShot=1-i;return true;}}
     }
-    if(qualifier=="area")
+    if (qualifier=="area")
     {
         for(unsigned n=0;n<3;++n){unsigned i=(nextArea+n)%3;
-            if(i==0?ground("Blizzard",target):cast(i==1?"Howling Blast":"Cone of Cold",target)){nextArea=(i+1)%3;return true;}}
+            if (i==0?ground("Blizzard",target):cast(i==1?"Howling Blast":"Cone of Cold",target)){nextArea=(i+1)%3;return true;}}
     }
     return false;
 }

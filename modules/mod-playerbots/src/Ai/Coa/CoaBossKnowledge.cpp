@@ -255,7 +255,7 @@ Unit* WatchedEnemy(PlayerbotAI* botAI, Player* bot)
     if (!bot->IsInCombat() || !bot->GetMap() || !bot->GetMap()->IsDungeon())
         return nullptr;
     Unit* enemy = botAI->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
-    if (!enemy || !enemy->IsAlive() || enemy->GetTypeId() != TYPEID_UNIT)
+    if (!enemy || !enemy->IsAlive() || !enemy->IsCreature())
         return nullptr;
     return enemy;
 }
@@ -277,7 +277,7 @@ Unit* PointBlankCasterOver(Player* bot, Position const& at, Unit* except, float&
     float deepest = 0.0f;
     for (Unit* unit : units)
     {
-        if (unit == except || !unit->IsAlive() || unit->GetTypeId() != TYPEID_UNIT)
+        if (unit == except || !unit->IsAlive() || !unit->IsCreature())
             continue;
         Spell const* spell = CurrentCast(unit);
         if (!spell)

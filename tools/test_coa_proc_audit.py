@@ -127,6 +127,20 @@ class ProcAuditSourceTests(unittest.TestCase):
         critical = [item for item in findings if item.severity == 'critical']
         self.assertEqual(critical, [])
 
+    def test_registered_proc_guards_in_compiled_include_files(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            coa = root / 'src/server/coa'
+            coa.mkdir(parents=True)
+            (coa / 'loader.cpp').write_text('RegisterAuraScript(aura_guard);\n')
+            source = coa / 'guard.inc'
+            source.write_text('class aura_guard { bool Check(ProcEventInfo&) { return true; } '
+                              'void Register() { DoCheckProc += AuraCheckProcFn(aura_guard::Check); } };\n')
+            self.assertIn('aura_guard', audit.extract_proc_guard_scripts(root, audit.read_coa_sources(root)))
+            source.write_text('class aura_guard { bool Check(ProcEventInfo&); '
+                              'void Register() { DoCheckProc += AuraCheckProcFn(aura_guard::Check); } };\n')
+            self.assertNotIn('aura_guard', audit.extract_proc_guard_scripts(root, audit.read_coa_sources(root)))
+
     def test_synthetic_clean_root_passes_and_seeded_regressions_fail(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

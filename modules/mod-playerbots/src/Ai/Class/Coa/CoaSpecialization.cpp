@@ -444,7 +444,6 @@ std::string RefusalFor(Player* bot, AscensionCompatData::CoATalentEntry const& e
     return "";
 }
 
-
 namespace
 {
 // The free-choice group of an entry, or 0: entries of one group exclude each other, the core removes the others

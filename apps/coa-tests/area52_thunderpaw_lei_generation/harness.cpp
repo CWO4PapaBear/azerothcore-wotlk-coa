@@ -45,16 +45,16 @@ int main()
     for(unsigned failure=0;failure<12;++failure)
     {
         Unit player,target;SpellInfo info;unsigned damage=100;
-        if(failure==0)player.area=false;
-        if(failure==1)player.player=false;
-        if(failure==2)player.world=false;
-        if(failure==3)player.loaded=false;
-        if(failure==4)player.active=false;
-        if(failure==5)player.owned=false;
-        if(failure==6)player.foreign=true;
-        if(failure==7)player.form=1;
-        if(failure==8)player.form=0;
-        if(failure==9)damage=0;
+        if (failure==0)player.area=false;
+        if (failure==1)player.player=false;
+        if (failure==2)player.world=false;
+        if (failure==3)player.loaded=false;
+        if (failure==4)player.active=false;
+        if (failure==5)player.owned=false;
+        if (failure==6)player.foreign=true;
+        if (failure==7)player.form=1;
+        if (failure==8)player.form=0;
+        if (failure==9)damage=0;
         Resolve(&player,failure==10?&player:&target,&info,damage,failure==11);
         assert(player.casts==0);
     }

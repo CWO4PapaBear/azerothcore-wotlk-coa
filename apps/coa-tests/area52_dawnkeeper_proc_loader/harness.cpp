@@ -157,7 +157,7 @@ int main()
     {
         auto const& proc=manager.procs.at(id);
         assert(proc.Chance==100);
-        if(id==979202)assert(proc.SpellFamilyName==0&&!proc.SpellFamilyMask);
+        if (id==979202)assert(proc.SpellFamilyName==0&&!proc.SpellFamilyMask);
         else assert(proc.SpellFamilyName==10&&bool(proc.SpellFamilyMask));
         for(unsigned heal:{635u,19750u,25914u,596u,33110u})
         {
@@ -213,7 +213,7 @@ int main()
         for(auto const&[spell,info]:manager.info)
         {
             auto root=info.GetFirstRankSpell()->Id;
-            if(root!=32546&&root!=2061&&root!=635&&root!=19750&&root!=139&&root!=585)continue;
+            if (root!=32546&&root!=2061&&root!=635&&root!=19750&&root!=139&&root!=585)continue;
             event.info=&info;event.actor=&actor;owner.realm=true;event.hasHeal=true;event.heal.value=100;event.damage.value=100;
             event.flags=root==585?PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG:PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_POS;
             event.type=root==585?PROC_SPELL_TYPE_DAMAGE:root==139?PROC_SPELL_TYPE_NO_DMG_HEAL:PROC_SPELL_TYPE_HEAL;

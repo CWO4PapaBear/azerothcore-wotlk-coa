@@ -978,6 +978,26 @@ class RunnerTests(unittest.TestCase):
             'completed_steps': str(len(records)), 'steps': records,
         }
 
+    def test_wallet_fixture_player_fields_match_native_uint32_contract(self):
+        scenario = copy.deepcopy(self.scenario)
+        player = scenario['players'][0]
+        player.update(daily_login_claimed=True, wallet_fixture_tokens=10, wallet_fixture_bound_tokens=2,
+                      wallet_fixture_gold=500, wallet_fixture_honor=100)
+        self.assertIs(run.validate(scenario), scenario)
+        for field in ('wallet_fixture_tokens', 'wallet_fixture_bound_tokens', 'wallet_fixture_gold',
+                      'wallet_fixture_honor'):
+            for bad in (-1, 2**32, True, 1.5):
+                invalid = copy.deepcopy(scenario)
+                invalid['players'][0][field] = bad
+                with self.subTest(field=field, value=bad), self.assertRaises(ValueError):
+                    run.validate(invalid)
+        for changes in ({'daily_login_claimed': 1}, {'wallet_fixture_bound_tokens': 11},
+                        {'wallet_fixture_tokens': 0}):
+            invalid = copy.deepcopy(scenario)
+            invalid['players'][0].update(changes)
+            with self.assertRaises(ValueError):
+                run.validate(invalid)
+
     def test_example_is_valid(self):
         for path in (Path(__file__).parent / 'scenarios').glob('*.json'):
             scenario = run.read_json(path)

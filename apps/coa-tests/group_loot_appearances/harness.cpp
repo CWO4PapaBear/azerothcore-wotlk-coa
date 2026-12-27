@@ -34,7 +34,7 @@ uint32 BaseEntry(uint32 entry)
 // ACTUAL_ROLL_VOTES
 // ACTUAL_PROGRESS_EVENTS
 // ACTUAL_APPEARANCE_INFO
-// Unused by the group-loot path. The extracted collection state also holds draft and outfit data.
+
 namespace Area52Build {
     struct DraftVanityLease {};
     using OutfitCollection = std::map<std::string, std::vector<uint32>>;

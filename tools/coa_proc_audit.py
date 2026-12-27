@@ -243,7 +243,7 @@ def read_coa_sources(root: Path) -> dict[str, str]:
     return {
         path.relative_to(coa_dir).as_posix(): path.read_text(encoding='utf-8', errors='replace')
         for path in sorted(coa_dir.rglob('*'))
-        if path.is_file() and path.suffix in ('.cpp', '.h')
+        if path.is_file() and path.suffix in ('.cpp', '.h', '.inc')
     }
 
 
@@ -972,7 +972,7 @@ def extract_proc_guard_scripts(root: Path, sources: dict[str, str]) -> set[str]:
     spells_dir = root / 'src' / 'server' / 'scripts' / 'Spells'
     if spells_dir.is_dir():
         for path in sorted(spells_dir.rglob('*')):
-            if path.is_file() and path.suffix in ('.cpp', '.h'):
+            if path.is_file() and path.suffix in ('.cpp', '.h', '.inc'):
                 texts.append(path.read_text(encoding='utf-8', errors='replace'))
     registered: set[str] = set()
     reg_pat = re.compile(

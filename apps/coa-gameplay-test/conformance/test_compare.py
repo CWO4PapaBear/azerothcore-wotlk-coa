@@ -221,6 +221,9 @@ def periodic_reference_hit(class_file, expectation, measured):
 class CompareTest(unittest.TestCase):
     def setUp(self):
         self.workspace = Workspace()
+        bonus = mock.patch('compare.bonus_table', return_value=BonusTable({}))
+        bonus.start()
+        self.addCleanup(bonus.stop)
 
     def tearDown(self):
         self.workspace.close()

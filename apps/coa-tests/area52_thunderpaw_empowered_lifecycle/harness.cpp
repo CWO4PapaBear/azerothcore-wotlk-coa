@@ -27,10 +27,10 @@ int main()
     for(unsigned control=0;control<4;++control)
     {
         Unit owner;Aura aura;AuraApplication app{&aura};
-        if(control==0)owner.area=false;
-        if(control==1)owner.player=false;
-        if(control==2)aura.caster=2;
-        if(control==3)aura.id=999;
+        if (control==0)owner.area=false;
+        if (control==1)owner.player=false;
+        if (control==2)aura.caster=2;
+        if (control==3)aura.id=999;
         hook.OnAuraRemove(&owner,&app,0);assert(owner.auras.size()==3);
     }
     Unit owner;Aura aura;AuraApplication app{&aura};hook.OnAuraRemove(nullptr,&app,0);hook.OnAuraRemove(&owner,nullptr,0);assert(owner.auras.size()==3);

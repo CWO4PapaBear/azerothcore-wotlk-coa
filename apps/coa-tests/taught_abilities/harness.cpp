@@ -170,7 +170,7 @@ struct Aura
 };
 
 struct Player;
-// Shared custom-class realm without Area 52 linked spells or client UI.
+
 namespace AscensionFreePick
 {
     bool Applies(Player const*) { return false; }
@@ -521,7 +521,7 @@ void CheckReplacements()
         assert(player.HasSpell(child));
         assert(player.GetTemporarySpellReplacement(original) == original);
     }
-    // Restore the saved permanent spells, then run before-map and in-world sync.
+
     for (bool original : {false, true})
     {
         Player restored;

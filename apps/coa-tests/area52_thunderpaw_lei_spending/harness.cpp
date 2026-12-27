@@ -67,7 +67,7 @@ unsigned Unit::CastSpell(SpellCastTargets const&targets,SpellInfo const*info,Cus
 {
     assert(targets.target&&values&&flags==TRIGGERED_FULL_MASK&&!blood.present);
     ++castCount;lastRank=info->Id;lastSnapshot=values->count;
-    if(fail)return 1;
+    if (fail)return 1;
     for(unsigned hit=0;hit<chainHits;++hit)
     {
         Unit enemy;
@@ -118,9 +118,9 @@ int main()
     std::vector<unsigned>wrappers,helpers,chains;
     for(auto const&[id,root]:manager.roots)
     {
-        if(root==92826)wrappers.push_back(id);
-        if(root==92830)helpers.push_back(id);
-        if(root==421)chains.push_back(id);
+        if (root==92826)wrappers.push_back(id);
+        if (root==92830)helpers.push_back(id);
+        if (root==421)chains.push_back(id);
     }
     assert(wrappers.size()==8&&helpers.size()==8&&chains.size()==8);
     Unit target;
@@ -133,7 +133,7 @@ int main()
                     player.blood={initial,0,initial>0};player.hide={0,3,hasHide};player.chainHits=hits;
                     Area52Thunderpaw::GenerateVolatileDischarge(&player,&target,&manager.rows.at(helpers[rank]),100);
                     assert(player.castCount==(initial>3?1u:0u));
-                    if(initial>3)
+                    if (initial>3)
                     {
                         assert(player.lastRank==chains[rank]&&player.lastSnapshot==initial);
                         assert(player.blood.stacks==std::min(6u,hits+1));
@@ -145,7 +145,7 @@ int main()
     for(bool known:{false,true})for(bool fail:{false,true})
     {
         Unit player;player.blood={4,0,true};player.hide={0,3,true};player.known={92826};player.fail=fail;
-        if(known)player.known.insert(421);
+        if (known)player.known.insert(421);
         Area52Thunderpaw::GenerateVolatileDischarge(&player,&target,&manager.rows.at(92830),100);
         assert(player.castCount==unsigned(known));
         assert(player.blood.stacks==((known&&!fail)?1u:5u));

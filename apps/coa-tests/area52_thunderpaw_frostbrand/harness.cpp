@@ -29,7 +29,7 @@ void Run(unsigned enchant,unsigned attack,unsigned required,unsigned charges,uns
  e.type[1]=1;e.spellid[1]=attack;
  for(unsigned speed:{1000u,2000u,2500u,3500u}){p.speed=speed;p.casts=0;lastChance=0;p.CastItemCombatSpell(&enemy,0,PROC_FLAG_TAKEN_DAMAGE,1,&item,&proto);assert(p.casts==1&&p.lastSpell==attack&&p.lastTarget==&enemy&&p.lastFlags==(TRIGGERED_FULL_MASK&~TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD));assert(std::abs(lastChance-speed*8.8f/600.f)<.0001f);}
  p.casts=0;roll=false;p.CastItemCombatSpell(&enemy,0,PROC_FLAG_TAKEN_DAMAGE,1,&item,&proto);assert(!p.casts);roll=true;p.CastItemCombatSpell(&enemy,0,0,1,&item,&proto);assert(!p.casts);
- if(required){p.level=required-1;p.CastItemCombatSpell(&enemy,0,PROC_FLAG_TAKEN_DAMAGE,1,&item,&proto);assert(!p.casts);p.level=80;}
+ if (required){p.level=required-1;p.CastItemCombatSpell(&enemy,0,PROC_FLAG_TAKEN_DAMAGE,1,&item,&proto);assert(!p.casts);p.level=80;}
  scripts.allow=false;p.CastItemCombatSpell(&enemy,0,PROC_FLAG_TAKEN_DAMAGE,1,&item,&proto);assert(!p.casts);scripts.allow=true;
  item.charges=2;p.CastItemCombatSpell(&enemy,0,PROC_FLAG_TAKEN_DAMAGE,1,&item,&proto);assert(p.casts==1&&item.charges==1&&!item.clears);p.CastItemCombatSpell(&enemy,0,PROC_FLAG_TAKEN_DAMAGE,1,&item,&proto);assert(p.casts==2&&item.clears==1&&p.unapplies==1);
  assert(p.GetPPMProcChance(2500,0,&manager.rows[attack])==0);assert(p.GetPPMProcChance(2500,-1,&manager.rows[attack])==0);

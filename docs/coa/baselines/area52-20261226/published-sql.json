@@ -1,0 +1,15 @@
+{
+  "source_commit": "e1d0baecad401733888c9d5dde9d9a5b604c6618",
+  "files": {
+    "docs/coa/deployment/area52-mystic-runeforge-20261024/rev_20261024_90_area52_orgrimmar_runeforge_directions.sql": "661a019fcbf581fcb4f31abcf8709ca12edd89e4",
+    "docs/coa/deployment/area52-mystic-runeforge-20261024/rev_20261024_91_area52_runeforge_half_size.sql": "bcd07725c5bbd4d23aabefddfdf15fb6da2c49fe",
+    "docs/publication/area52-dark-ranger-leveling-20261115/world.sql": "9adf7c3a779ea30387a6d611b5616234d3dcf74b",
+    "docs/publication/area52-eclipse-named-targets-20261113/world.sql": "5f3ec86ed693375cbcd35ea5e9c96ba527ee4354",
+    "docs/publication/area52-heirloom-vanity-followup-20261114/world.sql": "f88de28783da1e5c0d733de04374404187639242",
+    "docs/publication/area52-pending-abilities-talents-20261113/world.sql": "8a3af35d56e4e9d899e43cbdc8fa3c13b7470b01",
+    "docs/publication/area52-pet-ai-dawnkeeper-cloud-20261224/dawnkeeper-rollback.sql": "336da40c846a0ee3a07a60c8a55a87e5adc6c403",
+    "docs/publication/area52-pet-ai-dawnkeeper-cloud-20261224/prior-bloodborne-prerequisite.sql": "21e437e69ece4a1f9936c50fd8a6dd3d59e145f6",
+    "docs/publication/area52-wardrobe-macros-cloud-20261223/apply.sql": "5c16a9ab418ff86ed4acea95458f6676f8610f11",
+    "docs/publication/area52-wardrobe-macros-cloud-20261223/rollback.sql": "057c857afb08fc5a34d49cd4d390e8da7f82b5d6"
+  }
+}

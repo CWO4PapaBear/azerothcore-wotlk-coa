@@ -123,7 +123,7 @@ public:
 class area52_dual_wield_cleanup final : public UnitScript
 {
 public:
-    area52_dual_wield_cleanup() : UnitScript("area52_dual_wield_cleanup", {UNITHOOK_ON_AURA_REMOVE}) { }
+    area52_dual_wield_cleanup() : UnitScript("area52_dual_wield_cleanup", true, {UNITHOOK_ON_AURA_REMOVE}) { }
 
     void OnAuraRemove(Unit* unit, AuraApplication* application, AuraRemoveMode) override
     {

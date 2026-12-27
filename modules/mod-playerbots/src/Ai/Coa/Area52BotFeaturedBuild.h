@@ -11,4 +11,3 @@ bool ApplyCoaFeaturedRevision(Player*, CoaLegendaryClass const&, CoaFeaturedRevi
 bool PartyBotNeedsProgress(Player const*, std::uint32_t leaderLevel);
 bool AdvanceCoaPartyBot(Player* bot, std::uint32_t level, std::string& error);
 #endif
-
