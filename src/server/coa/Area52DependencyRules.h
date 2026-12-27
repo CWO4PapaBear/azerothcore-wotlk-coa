@@ -6,7 +6,7 @@ namespace Area52Dependency
 {
 constexpr bool NightfallSource(std::uint32_t root)
 {
-    return root == 172 || root == 689 || root == 1120 || root == 47897;
+    return root == 172 || root == 689 || root == 1120 || root == 47897 || root == 47960;
 }
 constexpr bool HotStreakSource(std::uint32_t root)
 {

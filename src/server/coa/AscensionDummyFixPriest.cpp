@@ -1,6 +1,7 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
 #include "AscensionDummyFixes.h"
+#include "AscensionFreePick.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -364,6 +365,8 @@ class spell_dummyfix_priest_mind_blast_reset : public SpellScript
         if (!player)
             return;
         ResetMindBlast(player);
+        if (GetSpellInfo()->Id == DARKNESS && AscensionFreePick::Applies(player))
+            return;
         if (GetSpellInfo()->Id == DARKNESS && player->HasAura(MIND_SHOCK))
             player->m_Events.AddEventAtOffset([player]() { player->RemoveAurasDueToSpell(MIND_SHOCK); }, 1ms);
     }
@@ -728,7 +731,8 @@ public:
                     AddPct(damage, glyph->GetAmount() * below);
             }
         }
-        else if (IsPriestSpell(info, 0, PRIEST_MIND_BLAST_FLAG0) && attacker->HasAura(MIND_SHOCK))
+        else if (IsPriestSpell(info, 0, PRIEST_MIND_BLAST_FLAG0) && attacker->HasAura(MIND_SHOCK) &&
+            !AscensionFreePick::Applies(attacker->ToPlayer()))
             AddPct(damage, MIND_SHOCK_DAMAGE_PCT);
 
         if (attacker->IsPlayer())
@@ -759,6 +763,9 @@ public:
         if (!unit || !aura)
             return;
         uint32 const source = sSpellMgr->GetSpellTwinSource(aura->GetId());
+        if (source == 14751 && AscensionFreePick::Applies(unit->ToPlayer()) &&
+            aura->GetCasterGUID() == unit->GetGUID())
+            unit->CastSpell(unit, 814751, true);
         if (source == MOLTEN_CORE && unit->HasAura(MIND_CORE_TALENT))
             unit->CastSpell(unit, MIND_CORE, true);
         if (source == FINGERS_OF_FROST && unit->HasAura(FINGERS_OF_DEATH_TALENT))
@@ -786,6 +793,9 @@ public:
             return;
         Aura const* aura = aurApp->GetBase();
         uint32 const source = sSpellMgr->GetSpellTwinSource(aura->GetId());
+        if (source == 14751 && AscensionFreePick::Applies(unit->ToPlayer()) &&
+            aura->GetCasterGUID() == unit->GetGUID())
+            unit->RemoveAurasDueToSpell(814751, unit->GetGUID());
         if (source == PREDATORS_SWIFTNESS && aura->GetDuration() > 0 &&
             (mode == AURA_REMOVE_BY_DEFAULT || mode == AURA_REMOVE_BY_EXPIRE) && unit->HasAura(PREDATORY_NATURE_ENCHANT))
             PredatoryNature(unit);

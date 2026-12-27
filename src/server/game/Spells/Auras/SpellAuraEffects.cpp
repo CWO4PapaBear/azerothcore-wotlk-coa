@@ -1327,6 +1327,11 @@ bool AuraEffect::IsAffectedOnSpell(SpellInfo const* spell) const
     if (Area52WrathPetEffects::BloodshedAffectsSpell(this, spell))
         return true;
 
+    if ((GetId() == 47198 || GetId() == 47199 || GetId() == 47200) && GetEffIndex() == EFFECT_1 &&
+        GetAuraType() == SPELL_AURA_OVERRIDE_CLASS_SCRIPTS && GetBase()->GetType() == UNIT_AURA_TYPE &&
+        AscensionFreePick::Applies(GetBase()->GetUnitOwner()->ToPlayer()))
+        return (spell->GetSchoolMask() & SPELL_SCHOOL_MASK_SHADOW) != 0;
+
     // Check family name and EffectClassMask
     if (!spell->IsAffected(m_spellInfo->SpellFamilyName, m_spellInfo->Effects[m_effIndex].SpellClassMask))
         return false;
@@ -6611,6 +6616,14 @@ void AuraEffect::HandlePeriodicDummyAuraTick(Unit* target, Unit* caster) const
 
 void AuraEffect::HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster) const
 {
+    if (caster && AscensionFreePick::Applies(caster->ToPlayer()) &&
+        sSpellMgr->GetFirstSpellInChain(GetId()) == 48045)
+    {
+        if ((GetEffIndex() == EFFECT_1 && !caster->HasAura(977826)) ||
+            (GetEffIndex() == EFFECT_2 && !caster->HasAura(273750)))
+            return;
+    }
+
     if ((GetId() == 435104 || GetId() == 435105) && AscensionFreePick::Applies(target->ToPlayer()))
     {
         AscensionFreePick::SynchronizeImprovedTrueshot(target->ToPlayer());

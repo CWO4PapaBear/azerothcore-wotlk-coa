@@ -98,6 +98,7 @@
     "src/server/coa/Area52PortalMasteryRules.h",
     "src/server/coa/Area52SceneIncarnationDefaults.h",
     "src/server/coa/Area52SceneWire.h",
+    "src/server/coa/Area52Shadowseer.h",
     "src/server/coa/Area52Size.h",
     "src/server/coa/Area52SpellSteal.h",
     "src/server/coa/Area52StarterEquipment.h",

@@ -830,11 +830,12 @@ void Spell::EffectAscensionSpreadAura(SpellEffIndex effIndex)
 
 void Spell::EffectAscensionSpellFanout(SpellEffIndex effIndex)
 {
-    if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET || !unitTarget || !unitTarget->IsAlive() ||
+    if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET || !unitTarget ||
+        (!unitTarget->IsAlive() && !m_spellInfo->IsAllowingDeadTarget()) ||
         (m_spellInfo->Id != 414495 && m_spellInfo->Id != 414499 && m_spellInfo->Id != 414542))
         return;
     Player* caster = GetOriginalCaster() ? GetOriginalCaster()->ToPlayer() : nullptr;
-    if (!caster || !caster->IsInWorld() || !caster->IsValidAttackTarget(unitTarget))
+    if (!caster || !caster->IsInWorld() || !caster->IsValidAttackTarget(unitTarget, m_spellInfo))
         return;
     for (uint8 i = 0; i < effIndex; ++i)
         if (m_spellInfo->Effects[i].Effect == SPELL_EFFECT_ASCENSION_SPREAD_AURA_2)
@@ -881,10 +882,15 @@ void Spell::EffectAscensionSpellFanout(SpellEffIndex effIndex)
     // These reviewed helpers share the newer five-total-target contract. The damage helper supplements
     // the existing primary cast; the Corruption helper includes that primary victim.
     Acore::Containers::RandomResize(targets, limit - 1);
-    if (m_spellInfo->Id == 414499)
+    if (m_spellInfo->Id == 414499 && unitTarget->IsAlive())
         targets.push_front(unitTarget);
+    AuraEffect const* spread = nullptr;
+    if (m_spellInfo->Id == 414495 && AscensionFreePick::Applies(caster))
+        if (Aura* stacks = caster->GetAura(414497, caster->GetGUID()); stacks &&
+            stacks->GetStackAmount() >= stacks->GetSpellInfo()->StackAmount)
+            spread = stacks->GetEffect(EFFECT_0);
     for (Unit* target : targets)
-        caster->CastSpell(target, payload, TRIGGERED_FULL_MASK, nullptr, nullptr, caster->GetGUID());
+        caster->CastSpell(target, payload, TRIGGERED_FULL_MASK, nullptr, spread, caster->GetGUID());
 }
 
 void Spell::EffectAscensionModifyFamilyDotDuration(SpellEffIndex effIndex)
@@ -1331,6 +1337,18 @@ void Spell::EffectEnvironmentalDMG(SpellEffIndex /*effIndex*/)
     }
 }
 
+namespace
+{
+int32 Area52ShadowCrashSharedDamage(std::list<TargetInfo> const& targets, SpellEffIndex index, int32 damage)
+{
+    auto const count = std::count_if(targets.begin(), targets.end(), [index](TargetInfo const& target)
+    {
+        return (target.effectMask & (1u << index)) && target.missCondition == SPELL_MISS_NONE;
+    });
+    return count ? damage / int32(count) : 0;
+}
+}
+
 void Spell::EffectSchoolDMG(SpellEffIndex effIndex)
 {
     if (effectHandleMode != SPELL_EFFECT_HANDLE_LAUNCH_TARGET)
@@ -1356,13 +1374,15 @@ void Spell::EffectSchoolDMG(SpellEffIndex effIndex)
                 agilityDamage += CalculatePct(AscensionFreePick::AgilityAttackPower(agilityPlayer, false),
                     m_spellInfo->Effects[EFFECT_1].CalcValue(m_caster));
         }
+        bool const area52ShadowCrash = AscensionFreePick::Applies(m_caster->ToPlayer()) &&
+            (m_spellInfo->Id == 977714 || m_spellInfo->Id == 273455);
         bool apply_direct_bonus = true;
         switch (m_spellInfo->SpellFamilyName)
         {
             case SPELLFAMILY_GENERIC:
                 {
                     // Meteor like spells (divided damage to targets)
-                    if (m_spellInfo->HasAttribute(SPELL_ATTR0_CU_SHARE_DAMAGE))
+                    if (!area52ShadowCrash && m_spellInfo->HasAttribute(SPELL_ATTR0_CU_SHARE_DAMAGE))
                     {
                         uint32 count = 0;
                         for (std::list<TargetInfo>::iterator ihit = m_UniqueTargetInfo.begin(); ihit != m_UniqueTargetInfo.end(); ++ihit)
@@ -1481,7 +1501,7 @@ void Spell::EffectSchoolDMG(SpellEffIndex effIndex)
                     {
                         if (m_caster->IsCreature() && m_caster->IsPet())
                         {
-                            if (Player* owner = m_caster->GetOwner()->ToPlayer())
+                            if (Player* owner = m_caster->GetOwner() ? m_caster->GetOwner()->ToPlayer() : nullptr)
                             {
                                 if (AuraEffect* aurEff = owner->GetAuraEffect(SPELL_AURA_ADD_FLAT_MODIFIER, SPELLFAMILY_WARLOCK, 214, 0))
                                 {
@@ -1768,6 +1788,8 @@ void Spell::EffectSchoolDMG(SpellEffIndex effIndex)
                 (player->MatchesSpellInteraction(m_spellInfo->Id, 403) ||
                     player->MatchesSpellInteraction(m_spellInfo->Id, 421)))
                 m_damageBeforeTakenMods += damage;
+            if (area52ShadowCrash)
+                damage = Area52ShadowCrashSharedDamage(m_UniqueTargetInfo, effIndex, damage);
             damage = unitTarget->SpellDamageBonusTaken(m_originalCaster, m_spellInfo, (uint32)damage, SPELL_DIRECT_DAMAGE, 1, trackAgility ? &agilityDamage : nullptr);
         }
 
@@ -4469,6 +4491,8 @@ void Spell::EffectEnchantItemTmp(SpellEffIndex effIndex)
             case 202823:
             case 2013219:
             case 2026785:
+            case 55171: case 55175: case 55178:
+            case 55188: case 55190: case 55194:
                 duration = 7200;
                 break;
             default:
@@ -4664,7 +4688,8 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     pet->SetUInt32Value(UNIT_CREATED_BY_SPELL, m_spellInfo->Id);
 
     // Reset cooldowns
-    if (!owner->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET))
+    if (!owner->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET) ||
+        (AscensionFreePick::Applies(owner) && pet->getPetType() == SUMMON_PET))
     {
         if (!keepsPetCooldowns)
             pet->m_CreatureSpellCooldowns.clear();

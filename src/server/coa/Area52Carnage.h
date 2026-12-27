@@ -19,7 +19,6 @@ bool Equipped(Player* player);
 bool Relevant(std::uint32_t spell);
 bool Active(Player* player);
 void Clear(Player* player);
-void NormalizeAction(Player* player, std::uint32_t& action);
 void Synchronize(Player* player);
 void AddBlood(Player* player);
 void Before(Spell* spell, Unit* caster, SpellInfo const* info);

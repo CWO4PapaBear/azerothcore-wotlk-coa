@@ -574,7 +574,7 @@ bool SynchronizeSharedTalentBuffs(Player* player)
         return false;
     if (!AscensionMysticEnchant::BuffSourcesReady(player))
         return false;
-    std::set<uint32> const helpers{12536, 16886, 410401, 14143, 14149, 17941, 71162, 71165, 410605};
+    std::set<uint32> const helpers{12536, 16886, 410401, 14143, 14149, 17941, 34936, 71162, 71165, 410605};
     if (std::none_of(helpers.begin(), helpers.end(), [&](uint32 id) { return player->HasAura(id, player->GetGUID()); }))
         return false;
     std::set<uint32> roots;
@@ -676,6 +676,7 @@ bool SynchronizeTalentRanks(Player* player)
             changed = true;
         }
     for (auto const& [parent, helper] : {std::pair<uint32, uint32>{16256, 16257},
+        {47258, 54274}, {47259, 54276}, {47260, 54277},
         {44400, 966120}, {44402, 966121}, {44403, 966122}, {44403, 844405},
         {31571, 57529}, {31572, 57531},
         {52795, 59887}, {52797, 59888}, {52798, 59889}, {52799, 59890}, {52800, 59891},

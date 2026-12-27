@@ -1,0 +1,26 @@
+#include <cassert>
+#include <vector>
+#include <map>
+#include <set>
+#include <cmath>
+#include <cstdlib>
+#include <string>
+using uint32=unsigned; using uint8=unsigned char; using ObjectGuid=int;
+constexpr int COMMAND_STAY=1,REACT_AGGRESSIVE=2,REACT_PASSIVE=3,UNIT_STATE_CASTING=1,ACT_ENABLED=1,POWER_ENERGY=1,TRIGGERED_NONE=0,SPELL_EFFECT_JUMP_DEST=1;
+#define LOG_DEBUG(...) do{}while(false)
+struct SpellInfo {unsigned Id=1;bool positive=false,usable=true,jump=false;bool IsPositive()const{return positive;}bool CanBeUsedInCombat()const{return usable;}int GetMaxDuration()const{return -1;}bool HasEffect(int)const{return jump;}};
+struct Manager {std::map<unsigned,SpellInfo> infos;SpellInfo const* GetSpellInfo(unsigned id){auto i=infos.find(id);return i==infos.end()?nullptr:&i->second;}} manager;
+auto sSpellMgr=&manager;
+struct Cooldown {bool blocked=false;bool HasGlobalCooldown(SpellInfo const*){return blocked;}};
+struct Charm {bool stay=false,attack=false,at=false;int forced=0,target=0;Cooldown gcd;bool HasCommandState(int){return stay;}bool IsCommandAttack(){return attack;}bool IsAtStay(){return at;}int GetForcedSpell(){return forced;}int GetForcedTarget(){return target;}Cooldown&GetGlobalCooldownMgr(){return gcd;}};
+struct Unit {bool alive=true,charmed=true,player=false,casting=false,cc=false,pet=true,ghoul=false,combat=true,melee=true,arc=true,accept=true,cooldown=false;int react=0,energy=100,id=1,entry=0;Charm charm;Unit*owner=nullptr,*victim=nullptr,*attacker=nullptr;std::vector<unsigned> spells;std::vector<std::string> events;
+ bool IsAlive(){return alive;}Charm*GetCharmInfo(){return charmed?&charm:nullptr;}Unit*GetCharmerOrOwner(){return owner;}Unit*GetVictim(){return victim;}bool HasBreakableByDamageCrowdControlAura(Unit*){return cc;}void InterruptNonMeleeSpells(bool){events.push_back("interrupt");}bool IsWithinMeleeRange(Unit*){return melee;}bool IsPet(){return pet;}Unit*ToPet(){return this;}bool HasTempSpell(){return false;}bool HasUnitState(int){return casting;}bool HasReactState(int x){return react==x;}bool IsPlayer(){return player;}Unit*ToPlayer(){return this;}Unit*GetSession(){return this;}void HandlePetActionHelper(Unit*,int,int,int,int){events.push_back("forced");}int GetGUID(){return id;}Unit*GetMotionMaster(){return this;}void Clear(bool){events.push_back("clear");}void StopMoving(){events.push_back("stopMoving");}bool IsPetGhoul(){return ghoul;}int GetPower(int){return energy;}unsigned GetPetAutoSpellSize(){return spells.size();}unsigned GetPetAutoSpellOnPos(unsigned n){return spells[n];}bool HasSpellCooldown(unsigned){return cooldown;}bool IsInCombat(){return combat;}bool IsPetInCombat(){return combat;}Unit*getAttackerForHelper(){return attacker;}bool HasInArc(double,Unit*){return arc;}void SetInFront(Unit*){events.push_back("face");}void SendUpdateToPlayer(Unit*){events.push_back("update");}void AddSpellCooldown(unsigned,int,int){events.push_back("cooldown");}};
+struct SpellCastTargets {Unit*target=nullptr;void SetUnitTarget(Unit*u){target=u;}};
+struct Spell {Unit*caster;SpellInfo const*m_spellInfo;Spell(Unit*u,SpellInfo const*s,int):caster(u),m_spellInfo(s){caster->events.push_back("new");}~Spell(){caster->events.push_back("delete");}void LoadScripts(){caster->events.push_back("scripts");}bool CanAutoCast(Unit*u){return u->accept;}void prepare(SpellCastTargets*t){assert(t->target);caster->events.push_back("prepare");delete this;}};
+namespace ObjectAccessor {std::map<int,Unit*> units;Unit*GetUnit(Unit&,int id){return units[id];}}
+unsigned urand(unsigned a,unsigned){return a;}
+struct PetAI {Unit*me;unsigned m_updateAlliesTimer=100;std::set<int>m_AllySet;bool stop=false;Unit*next=nullptr;void UpdateAllies(){me->events.push_back("allies");}bool _needToStop(){return stop;}void _stopAttack(){me->events.push_back("stop");}void _doMeleeAttack(){me->events.push_back("melee");}Unit*SelectNextTarget(bool){return next;}void AttackStart(Unit*){me->events.push_back("attack");}void HandleReturnMovement(){me->events.push_back("return");}bool CanAttack(Unit*u,SpellInfo const* =nullptr){return u&&u->alive;}
+@METHOD@
+};
+bool has(Unit const&u,std::string e){for(auto const&x:u.events)if(x==e)return true;return false;}
+int main(){for(int entry:{417,1860,1863,19668}){Unit p,t,o;p.entry=entry;p.owner=&o;p.victim=&t;PetAI ai{&p};p.alive=false;ai.UpdateAI(1);assert(p.events.empty());p.alive=true;p.charmed=false;ai.UpdateAI(1);assert(p.events.empty());p.charmed=true;t.cc=true;ai.UpdateAI(1);assert(has(p,"interrupt"));t.cc=false;p.events.clear();p.charm.stay=true;p.melee=false;ai.UpdateAI(1);assert(!has(p,"melee"));p.charm.attack=true;ai.UpdateAI(1);assert(has(p,"melee"));p.charm={};p.events.clear();p.spells={1};manager.infos[1]=SpellInfo{};ai.UpdateAI(1);assert(has(p,"cooldown")&&has(p,"prepare"));for(int mode=0;mode<4;++mode){p.events.clear();p.charm.gcd.blocked=mode==0;p.cooldown=mode==1;manager.infos[1].usable=mode!=2;t.accept=mode!=3;ai.UpdateAI(1);assert(!has(p,"prepare"));}p.charm.gcd.blocked=false;p.cooldown=false;t.accept=true;manager.infos[1].usable=true;manager.infos[1].positive=true;p.events.clear();p.victim=nullptr;ai.m_AllySet={7};ObjectAccessor::units[7]=&o;ai.UpdateAI(1);assert(has(p,"scripts")&&has(p,"prepare"));p.events.clear();p.attacker=&t;ai.UpdateAI(1);assert(has(p,"prepare"));}}

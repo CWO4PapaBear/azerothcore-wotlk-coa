@@ -1,0 +1,20 @@
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <initializer_list>
+#include <vector>
+using uint32=std::uint32_t;using int32=std::int32_t;using uint8=std::uint8_t;using uint16=std::uint16_t;
+@ENUMS@
+@CONSTANTS@
+constexpr int MAX_SPELL_SCHOOL=7;constexpr unsigned WORLD_TRIGGER=12999,CONFIG_MONSTER_RESISTANCE_ENABLE=0,CONFIG_MONSTER_RESISTANCE_PER_LEVEL=1,CONFIG_MONSTER_RESISTANCE_PER_PERCENT=2,CONFIG_MONSTER_RESISTANCE_MAX_REDUCTION_PCT=3;
+struct World{bool linear=false;bool getBoolConfig(unsigned)const{return linear;}float getFloatConfig(unsigned id)const{return id==1?1:id==2?10:75;}}world,*sWorld=&world;
+struct SpellInfo{bool binary=false;bool HasAttribute(unsigned)const{return binary;}};
+struct Object{std::array<unsigned,7>fields{};void SetUInt32Value(unsigned i,unsigned value){fields.at(i)=value;}unsigned GetUInt32Value(unsigned i)const{return fields.at(i);}void SetStatInt32Value(uint16,int32);};
+struct AuraEffect{unsigned GetMiscValue()const{return 0;}unsigned GetMiscValueB()const{return 0;}int GetAmount()const{return 0;}};
+struct Unit:Object{using AuraEffectList=std::vector<AuraEffect const*>;AuraEffectList empty;bool player=true,controlled=false;unsigned level=80;int base=100,amount=0,penetration=0;bool IsPlayer()const{return player;}bool IsCreature()const{return !player;}bool IsControlledByPlayer()const{return player||controlled;}unsigned GetLevel()const{return level;}unsigned getLevelForTarget(Unit const*)const{return level;}Unit const*GetSpellModOwner()const{return player?this:nullptr;}unsigned GetEntry()const{return 0;}int GetTotalAuraModifierByMiscMask(unsigned,unsigned)const{return 0;}int GetSpellPenetrationItemMod()const{return penetration;}float GetFlatModifierValue(UnitMods mod,UnitModifierFlatType type)const{return type==BASE_VALUE?base:(mod==UNIT_MOD_ARMOR?0:amount);}float GetPctModifierValue(UnitMods,UnitModifierPctType)const{return 1;}float GetStat(Stats)const{return 0;}AuraEffectList const&GetAuraEffectsByType(unsigned)const{return empty;}void SetResistance(SpellSchools school,int n){SetStatInt32Value(uint16(school),n);}unsigned GetResistance(SpellSchools school)const{return GetUInt32Value(school);}uint32 GetResistance(SpellSchoolMask)const;void UpdateArmor(){assert(false);}void UpdateResistances(uint32);static float GetEffectiveResistChance(Unit const*,SpellSchoolMask,Unit const*,SpellInfo const* =nullptr);};using Player=Unit;
+bool IsClassicPlusCombat(Unit const*,Unit const*){return false;}uint8 ShownCombatLevel(Unit const*unit,Unit const*){return uint8(unit->level);}namespace ClassicPlusCombat{float SpellResistChance(float,int32,uint8,bool){assert(false);return 0;}}
+@NATIVE@
+void Run(int amount){for(unsigned level:{1u,60u,80u})for(int base:{0,10,100,1000})for(bool player:{false,true})for(bool controlled:{false,true})for(bool linear:{false,true})for(int penetration:{0,20,200}){Unit owner,target;owner.level=target.level=level;owner.penetration=penetration;target.player=player;target.controlled=controlled;target.base=base;target.amount=amount;world.linear=linear;for(unsigned school=1;school<7;++school)target.UpdateResistances(school);for(unsigned school:{2u,4u,8u,16u,32u,64u,36u,96u}){auto mask=SpellSchoolMask(school);assert(target.GetResistance(mask)==unsigned(std::max(0,base+amount)));bool useLinear=linear&&!player&&!controlled;float resistance=std::max(0.f,float(base+amount+(useLinear?int(level):0)-penetration));float constant=level>60?150.f+(level-60.f)*(level-67.5f):level>20?50.f+(level-20.f)*2.5f:50.f;float expected=useLinear?std::min(resistance/1000.f,.75f):std::min(resistance/(resistance+constant),.75f);assert(std::abs(Unit::GetEffectiveResistChance(&owner,mask,&target)-expected)<.00001f);}}Unit target;target.base=100;target.amount=amount;world.linear=false;for(unsigned school=1;school<7;++school)target.UpdateResistances(school);float resistance=std::max(0,100+amount);assert(std::abs(Unit::GetEffectiveResistChance(nullptr,SPELL_SCHOOL_MASK_SHADOW,&target)-resistance/(resistance+400.f))<.00001f);}
+int main(){@CASES@}

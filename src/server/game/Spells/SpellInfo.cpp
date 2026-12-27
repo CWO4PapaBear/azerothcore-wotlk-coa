@@ -1632,6 +1632,15 @@ bool SpellInfo::IsAffectedBySpellMod(SpellModifier const* mod) const
     if (mod->targetSpellId && mod->targetSpellId != Id)
         return false;
 
+    if (mod->op == SPELLMOD_DOT && mod->type == SPELLMOD_PCT &&
+        (mod->spellId == 55172 || mod->spellId == 55176 || mod->spellId == 55180 ||
+         mod->spellId == 55189 || mod->spellId == 55191 || mod->spellId == 55195))
+    {
+        Unit const* owner = mod->ownerAura ? mod->ownerAura->GetUnitOwner() : nullptr;
+        if (owner && AscensionFreePick::Applies(owner->ToPlayer()))
+            return DealsDamage(this);
+    }
+
     // Reach talents name every damaging spell of their owner, not one spell family; the cast-time ones leave instant
     // spells alone. A channel such as Arcane Missiles deals its damage through the spell its periodic trigger casts.
     if (AscensionReach::IsReachModifier(mod))

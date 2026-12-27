@@ -941,6 +941,9 @@ class spell_pri_shadow_word_death : public SpellScript
 
     void HandleDamage()
     {
+        if (AscensionFreePick::Applies(GetCaster()->ToPlayer()))
+            return;
+
         int32 damage = GetHitDamage();
 
         // Pain and Suffering reduces damage
@@ -981,6 +984,14 @@ class spell_pri_vampiric_touch : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
+        if (AscensionFreePick::Enabled())
+        {
+            Unit* actor = eventInfo.GetActor();
+            DamageInfo const* damage = eventInfo.GetDamageInfo();
+            if (!actor || actor->GetGUID() != GetCasterGUID() || !damage || !damage->GetDamage())
+                return false;
+        }
+
         if (!eventInfo.GetActionTarget() || GetOwner()->GetGUID() != eventInfo.GetActionTarget()->GetGUID())
         {
             return false;

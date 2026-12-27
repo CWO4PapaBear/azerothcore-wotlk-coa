@@ -34,40 +34,19 @@ void Clear(Player* player)
         player->RemoveAurasDueToSpell(helper, player->GetGUID());
 }
 
-void NormalizeAction(Player* player, uint32& action)
-{
-    if (!player || !AscensionFreePick::Applies(player) || action < 986011 || action >= 986011 + Rend.size())
-        return;
-    uint32 const original = Rend[action - 986011];
-    if (player->HasActiveSpell(original))
-        action = original;
-}
-
 void Synchronize(Player* player)
 {
     if (!player)
         return;
     bool const equipped = Equipped(player);
-    bool const bear = player->GetShapeshiftForm() == FORM_BEAR ||
-        player->GetShapeshiftForm() == FORM_DIREBEAR;
+    bool const trainedBear = player->HasActiveSpell(5487) || player->HasActiveSpell(9634);
     for (uint32 index = 0; index < Rend.size(); ++index)
     {
         uint32 const replacement = 986011 + index;
         SpellInfo const* info = sSpellMgr->GetSpellInfo(replacement);
-        bool const enabled = equipped && bear && info && player->HasActiveSpell(Rend[index]);
-        bool const changingGrant = enabled ? !player->HasSpell(replacement) :
-            player->HasSpell(replacement) && !AscensionMysticEnchant::HasIndependentGrant(player, replacement, Enchant);
-        bool const registered = player->GetRegisteredTemporarySpellReplacement(Rend[index]) == replacement;
-        bool const changing = changingGrant || enabled != registered;
-        if (changing)
-            sScriptMgr->OnPlayerTemporarySpellRemoveNotice(player, replacement, false);
-        if (!enabled && registered)
-            player->SetTemporarySpellReplacement(Rend[index], 0);
+        bool const enabled = equipped && trainedBear && info && player->HasActiveSpell(Rend[index]);
+        // Both spells are independent buttons. Form limits casting, never ownership.
         AscensionMysticEnchant::SetGrantedSpell(player, Enchant, replacement, enabled);
-        if (enabled)
-            player->SetTemporarySpellReplacement(Rend[index], replacement);
-        if (changing)
-            sScriptMgr->OnPlayerTemporarySpellRemoveNotice(player, replacement, true);
     }
     if (!equipped || !player->IsInWorld() || !player->IsAlive() || !player->GetCharmerGUID().IsEmpty())
         Clear(player);
@@ -229,7 +208,7 @@ class area52_carnage_units : public UnitScript
 {
 public:
     area52_carnage_units() : UnitScript("area52_carnage_units", true,
-        {UNITHOOK_ON_PERIODIC_DAMAGE_RESULT, UNITHOOK_ON_UNIT_DEATH, UNITHOOK_ON_UNIT_SET_SHAPESHIFT_FORM})
+        {UNITHOOK_ON_PERIODIC_DAMAGE_RESULT, UNITHOOK_ON_UNIT_DEATH})
     {
         Area52Carnage::UnitRegistered = true;
     }
@@ -244,10 +223,6 @@ public:
         Area52Carnage::Clear(unit->ToPlayer());
     }
 
-    void OnUnitSetShapeshiftForm(Unit* unit, uint8) override
-    {
-        Area52Carnage::Synchronize(unit->ToPlayer());
-    }
 };
 
 class aura_area52_carnage_blood : public AuraScript
