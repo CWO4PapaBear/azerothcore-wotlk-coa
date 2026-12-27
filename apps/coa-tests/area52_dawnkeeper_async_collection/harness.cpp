@@ -3,7 +3,7 @@ struct Field{uint32 value=0;template<class T>T Get(){return T(value);}};
 struct Result{std::vector<Field> rows;std::size_t index=0;Field* Fetch(){return &rows[index];}bool NextRow(){return ++index<rows.size();}};
 using PreparedQueryResult=std::shared_ptr<Result>;
 struct QueryProcessor{std::function<void(PreparedQueryResult)> callback;unsigned queued=0;void AddCallback(std::function<void(PreparedQueryResult)> f){callback=f;++queued;}void Flush(PreparedQueryResult r){auto f=callback;callback={};assert(f);f(r);}};
-struct WorldSession{Player* owner=nullptr;QueryProcessor processor;uint32 GetAccountId(){return 1;}Player* GetPlayer(){return owner;}QueryProcessor& GetQueryProcessor(){return processor;}};
+struct WorldSession{Player* owner=nullptr;QueryProcessor processor;uint32 GetAccountId(){return 1;}bool IsBot()const{return false;}Player* GetPlayer(){return owner;}QueryProcessor& GetQueryProcessor(){return processor;}};
 constexpr int CHAR_SEL_FREEPICK_MYSTIC_COLLECTION=1;
 struct Statement{void SetData(int,uint32){}};
 struct Pending{template<class F>std::function<void(PreparedQueryResult)> WithPreparedCallback(F f){return f;}};

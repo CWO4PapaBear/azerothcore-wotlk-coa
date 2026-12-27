@@ -14,7 +14,9 @@ def main():
  start=aura.index('    bool const area52Clearcasting =');end=aura.index('\n    }',start)+6;modgate=aura[start:end]
  player=(ROOT/'src/server/game/Entities/Player/Player.cpp').read_text()
  extra=extract(aura,'void Aura::SetCharges(')+'\n'+extract(player,'void Player::ApplyModToSpell(')
- code=Path(__file__).with_name('harness.cpp').read_text().replace('@EXTRA@',extra).replace('@MODGATE@',modgate).replace('@COST@',cost).replace('@LOOKUP@',lookup).replace('@ACTORLOOKUP@','SpellProcEntry const* SpellMgr::GetSpellProcEntryForActor(uint32 spellId,Player const* actor) const {'+extract(mgr,'    if (AscensionFreePick::Applies(actor) && (spellId == 54274')+' return GetSpellProcEntry(spellId);}').replace('@PROC@',extract(mgr,'bool SpellMgr::CanSpellTriggerProcOnEvent(')).replace('@PREPARE@',extract(aura,'void Aura::PrepareProcToTrigger(')).replace('@CONSUME@',extract(aura,'void Aura::ConsumeProcCharges(')).replace('@TRIGGER@',trigger)
+ header=(ROOT/'src/server/game/Spells/SpellMgr.h').read_text()
+ enums='\n'.join(extract(header,'enum '+name)+';' for name in ['ProcFlags','ProcFlagsSpellType','ProcFlagsSpellPhase','ProcFlagsHit','ProcAttributes'])
+ code=Path(__file__).with_name('harness.cpp').read_text().replace('@NATIVE_PROC_ENUMS@',enums).replace('@EXTRA@',extra).replace('@MODGATE@',modgate).replace('@COST@',cost).replace('@LOOKUP@',lookup).replace('@ACTORLOOKUP@','SpellProcEntry const* SpellMgr::GetSpellProcEntryForActor(uint32 spellId,Player const* actor) const {'+extract(mgr,'    if (AscensionFreePick::Applies(actor) && (spellId == 54274')+' return GetSpellProcEntry(spellId);}').replace('@PROC@',extract(mgr,'bool SpellMgr::CanSpellTriggerProcOnEvent(')).replace('@PREPARE@',extract(aura,'void Aura::PrepareProcToTrigger(')).replace('@CONSUME@',extract(aura,'void Aura::ConsumeProcCharges(')).replace('@TRIGGER@',trigger)
  spell=(ROOT/'src/server/game/Spells/Spell.cpp').read_text();a=spell.index('if (m_originalCaster && !IsTriggered())');b=spell.index('// Okay, everything is prepared.',a)
  assert 'PROC_SPELL_PHASE_CAST' in spell[a:b]
  assert spell.index('HandleLaunchPhase();')<a and a<spell.index('handle_immediate()',a)

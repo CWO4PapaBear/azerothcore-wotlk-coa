@@ -978,6 +978,7 @@ class RunnerTests(unittest.TestCase):
             'completed_steps': str(len(records)), 'steps': records,
         }
 
+
     def test_wallet_fixture_player_fields_match_native_uint32_contract(self):
         scenario = copy.deepcopy(self.scenario)
         player = scenario['players'][0]
@@ -1398,6 +1399,20 @@ class RunnerTests(unittest.TestCase):
         scenario['steps'].insert(0, step)
         with self.assertRaisesRegex(ValueError, 'needs "economy_log": true'):
             run.validate(scenario)
+
+    def test_wallet_auction_fields_keep_seller_and_money_lookup_contracts(self):
+        scenario = copy.deepcopy(self.scenario)
+        actor = scenario['players'][0]['id']
+        packet = {'action': 'client_packet', 'actor': actor, 'opcode': 1,
+                  'fields': [{'auction_id': actor}, {'auction_money_mail': 900}]}
+        scenario['steps'].insert(0, packet)
+        self.assertIs(run.validate(scenario), scenario)
+        for field in ({'auction_id': 'unknown_seller'}, {'auction_money_mail': -1},
+                      {'auction_money_mail': 2**32}, {'auction_money_mail': True}):
+            invalid = copy.deepcopy(scenario)
+            invalid['steps'][0]['fields'] = [field]
+            with self.assertRaises(ValueError):
+                run.validate(invalid)
 
     def test_auction_id_is_a_packet_field_naming_an_item_entry(self):
         packet = {'action': 'client_packet', 'actor': 'caster', 'opcode': 599,

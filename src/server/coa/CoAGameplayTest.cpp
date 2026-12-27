@@ -8803,7 +8803,7 @@ private:
                             else
                                 request.appendPackGUID(set->second.Guid);
                         }
-                        else if (kind == "auction_id")
+                        else if (kind == "auction_id" && _actors.contains(value.get_value<std::string>()))
                         {
                             ObjectGuid const seller = _actors.at(value.get_value<std::string>()).guid;
                             uint32 auctionId = 0;
