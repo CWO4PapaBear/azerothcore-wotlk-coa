@@ -1,4 +1,5 @@
 #include "Area52CreationPreview.h"
+#include "AscensionMysticEnchantCatalog.h"
 #include "Area52FeaturedCatalogEvents.h"
 #include "AsyncCallbackProcessor.h"
 #include "Log.h"
@@ -403,6 +404,8 @@ char const* Validate(Entry const& entry)
     for (auto const& spell : entry.Spells)
         if (!sSpellMgr->GetSpellInfo(spell.Id) || spell.Level < 1 || spell.Level > 80)
             return "PUBLISH_BUILD_LEVEL_INAPPROPRIATE_SPELL";
+    if (entry.Category == FeaturedDraftCategory && !AscensionMysticEnchant::ValidFeaturedEnchantLayout(entry.Enchants))
+        return "PUBLISH_BUILD_INVALID_FEATURED_ENCHANTS";
     for (auto const& enchant : entry.Enchants)
         if (!sSpellMgr->GetSpellInfo(enchant.Id) || enchant.Level < 1 || enchant.Level > 80)
             return "PUBLISH_BUILD_UNKNOWN";

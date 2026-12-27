@@ -21,6 +21,7 @@
 
 #include "../../coa/AscensionMageTalentTargets.h"
 #include "../../coa/AscensionFreePick.h"
+#include "../../coa/Area52Thunderpaw.h"
 #include "SpellInfo.h"
 #include "../../coa/Area52CrusaderAbilityRules.h"
 #include "../../coa/AscensionMysticEnchant.h"
@@ -3431,6 +3432,7 @@ int32 SpellInfo::CalcPowerCost(Unit const* caster, SpellSchoolMask schoolMask, S
     // and temporary cast-time spellmods do not change that classification.
     float powerCostMultiplier = caster->GetFloatValue(static_cast<uint16>(UNIT_FIELD_POWER_COST_MULTIPLIER) + school);
     powerCostMultiplier += AscensionMysticEnchant::NonstackingCostCorrection(caster, schoolMask);
+    powerCostMultiplier += Area52Thunderpaw::NonManaCostCorrection(caster, this);
     if (PowerType == POWER_MANA && !IsChanneled() && (!CastTimeEntry || CastTimeEntry->CastTime == 0))
         powerCostMultiplier -= float(caster->GetTotalAuraModifier(SPELL_AURA_ASCENSION_MOD_INSTANT_MANA_COST_PCT)) / 100.0f;
 

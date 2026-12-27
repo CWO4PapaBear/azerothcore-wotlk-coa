@@ -1,3 +1,4 @@
+#include "../../../coa/Area52Thunderpaw.h"
 #include "../../../coa/Area52KillCommandPair.h"
 #include "../../../coa/Area52TrickShots.h"
 #include "../../../coa/Area52FeignDeath.h"
@@ -1891,7 +1892,11 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
                     // Heart of the Wild
                     if ((*i)->GetSpellInfo()->SpellIconID == 240 && (*i)->GetMiscValue() == STAT_INTELLECT)
                     {
-                        int32 HotWMod = (*i)->GetAmount() / 2; // For each 2% Intelligence, you get 1% stamina and 1% attack power.
+                        int32 HotWMod = (*i)->GetAmount() / 2;
+                        if (AscensionFreePick::Applies(player) &&
+                            ((*i)->GetId() == 17003 || (*i)->GetId() == 17004 || (*i)->GetId() == 17005))
+                            HotWMod = (*i)->GetSpellInfo()->Effects[GetMiscValue() == FORM_CAT ?
+                                EFFECT_1 : EFFECT_2].CalcValue(target);
 
                         target->CastCustomSpell(target, HotWSpellId, &HotWMod, nullptr, nullptr, true, nullptr, this, target->GetGUID());
                         break;
@@ -6981,6 +6986,7 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
 
     // Script Hook For HandlePeriodicDamageAurasTick -- Allow scripts to change the Damage pre class mitigation calculations
     damage = AscensionMysticEnchant::BeastAndBladePeriodicBonus(GetBase(), target, damage);
+    damage = Area52Thunderpaw::PetDamage(caster, damage);
     sScriptMgr->ModifyPeriodicDamageAurasTick(target, caster, damage, GetSpellInfo());
     damage = Area52Worldforged::Bonus(caster, target, GetSpellInfo(), damage);
 
@@ -7129,6 +7135,7 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
 
     // Script Hook For HandlePeriodicHealthLeechAurasTick -- Allow scripts to change the Damage pre class mitigation calculations
     damage = AscensionMysticEnchant::BeastAndBladePeriodicBonus(GetBase(), target, damage);
+    damage = Area52Thunderpaw::PetDamage(caster, damage);
     sScriptMgr->ModifyPeriodicDamageAurasTick(target, caster, damage, GetSpellInfo());
     damage = Area52Worldforged::Bonus(caster, target, GetSpellInfo(), damage);
 

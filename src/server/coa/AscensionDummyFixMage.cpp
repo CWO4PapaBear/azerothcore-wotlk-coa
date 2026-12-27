@@ -922,13 +922,14 @@ struct OverridePair
     uint32 Replacement;
 };
 
-constexpr std::array<OverridePair, 6> MAGE_OVERRIDES = {{
+constexpr std::array<OverridePair, 7> MAGE_OVERRIDES = {{
     { 979775, 0, 30482, 978700 },
     { 979778, 0, 6117, 978701 },
     { 978724, 0, 2565, 922565 },
     { 997129, 0, 6343, 92806 },
     { 997129, 1, 324, 92815 },
     { 997129, 2, 17364, 92826 },
+    { 997121, 0, 20243, 997476 },
 }};
 
 constexpr uint32 BULWARK_ENCHANT = 978724;
@@ -1522,7 +1523,8 @@ public:
              (info->SpellFamilyName == SPELLFAMILY_SHAMAN && (info->SpellFamilyFlags[1] & SHAMAN_LAVA_BURST_FLAG1))))
             if (AuraEffect const* fury = attacker->GetAuraEffect(DOOMHAMMERS_FURY, EFFECT_0))
                 AddPct(damage, fury->GetAmount());
-        if (attacker && info && damage > 0 && info->SpellFamilyName == SPELLFAMILY_DRUID &&
+        if (attacker && !AscensionFreePick::Applies(attacker->ToPlayer()) && info && damage > 0 &&
+            info->SpellFamilyName == SPELLFAMILY_DRUID &&
             (attacker->GetShapeshiftForm() == FORM_BEAR || attacker->GetShapeshiftForm() == FORM_DIREBEAR) &&
             attacker->HasAura(LEI_SHENS_LEGACY))
             attacker->CastSpell(attacker, VOLATILE_DISCHARGE, true);
@@ -1546,7 +1548,8 @@ void ApplyAscensionDummyFixMageContracts(SpellInfo* spellInfo)
         if (pair.Enchant != spellInfo->Id)
             continue;
         SpellEffectInfo& effect = spellInfo->Effects[pair.Effect];
-        if (effect.ApplyAuraName != SPELL_AURA_DUMMY || effect.MiscValue != int32(pair.Original))
+        if ((effect.ApplyAuraName != SPELL_AURA_DUMMY &&
+            effect.ApplyAuraName != SPELL_AURA_ASCENSION_OVERRIDE_SPELL) || effect.MiscValue != int32(pair.Original))
             continue;
         effect.ApplyAuraName = SPELL_AURA_ASCENSION_OVERRIDE_SPELL;
         effect.BasePoints = int32(pair.Replacement);
@@ -1554,6 +1557,13 @@ void ApplyAscensionDummyFixMageContracts(SpellInfo* spellInfo)
         effect.DieSides = 0;
         effect.RealPointsPerLevel = 0.0f;
         effect.PointsPerComboPoint = 0.0f;
+    }
+
+    if (spellInfo->Id == 997121)
+    {
+        spellInfo->Effects[EFFECT_1].Effect = 0;
+        spellInfo->Effects[EFFECT_1].ApplyAuraName = SPELL_AURA_NONE;
+        spellInfo->Effects[EFFECT_1].TriggerSpell = 0;
     }
 
     switch (spellInfo->Id)

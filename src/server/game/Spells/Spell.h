@@ -686,6 +686,7 @@ public:
     // One payment per Explosive Shot application, shared with its damage casts. Negative once consumed.
     std::shared_ptr<int32> thrillRefund;
     std::shared_ptr<Area52BeastAndBlade::CastState> BeastAndBladeState;
+    std::map<ObjectGuid, uint32> area52ForkedLightningDepths;
     void SetScriptValue(uint32 key, uint64 value) { m_scriptValues[key] = value; }
     uint64 GetScriptValue(uint32 key) const
     {

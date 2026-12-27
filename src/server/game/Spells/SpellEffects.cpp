@@ -4477,7 +4477,8 @@ void Spell::EffectEnchantItemTmp(SpellEffIndex effIndex)
 
     if (AscensionFreePick::Applies(p_caster))
     {
-        if (sSpellMgr->GetSpellTwinSource(sSpellMgr->GetFirstSpellInChain(m_spellInfo->Id)) == 51730)
+        uint32 const root = sSpellMgr->GetSpellTwinSource(sSpellMgr->GetFirstSpellInChain(m_spellInfo->Id));
+        if (root == 51730 || root == 8033)
             duration = 7200;
         switch (m_spellInfo->Id)
         {

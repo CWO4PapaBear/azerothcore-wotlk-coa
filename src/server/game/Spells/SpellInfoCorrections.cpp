@@ -5066,6 +5066,25 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_0].TriggerSpell = 0;
     });
 
+    // Bound Qiraji: these four ground mounts have no child riding variants.
+    // The wrapper's interrupt flags cancel its own mount on Unit::Mount.
+    ApplySpellFix({ 1002146, 1002147, 1002148, 1002149 }, [](SpellInfo* spellInfo)
+    {
+        auto& mount = spellInfo->Effects[EFFECT_0];
+        auto& speed = spellInfo->Effects[EFFECT_1];
+        auto& wrapper = spellInfo->Effects[EFFECT_2];
+        if (!mount.IsAura(SPELL_AURA_MOUNTED) || !speed.IsAura(SPELL_AURA_DUMMY) ||
+            speed.MiscValue != 27153 || wrapper.Effect != SPELL_EFFECT_SCRIPT_EFFECT)
+            return;
+
+        spellInfo->AuraInterruptFlags = 0; // As on the unrestricted Black tank.
+        mount.MiscValueB = 0;
+        speed.ApplyAuraName = SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED;
+        speed.MiscValue = 0;
+        speed.BasePoints = 99; // +1 die. AscensionMountSpeed scales learned mounts.
+        wrapper.Effect = 0;
+    });
+
     // Black Qiraji Battle Tank
     ApplySpellFix({ 26655, 26656 }, [](SpellInfo* spellInfo)
     {

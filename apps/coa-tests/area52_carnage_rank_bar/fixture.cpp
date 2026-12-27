@@ -169,6 +169,7 @@ namespace AscensionMysticEnchant
 {
 bool Applies(Player const* player) { return player && player->area; }
 bool CollectionLoaded(Player* player) { return player->loaded; }
+bool BuffSourcesReady(Player* player) { return player->loaded; }
 bool GrantsActive(Player* player, unsigned) { return player->authorized; }
 void SetGrantedSpell(Player*, uint32, uint32, bool, bool = true);
 @GRANT@
@@ -212,84 +213,65 @@ int main()
         manager.rows[Rend[index]].next = &manager.rows[Rend[index+1]];
         manager.rows[986011+index].next = &manager.rows[986012+index];
     }
-    for (unsigned index = 0; index < Rend.size(); ++index)
-        for (bool storedReplacement : {false, true})
+
+    for (auto bear : {5487u,9634u})
+    {
+        Player player;
+        player.form = 0;
+        player.learnSpell(772,false,false);
+        assert(!player.HasSpell(986011));
+        player.m_spells[bear] = std::make_shared<PlayerSpell>();
+        Synchronize(&player);
+        for (unsigned i=0;i<10;++i)
         {
-            Player player;
-            player.level = levels[index];
-            player.learnSpell(Rend[index], false, false);
-            player.addActionButton(2, storedReplacement ? 986011 + index : Rend[index], ACTION_BUTTON_SPELL);
-            player.addActionButton(99, 986011 + index, ACTION_BUTTON_SPELL);
-            player.actions.emplace(17, ActionButton{12345, 64});
-            player.clientActions = {{2,986011+index},{99,986011+index},{17,12345}};
-            for (unsigned cycle = 0; cycle < 12; ++cycle)
-                for (unsigned form : {0u, 1u, 3u, FORM_BEAR, FORM_DIREBEAR})
+            player.level=levels[i];
+            if(i) player.learnSpell(Rend[i],false,false);
+            assert(player.HasActiveSpell(Rend[i]));
+            assert(player.HasActiveSpell(986011+i));
+            if (i) assert(!player.HasActiveSpell(986010+i));
+            player.addActionButton(2,Rend[i],ACTION_BUTTON_SPELL);
+            player.addActionButton(99,986011+i,ACTION_BUTTON_SPELL);
+            player.clientActions={{2,Rend[i]},{99,986011+i},{17,12345}};
+            auto count=player.packets.size();
+            for (int login=0;login<2;++login) {
+                player.loaded=false;
+                Synchronize(&player);
+                assert(player.HasActiveSpell(986011+i));
+                player.loaded=true;
+                Synchronize(&player);
+                assert(player.packets.size()==count);
+            }
+            for(unsigned repeat=0;repeat<12;++repeat)
+                for(auto form:{0u,1u,3u,FORM_BEAR,FORM_DIREBEAR})
                 {
-                    player.form = form;
+                    player.form=form;
                     Synchronize(&player);
-                    bool const bear = form == FORM_BEAR || form == FORM_DIREBEAR;
-                    unsigned const displayed = bear ? 986011 + index : Rend[index];
-                    assert(player.clientActions.at(2) == displayed);
-                    assert(player.clientActions.at(99) == displayed);
-                    assert(player.actions.at(2).action == Rend[index]);
-                    assert(player.actions.at(99).action == Rend[index]);
-                    assert(player.HasSpell(986011+index) == bear);
-                    assert(player.clientActions.at(17) == 12345 && player.actions.at(17).action == 12345);
+                    assert(player.HasActiveSpell(Rend[i]) && player.HasActiveSpell(986011+i));
+                    assert(!player.GetRegisteredTemporarySpellReplacement(Rend[i]));
+                    assert(player.clientActions.at(2)==Rend[i] && player.clientActions.at(99)==986011+i);
+                    assert(player.clientActions.at(17)==12345 && player.packets.size()==count);
                 }
-            player.authorized = false;
-            Synchronize(&player);
-            assert(player.clientActions.at(2) == Rend[index] && !player.HasSpell(986011+index));
-            player.authorized = true;
-            Synchronize(&player);
-            assert(player.clientActions.at(2) == 986011+index);
         }
-    for (bool storedReplacement : {false, true})
+        player.authorized=false;
+        Synchronize(&player);
+        assert(!player.HasSpell(986020) && player.HasActiveSpell(47465));
+        player.authorized=true;
+        Synchronize(&player);
+        assert(player.HasActiveSpell(986020));
+        player.m_spells.erase(bear);
+        Synchronize(&player);
+        assert(!player.HasSpell(986020));
+    }
+    for(bool realm:{false,true})
     {
         Player player;
-        player.learnSpell(772, false, false);
-        assert(player.HasActiveSpell(986011));
-        player.addActionButton(2, storedReplacement ? 986011 : 772, ACTION_BUTTON_SPELL);
-        player.addActionButton(99, 986011, ACTION_BUTTON_SPELL);
-        player.actions.emplace(17, ActionButton{12345, 64});
-        player.clientActions = {{2,986011},{99,986011},{17,12345}};
-        for (unsigned index = 1; index < Rend.size(); ++index)
-        {
-            player.level = levels[index];
-            auto before = player.packets.size();
-            player.learnSpell(Rend[index], false, false);
-            assert(player.HasActiveSpell(Rend[index]) && player.HasActiveSpell(986011+index));
-            assert(!player.HasSpell(986010+index));
-            assert(player.clientActions.at(2) == 986011+index);
-            assert(player.clientActions.at(99) == 986011+index);
-            assert(player.actions.at(2).action == Rend[index] && player.actions.at(99).action == Rend[index]);
-            assert(player.actions.at(17).action == 12345 && player.clientActions.at(17) == 12345);
-            assert(player.packets.at(before).opcode == SMSG_SUPERCEDED_SPELL);
-            assert(player.packets.at(before).values == (std::vector<unsigned>{986010+index,Rend[index]}));
-            Synchronize(&player);
-            assert(player.clientActions.at(2) == 986011+index);
-        }
+        player.area=realm;
+        player.m_spells[5487]=std::make_shared<PlayerSpell>();
+        player.learnSpell(772,false,false);
+        assert(player.HasSpell(986011)==realm);
+        player.m_spells.erase(772);
+        Synchronize(&player);
+        assert(!player.HasSpell(986011));
     }
-    for (bool area : {false,true})
-    {
-        Player player;
-        player.area = area;
-        player.authorized = false;
-        player.m_spells[772] = std::make_shared<PlayerSpell>();
-        player.actions.emplace(2, ActionButton{772,ACTION_BUTTON_SPELL});
-        player.clientActions.emplace(2,772);
-        player.learnSpell(6546,false,false);
-        assert(player.clientActions.at(2) == 6546);
-        assert(!player.HasSpell(986011) && !player.HasSpell(986012));
-        assert(player.packets.front().values == (std::vector<unsigned>{772,6546}));
-    }
-    Player stale;
-    stale.authorized = false;
-    stale.m_spells[772] = std::make_shared<PlayerSpell>();
-    stale.m_spells[986011] = std::make_shared<PlayerSpell>();
-    stale.m_spells[986011]->Active = false;
-    stale.m_temporarySpellReplacements[772] = 986011;
-    stale.clientActions[2] = 772;
-    stale.learnSpell(6546,false,false);
-    assert(stale.packets.front().values == (std::vector<unsigned>{772,6546}));
-    std::puts("PASS actual addSpell/temporary replacement/grant/synchronization/packet producers: all nine Carnage rank upgrades, both saved button forms, two slots, unrelated macro, stale mapping and realm/enchant-off isolation");
+    std::puts("PASS permanent grant while eligible, independent action slots, 1200 shifts, all rank transitions, loss and regain, realm isolation");
 }

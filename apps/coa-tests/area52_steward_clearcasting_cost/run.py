@@ -38,6 +38,7 @@ struct Spell{Unit* m_caster;SpellInfo const* m_spellInfo;uint32 m_powerCost;void
 struct AuraApplication{Unit*target;Unit*GetTarget()const{return target;}};
 @HANDLER@
 @SPEND@
+namespace Area52Thunderpaw{float NonManaCostCorrection(Unit const*,SpellInfo const*){return 0;}}
 @FUNCTION@
 void Run(uint32 id,int flat,int percent,bool channel){Player p;SpellInfo i;i.Id=id;i.ManaCost=flat;i.ManaCostPercentage=percent;i.channel=channel;int expected=flat+20*percent;assert(i.CalcPowerCost(&p,64,nullptr)==expected);p.flat=10;assert(i.CalcPowerCost(&p,64,nullptr)==expected+10);p.pct=-.5f;assert(i.CalcPowerCost(&p,64,nullptr)==int((expected+10)*.5f));p.flat=0;p.pct=0;p.instant=50;if(channel)assert(i.CalcPowerCost(&p,64,nullptr)==expected);p.pct=-2;assert(i.CalcPowerCost(&p,64,nullptr)==0);}
 int main(){for(int power:{POWER_MANA,POWER_ENERGY,POWER_RAGE}){Player p;SpellInfo info;info.PowerType=power;info.ManaCost=100;AuraApplication app{&p};p.active=true;p.effect.HandleModPowerCostPCT(&app,1,true);assert(info.CalcPowerCost(&p,64,nullptr)==0);Spell cast{&p,&info,unsigned(info.CalcPowerCost(&p,64,nullptr)),nullptr,nullptr,{},{{0,0}}};cast.TakePower();assert(p.spent==0&&p.GetPower(power)==1000);p.effect.HandleModPowerCostPCT(&app,1,false);p.active=false;assert(info.CalcPowerCost(&p,64,nullptr)==100);cast.m_powerCost=info.CalcPowerCost(&p,64,nullptr);cast.TakePower();assert(p.spent==100&&p.GetPower(power)==900);p.effect.HandleModPowerCostPCT(&app,0,true);assert(info.CalcPowerCost(&p,64,nullptr)==100);}}

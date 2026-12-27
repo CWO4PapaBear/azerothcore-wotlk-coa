@@ -1,6 +1,7 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
 #include "AscensionDummyFixes.h"
+#include "AscensionFreePick.h"
 #include "AllCreatureScript.h"
 #include "CellImpl.h"
 #include "Containers.h"
@@ -44,6 +45,8 @@ class spell_dummyfix_shaman_mental_quickness : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
+        if (AscensionFreePick::Applies(GetTarget()->ToPlayer()))
+            return false;
         DamageInfo* damage = eventInfo.GetDamageInfo();
         return damage && damage->GetDamage() && !(eventInfo.GetTypeMask() & PROC_FLAG_DONE_PERIODIC);
     }

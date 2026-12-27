@@ -1123,7 +1123,7 @@ bool Aura::IsRemovedOnShapeLost(Unit* target) const
 
 bool Aura::CanBeSaved() const
 {
-    if ((GetId() == 22842 || GetId() == 62606 || GetId() == 949379) &&
+    if ((GetId() == 22842 || GetId() == 62606 || GetId() == 949379 || GetId() == 965986) &&
         GetType() == UNIT_AURA_TYPE && GetUnitOwner() &&
         AscensionFreePick::Applies(GetUnitOwner()->ToPlayer()))
         return false;

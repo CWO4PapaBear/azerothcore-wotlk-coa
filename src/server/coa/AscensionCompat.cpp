@@ -5322,6 +5322,10 @@ public:
         bytes += SendSpellRow(player, active);
         ++sentSpells;
       }
+    // This passive has a Druid skill row but is hidden by the source spell.
+    if (AscensionFreePick::Applies(player))
+        if (auto passive = ClientSpellRow(player, 17007))
+            bytes += SendSpellRow(player, *passive);
     SendStarcallerCostRows(player, player->GetMaxPower(POWER_MANA), 0);
 
     for (SuperTrackPatchRow const &row : rows.SuperTracks)
@@ -6128,6 +6132,13 @@ private:
     return SendRowPacket(player, packet);
   }
 
+  static uint32 BookAttributes(uint32 spell, uint32 flags, bool freePick)
+  {
+    if (freePick && spell == 17007 && (flags & SPELL_ATTR0_PASSIVE))
+      return flags & ~SPELL_ATTR0_DO_NOT_DISPLAY;
+    return flags;
+  }
+
   std::size_t SendSpellRow(Player *player, SpellPatchRow const &row) const {
     return SendSpellRow(player, row, player->GetMaxPower(POWER_MANA));
   }
@@ -6137,6 +6148,9 @@ private:
                        row.Values.size() * sizeof(uint32) + 1024);
     for (uint32 value : row.Values)
       packet << value;
+    if (row.Values[0] == 17007)
+      packet.put<uint32>(SPELL_ATTRIBUTES_FIELD * sizeof(uint32),
+          BookAttributes(17007, row.Values[SPELL_ATTRIBUTES_FIELD], AscensionFreePick::Applies(player)));
     for (StarcallerCost const& cost : StarcallerCosts)
       if (cost.spell == row.Values[0])
         packet.put<uint32>(SPELL_WIRE_SLOT(SPELL_MANA_COST_FIELD) * sizeof(uint32),
@@ -7741,6 +7755,8 @@ static bool LoadsCollectionsForBot(Player *player) {
         LoadWoodworkingAppearances(lastItemAppearanceRecordId);
       LoadArchetypeEquipmentAppearances(lastItemAppearanceRecordId);
     }
+
+    RegisterFistMirrors();
 
     ClientDBC itemSets;
     bool itemSetsLoaded = itemSets.Load(GetClientDBCPath("ItemSet.dbc"), 35);
@@ -9885,6 +9901,7 @@ private:
   void BeginAppearanceCollectionSync(Player *player,
                                      PlayerCollectionState &state) {
     state.OutfitRefreshPending = !state.ArchetypeOutfits.empty();
+    IncludeAllMirrors(player, state);
     std::vector<uint32> appearances(state.CollectedAppearances.begin(),
                                     state.CollectedAppearances.end());
     for (auto const& [category, appearance] : state.DraftVanity.Applied)
@@ -10182,6 +10199,7 @@ private:
     if (AscensionFreePick::Applies(player) && state.CollectedAppearances.contains(47636) &&
         _appearances.contains(640202) && _appearances.at(640202).AstralVisage)
         state.CollectedAppearances.insert(640202);
+    IncludeAllMirrors(player, state);
     GrantStarterVanityItems(player, state);
     SynchronizeOwnedFeaturedAuraAppearances(player, state);
   }
@@ -10273,6 +10291,10 @@ private:
 
         if (!state.CollectedAppearances.insert(appearanceId).second)
             return;
+
+        if (!notifyClient && AscensionFreePick::Applies(player))
+            if (auto pair = FindMirror(appearanceId))
+                IncludeMirror(state, *pair);
 
         if (persist)
             CharacterDatabase.Execute(
@@ -11096,8 +11118,207 @@ private:
     player->GetSession()->SendPacket(&packet);
   }
 
+  struct FistMirror
+  {
+      uint32 Original, Item, Offhand, Source, Display;
+      bool Derived;
+  };
+  inline static constexpr FistMirror FistMirrors[] = {
+      {1167, 72867, 2820, 76473, 76934, 0},
+      {1168, 76474, 6133, 164331, 83524, 0},
+      {1169, 113372, 4463, 90087, 79975, 0},
+      {1461, 265748, 1465, 265752, 66535, 0},
+      {1462, 265749, 1466, 265753, 66536, 0},
+      {1463, 265750, 1467, 265754, 66537, 0},
+      {1464, 265751, 1468, 265755, 66538, 0},
+      {2522, 6065005, 640204, 9910021, 1999562, 1},
+      {2599, 558265, 2600, 558266, 83046, 0},
+      {2601, 558267, 2603, 558268, 83048, 0},
+      {2604, 558269, 2605, 558270, 83050, 0},
+      {2628, 558271, 2629, 558272, 83052, 0},
+      {2698, 558299, 2699, 558300, 83080, 0},
+      {2712, 558320, 640205, 9910022, 1999563, 1},
+      {2807, 157613, 2864, 115453, 77011, 0},
+      {2812, 77575, 640206, 9910023, 1999564, 1},
+      {2813, 6077575, 640207, 9910024, 1999565, 1},
+      {2825, 66972, 2863, 55796, 77010, 0},
+      {2830, 6063537, 640208, 9910025, 1999566, 1},
+      {2831, 133207, 150, 63253, 71200, 0},
+      {2832, 6056329, 640209, 9910026, 1999567, 1},
+      {2842, 38159, 640210, 9910027, 1999568, 1},
+      {2844, 33525, 640211, 9910028, 1999569, 1},
+      {2847, 32477, 640212, 9910029, 1999570, 1},
+      {3456, 247871, 3455, 247870, 72509, 0},
+      {3457, 247872, 3458, 247873, 72512, 0},
+      {3459, 247874, 3460, 247875, 72514, 0},
+      {3461, 247876, 3462, 247877, 72516, 0},
+      {3467, 247878, 3468, 247879, 72518, 0},
+      {3469, 247880, 3470, 247881, 72520, 0},
+      {3906, 410179, 640203, 9910020, 1999561, 1},
+      {5012, 295226, 5019, 295232, 140598, 0},
+      {5013, 295227, 5020, 295233, 140599, 0},
+      {5014, 295228, 5024, 295234, 140600, 0},
+      {5016, 295229, 5026, 295235, 140601, 0},
+      {5017, 295230, 5027, 295236, 140602, 0},
+      {5018, 295231, 5028, 295237, 140603, 0},
+      {6363, 104683, 640213, 9910030, 1999571, 1},
+      {6364, 104932, 640214, 9910031, 1999572, 1},
+      {6365, 104434, 640215, 9910032, 1999573, 1},
+      {7114, 415076, 640216, 9910033, 1999574, 1},
+      {8983, 100955, 151, 100956, 71201, 0},
+      {8984, 164332, 152, 100904, 71202, 0},
+      {8985, 100660, 153, 100903, 71203, 0},
+      {8986, 113965, 154, 100659, 71204, 0},
+      {9819, 2076891, 640217, 9910034, 1999575, 1},
+      {9936, 2077845, 640218, 9910035, 1999576, 1},
+      {10979, 295634, 55038, 295714, 141046, 0},
+      {11348, 120405, 11353, 120416, 71705, 0},
+      {11349, 120408, 11354, 120419, 71706, 0},
+      {11350, 120410, 11355, 120421, 71707, 0},
+      {11351, 120412, 11356, 120423, 71708, 0},
+      {11352, 120414, 11357, 120429, 71709, 0},
+      {11668, 12511, 640219, 9910036, 1999577, 1},
+      {11669, 212511, 640219, 9910036, 1999577, 1},
+      {11670, 312511, 640219, 9910036, 1999577, 1},
+      {11671, 6012511, 640220, 9910037, 1999578, 1},
+      {11672, 6312511, 640221, 9910038, 1999579, 1},
+      {11780, 1312511, 640219, 9910036, 1999577, 1},
+      {12696, 104375, 23834, 199990, 137320, 0},
+      {14520, 107048, 23835, 199991, 137321, 0},
+      {14527, 110374, 23836, 199992, 137322, 0},
+      {19215, 165591, 30491, 8020004, 143562, 0},
+      {22337, 63538, 37932, 63537, 165944, 0},
+      {25184, 11603, 640222, 9910039, 1999580, 1},
+      {25185, 12795, 640223, 9910040, 1999581, 1},
+      {26436, 15903, 26437, 15907, 20973, 0},
+      {26438, 15904, 26439, 15909, 20976, 0},
+      {28417, 18203, 28416, 18202, 24103, 0},
+      {28880, 18844, 28878, 18848, 25133, 0},
+      {28938, 19365, 640224, 9910041, 1999582, 1},
+      {29170, 253561, 29171, 253573, 25871, 0},
+      {29246, 19896, 640225, 9910042, 1999583, 1},
+      {29794, 21673, 640226, 9910043, 1999584, 1},
+      {30006, 22404, 640227, 9910044, 1999585, 1},
+      {30993, 25943, 640228, 9910045, 1999586, 1},
+      {31402, 25196, 640229, 9910046, 1999587, 1},
+      {31405, 25190, 640230, 9910047, 1999588, 1},
+      {31459, 29371, 640231, 9910048, 1999589, 1},
+      {31612, 25184, 640232, 9910049, 1999590, 1},
+      {31614, 25186, 640233, 9910050, 1999591, 1},
+      {31898, 50315, 640234, 9910051, 1999592, 1},
+      {31918, 27533, 640235, 9910052, 1999593, 1},
+      {32085, 30277, 640236, 9910053, 1999594, 1},
+      {32205, 28928, 640237, 9910054, 1999595, 1},
+      {32216, 5532188, 640238, 9910055, 1999596, 1},
+      {32251, 27846, 640239, 9910056, 1999597, 1},
+      {32253, 28392, 640240, 9910057, 1999598, 1},
+      {32340, 29348, 640241, 9910058, 1999599, 1},
+      {32522, 30755, 640242, 9910059, 1999600, 1},
+      {32523, 28313, 640243, 9910060, 1999601, 1},
+      {33986, 32944, 640244, 9910061, 1999602, 1},
+      {34113, 32946, 640245, 9910062, 1999603, 1},
+      {34537, 33737, 640246, 9910063, 1999604, 1},
+      {34627, 33495, 640247, 9910064, 1999605, 1},
+      {34926, 34331, 640248, 9910065, 1999606, 1},
+      {35356, 34893, 640249, 9910066, 1999607, 1},
+      {35373, 35076, 640250, 9910067, 1999608, 1},
+      {35875, 38243, 38243, 10426, 48815, 0},
+      {36055, 38238, 640251, 9910068, 1999609, 1},
+      {36073, 37021, 640252, 9910069, 1999610, 1},
+      {36099, 37072, 640253, 9910070, 1999611, 1},
+      {36838, 35573, 640254, 9910071, 1999612, 1},
+      {37096, 40429, 640255, 9910072, 1999613, 1},
+      {37724, 37693, 640256, 9910073, 1999614, 1},
+      {37776, 19761, 640257, 9910074, 1999615, 1},
+      {38128, 42261, 640258, 9910075, 1999616, 1},
+      {38130, 42260, 640259, 9910076, 1999617, 1},
+      {38132, 6042218, 640260, 9910077, 1999618, 1},
+      {38285, 45969, 640261, 9910078, 1999619, 1},
+      {38507, 6039763, 640262, 9910079, 1999620, 1},
+      {38747, 34071, 640263, 9910080, 1999621, 1},
+      {39103, 45449, 640264, 9910081, 1999622, 1},
+      {39104, 45132, 640265, 9910082, 1999623, 1},
+      {39400, 45489, 640266, 9910083, 1999624, 1},
+      {39862, 42262, 640267, 9910084, 1999625, 1},
+      {40125, 48703, 640268, 9910085, 1999626, 1},
+      {40126, 48712, 640269, 9910086, 1999627, 1},
+      {40988, 350035, 640270, 9910087, 1999628, 1},
+      {40989, 50692, 640271, 9910088, 1999629, 1},
+      {40994, 51003, 640272, 9910089, 1999630, 1},
+      {40996, 51801, 640273, 9910090, 1999631, 1},
+      {41554, 51523, 640274, 9910091, 1999632, 1},
+      {41586, 51524, 640275, 9910092, 1999633, 1},
+      {42197, 54877, 42208, 54878, 58623, 0},
+      {43639, 192115, 43640, 192116, 62947, 0},
+      {43641, 192117, 19015, 76476, 127563, 0},
+      {43643, 192118, 43644, 192119, 62950, 0},
+      {44817, 2077150, 640276, 9910093, 1999634, 1},
+      {44823, 2077373, 640277, 9910094, 1999635, 1},
+      {45435, 25188, 640278, 9910095, 1999636, 1},
+      {46436, 499288, 640279, 9910096, 1999637, 1},
+      {46437, 499289, 640280, 9910097, 1999638, 1},
+      {46438, 499290, 640281, 9910098, 1999639, 1},
+      {46439, 499291, 640282, 9910099, 1999640, 1},
+      {55037, 295635, 55038, 295714, 141046, 0},
+      {639968, 558991, 640283, 9910100, 1999641, 1},
+      {640009, 560135, 640284, 9910101, 1999642, 1},
+      {640141, 560525, 640143, 560527, 170936, 0},
+  };
+
+  void RegisterFistMirrors()
+  {
+      if (!Area52MysticRealm::UsesFreePickEngine())
+          return;
+      for (auto const& pair : FistMirrors)
+      {
+          if (!pair.Derived || !_appearances.contains(pair.Original) ||
+              _appearances.at(pair.Original).SourceItem != pair.Item ||
+              _appearances.contains(pair.Offhand) || _itemAppearances.contains(pair.Source))
+              continue;
+          auto const* item = sObjectMgr->GetItemTemplate(pair.Source);
+          if (!item || item->Class != ITEM_CLASS_WEAPON || item->SubClass != ITEM_SUBCLASS_WEAPON_FIST ||
+              item->InventoryType != INVTYPE_WEAPONOFFHAND || item->DisplayInfoID != pair.Display)
+              continue;
+          auto claw = _appearances.at(pair.Original);
+          claw.SourceItem = claw.EnchantId = pair.Source;
+          claw.PrimaryCategory = 14;
+          claw.SecondaryCategory = claw.TertiaryCategory = 0;
+          _appearances.emplace(pair.Offhand, claw);
+          _itemAppearances.emplace(pair.Source, pair.Offhand);
+      }
+  }
+
+  // Only durable ownership participates. Draft leases never enter this set.
+  bool IncludeMirror(PlayerCollectionState& state, FistMirror const& pair)
+  {
+      if (!state.CollectedAppearances.contains(pair.Original))
+          return false;
+      auto original = _appearances.find(pair.Original);
+      auto off = _appearances.find(pair.Offhand);
+      return original != _appearances.end() && original->second.SourceItem == pair.Item &&
+          off != _appearances.end() && off->second.SourceItem == pair.Source &&
+          off->second.PrimaryCategory == 14 && state.CollectedAppearances.insert(pair.Offhand).second;
+  }
+
+  void IncludeAllMirrors(Player* player, PlayerCollectionState& state)
+  {
+      if (AscensionFreePick::Applies(player))
+          for (auto const& pair : FistMirrors)
+              IncludeMirror(state, pair);
+  }
+
+  static FistMirror const* FindMirror(uint32 id)
+  {
+      auto it = std::lower_bound(std::begin(FistMirrors), std::end(FistMirrors), id,
+          [](FistMirror const& pair, uint32 key) { return pair.Original < key; });
+      return it != std::end(FistMirrors) && it->Original == id ? it : nullptr;
+  }
+
   void SendAppearanceAdded(Player *player, uint32 appearanceId,
                            uint32 sourceItem) {
+    if (auto pair = FindMirror(appearanceId); pair && AscensionFreePick::Applies(player))
+        if (auto state = GetState(player); state && IncludeMirror(*state, *pair))
+            SendAppearanceAdded(player, pair->Offhand, pair->Source);
     if (appearanceId == 47636 && AscensionFreePick::Applies(player) &&
         _appearances.contains(640202) && _appearances.at(640202).AstralVisage)
         if (auto state = GetState(player); state && state->CollectedAppearances.contains(47636) &&

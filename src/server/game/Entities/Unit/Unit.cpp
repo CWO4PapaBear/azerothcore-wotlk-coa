@@ -2,6 +2,7 @@
 #include "../../../coa/Area52MarkedForDeath.h"
 #include "../../../coa/AscensionRunSpeed.h"
 #include "../../../coa/Area52WindScaling.h"
+#include "../../../coa/Area52Thunderpaw.h"
 #include "../../../coa/Area52SpellSteal.h"
 #include "../../../coa/Area52StrengthFaith.h"
 #include "../../../coa/Area52ArcanistRules.h"
@@ -10976,7 +10977,7 @@ uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uin
             physical ? physical->GetAmount() : 0, holy ? holy->GetAmount() : 0);
     }
 
-    if (AscensionFreePick::Applies(ToPlayer()) && spellProto->GetFirstRankSpell()->Id == 6343)
+    if (AscensionFreePick::Applies(ToPlayer()) && ToPlayer()->MatchesSpellInteraction(spellProto->Id, 6343))
         if (Item* weapon = ToPlayer()->GetWeaponForAttack(BASE_ATTACK, true))
             if (weapon->GetTemplate()->InventoryType == INVTYPE_2HWEAPON)
                 DoneTotalMod *= 1.6f;
@@ -11244,7 +11245,18 @@ uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uin
         *agilityDamage *= petMystic;
 
     if (Player* modOwner = GetSpellModOwner())
-        modOwner->ApplyTargetedSpellModTrackingDamage(spellProto->Id, damagetype == DOT ? SPELLMOD_DOT : SPELLMOD_DAMAGE, tmpDamage, nullptr, false, agilityDamage, victim);
+    {
+        modOwner->ApplyTargetedSpellModTrackingDamage(spellProto->Id, damagetype == DOT ? SPELLMOD_DOT :
+            SPELLMOD_DAMAGE, tmpDamage, nullptr, false, agilityDamage, victim);
+        Spell const* cast = modOwner->m_spellModTakingSpell;
+        if (cast && cast->GetCaster() == this && cast->GetSpellInfo()->Id == spellProto->Id && damagetype != DOT)
+        {
+            float const dischargeMultiplier = Area52Thunderpaw::DischargeMultiplier(cast);
+            tmpDamage *= dischargeMultiplier;
+            if (agilityDamage)
+                *agilityDamage *= dischargeMultiplier;
+        }
+    }
     ApplyAscensionVictimDamageMods(spellProto, victim, tmpDamage);
 
     // Elemental Berserker's copied mask covers the repeated area helper only. Include the

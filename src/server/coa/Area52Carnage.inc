@@ -36,7 +36,7 @@ void Clear(Player* player)
 
 void Synchronize(Player* player)
 {
-    if (!player)
+    if (!player || !AscensionMysticEnchant::BuffSourcesReady(player))
         return;
     bool const equipped = Equipped(player);
     bool const trainedBear = player->HasActiveSpell(5487) || player->HasActiveSpell(9634);

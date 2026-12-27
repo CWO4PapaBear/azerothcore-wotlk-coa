@@ -9,7 +9,7 @@ def block(text,signature):
 unit=(root/'src/server/game/Entities/Unit/Unit.cpp').read_text();start=unit.index('    SpellBonusEntry consecratedGroundBonus{};');end=unit.index('    if (bonus)',start);a=unit.index('    if (apCoeff > 0)',end)
 ap=unit[end:a]+block(unit,'    if (apCoeff > 0)')
 sp=unit[unit.index('        float contribution = DoneAdvertisedBenefit * coeff * factorMod;',a):unit.index('        DoneTotal += int32(contribution);',a)+len('        DoneTotal += int32(contribution);')]
-a=unit.index('    if (AscensionFreePick::Applies(ToPlayer()) && spellProto->GetFirstRankSpell()->Id == 6343)');b=unit.index('\n\n',a);twohand=unit[a:b]
+a=unit.index('    if (AscensionFreePick::Applies(ToPlayer()) && ToPlayer()->MatchesSpellInteraction(spellProto->Id, 6343))');b=unit.index('\n\n',a);twohand=unit[a:b]
 effects=block((root/'src/server/game/Spells/SpellEffects.cpp').read_text(),'void Spell::EffectSchoolDMG(')
 a=effects.index('case SPELLFAMILY_WARRIOR:');b=effects.index('case SPELLFAMILY_WARLOCK:',a);warrior=effects[a:b]
 hero=(root/'src/server/coa/AscensionHeroWarrior.cpp').read_text();contracts=block(hero,'void ApplyAscensionHeroWarriorContracts(')
@@ -47,7 +47,7 @@ struct Effect{uint32 Effect=0,ApplyAuraName=0;int32 BasePoints=0;float BonusMult
 struct SpellInfo{uint32 Id=0,SpellFamilyName=4,category=0,school=1,BaseLevel=0;int DmgClass=3,EquippedItemClass=-1;uint32 EquippedItemInventoryTypeMask=0,SpellLevel=0,MaxLevel=0;bool IgnoreSpellLevelPenalty=false;std::array<uint32,3>SpellFamilyFlags{};std::array<Effect,3>Effects{};SpellInfo const*first=nullptr;bool UseRangedAttackPowerForDamage=false;bool IsRangedWeaponSpell()const{return false;}SpellInfo const*GetFirstRankSpell()const{return first?first:this;}uint32 GetCategory()const{return category;}uint32 GetSchoolMask()const{return school;}};
 struct SpellBonusEntry{float direct_damage=0,dot_damage=0,ap_bonus=0,ap_dot_bonus=0;};
 struct Manager{using SpellBonusMap=std::map<uint32,SpellBonusEntry>;SpellBonusMap mSpellBonusMap;std::map<uint32,uint32>roots;uint32 GetFirstSpellInChain(uint32 id)const{auto i=roots.find(id);return i==roots.end()?id:i->second;}SpellBonusEntry const*GetSpellBonusData(uint32)const;}manager,*sSpellMgr=&manager;
-struct Unit;namespace AscensionFreePick{bool Applies(Unit const*);bool Enabled(){return true;}float AgilityAttackPower(Unit const*,bool){return 0;}}
+struct Unit;using Player=Unit;namespace AscensionFreePick{bool Applies(Unit const*);bool Enabled(){return true;}float AgilityAttackPower(Unit const*,bool){return 0;}}
 namespace AscensionBattlegroundCombat{float StatTermAttackPower(void const*,void const*,unsigned,int,float value){return value;}}
 float ApplyAscensionCoefficientMods(void const*,bool,bool,float value){return value;}float GetSpellAttackPowerCoefficientFlatBonus(SpellInfo const*){return 0;}
 float& AddPct(float& value,float pct){value*=1+pct/100.f;return value;}
@@ -55,7 +55,7 @@ float CalculatePct(float value,int pct){return value*pct/100.f;}void ApplyPct(in
 struct ItemTemplate{uint32 InventoryType=17;};struct Item{ItemTemplate info;ItemTemplate const*GetTemplate()const{return &info;}};
 struct Unit{
  using AuraEffectList=std::vector<AuraEffect const*>;AuraEffectList empty;bool area=true,player=true,hasMain=true;uint32 level=80;float ap=0,sp=0;Item weapon;
- Unit*ToPlayer(){return player?this:nullptr;}bool IsPlayer()const{return player;}uint32 GetLevel()const{return level;}
+ bool MatchesSpellInteraction(uint32 id,uint32 original)const{return original==6343&&(id==6343||(id>=92806&&id<=92814));}Unit*ToPlayer(){return player?this:nullptr;}bool IsPlayer()const{return player;}uint32 GetLevel()const{return level;}
  int GetTotalAuraModifier(int)const{return 0;}template<class F>int GetTotalAuraModifier(int,F const&)const{return 0;}
  AuraEffectList const&GetAuraEffectsByType(int)const{return empty;}int GetTotalAuraModifierByMiscMask(int,uint32)const{return 0;}
  float GetTotalAttackPowerValue(int)const{return ap;}bool HasAura(uint32)const{return false;}bool HasAuraOrTwin(uint32)const{return false;}AuraEffect const*GetAuraEffect(uint32,int)const{return nullptr;}
@@ -108,11 +108,25 @@ for entry in queue:
    assert abs(amplitude-.6)<.000001 and r[104]==3
    setup+=f"{{float multiplier[1]={{{amplitude}f}},m_damageMultipliers[1]={{1.f}};unsigned i=0;int m_damage=1000;float m_area52AgilityCriticalDamage=0;for(int hop=0;hop<3;++hop){{m_damage=1000;@CHAIN@ assert(std::abs(m_damage-int(1000*std::pow(.6,hop)))<=1);}}}}"
   cases.append(setup+'}');count+=1
-spell=(root/'src/server/game/Spells/Spell.cpp').read_text();start=spell.index('                m_area52AgilityCriticalDamage *= m_damageMultipliers[i];');end=spell.index('                m_damageMultipliers[i] *= multiplier[i];',start)+len('                m_damageMultipliers[i] *= multiplier[i];')
-chain=spell[start:end]
-start=chain.index('                if (Player* player');end=chain.index('                m_damageMultipliers[i] *= multiplier[i];',start)
-chain=chain[:start]+chain[end:]
-cases=[case.replace('@CHAIN@',chain) for case in cases]
+spell=(root/'src/server/game/Spells/Spell.cpp').read_text()
+marker='                m_area52AgilityCriticalDamage *= m_damageMultipliers[i];'
+extra=''
+if marker in spell:
+ start=spell.index(marker);end=spell.index('                m_damageMultipliers[i] *= multiplier[i];',start)+len('                m_damageMultipliers[i] *= multiplier[i];')
+ chain=spell[start:end]
+ start=chain.index('                if (Player* player');end=chain.index('                m_damageMultipliers[i] *= multiplier[i];',start)
+ chain=chain[:start]+chain[end:]
+else:
+ start=spell.index('                float const damageMultiplier = Area52Thunderpaw::ForkedMultiplier(',spell.index('void Spell::DoAllEffectOnLaunchTarget('));end=spell.index('                    m_damageMultipliers[i] *= multiplier[i];',start)+len('                    m_damageMultipliers[i] *= multiplier[i];')
+ chain=spell[start:end]
+ start=chain.index('                if (Player* player');end=chain.index('                if (area52ForkedLightningDepths.empty())',start)
+ chain=chain[:start]+chain[end:]
+ chain=chain.replace('(this, targetInfo.targetGUID,','(&chainSpell, targetInfo.targetGUID,').replace('if (area52ForkedLightningDepths.empty())','if (chainSpell.area52ForkedLightningDepths.empty())')
+ native=block((root/'src/server/coa/Area52Thunderpaw.inc').read_text(),'float ForkedMultiplier(')
+ extra='using ObjectGuid=unsigned;struct Spell{std::map<ObjectGuid,unsigned> area52ForkedLightningDepths;};namespace Area52Thunderpaw{'+native+'}\n'
+ code=code.replace('struct SchoolSpell{',extra+'struct SchoolSpell{')
+ cases=[case.replace('unsigned i=0;int m_damage=1000;', 'Spell chainSpell;struct{unsigned targetGUID=1;}targetInfo;unsigned i=0;int m_damage=1000;') for case in cases]
+cases=[case.replace('@CHAIN@',chain+'\n') for case in cases]
 code=code.replace('@BONUSES@','\n'.join(bonuses)).replace('@ROOTS@',roots).replace('@RECORDS@','\n'.join(cases))
 with tempfile.TemporaryDirectory() as tmp:
  p=Path(tmp);(p/'check.cpp').write_text(code)

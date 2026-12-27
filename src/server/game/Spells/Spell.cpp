@@ -1,3 +1,4 @@
+#include "../../coa/Area52Thunderpaw.h"
 #include "../../coa/Area52MysticRealm.h"
 #include "../../coa/Area52TrickShots.h"
 #include "../../coa/Area52WalletInventory.h"
@@ -2314,6 +2315,10 @@ void Spell::SearchChainTargets(std::list<WorldObject*>& targets, uint32 chainTar
     if (!isBouncingFar)
         tempTargets.remove_if([this](WorldObject* target) { return !m_caster->HasInArc(static_cast<float>(M_PI), target); });
 
+    if (!isChainHeal && Area52Thunderpaw::SelectForkedTargets(this, targets, tempTargets,
+        target, chainTargets, jumpRadius))
+        return;
+
     while (chainTargets)
     {
         // try to get unit for next chain jump
@@ -3031,6 +3036,11 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
                     caster->ToPlayer()->MatchesSpellInteraction(m_spellInfo->Id, 20647));
             std::optional<uint32> damageForHealthLeech;
             caster->DealSpellDamage(&damageInfo, true, this, &scriptDamageResult, &damageForHealthLeech);
+            if (!damageInfo.reflected)
+            {
+                Area52Thunderpaw::GenerateVolatileDischarge(caster, unitTarget, m_spellInfo, scriptDamageResult);
+                Area52Thunderpaw::EmpoweredHit(caster, unitTarget, m_spellInfo, scriptDamageResult);
+            }
             m_scriptHealthLeechDamage = damageForHealthLeech.value_or(
                 std::min(scriptDamageResult, healthBeforeDamage));
             if (area52ExecuteCapstone && scriptDamageResult)
@@ -4411,6 +4421,7 @@ void Spell::_cast(bool skipCheck)
         m_caster->RemoveAurasDueToSpell(965983);
 
     CallScriptAfterCastHandlers();
+    Area52Thunderpaw::EmpoweredAfterCast(this);
 
     if (modOwner)
         modOwner->SetSpellModTakingSpell(this, false);
@@ -9262,14 +9273,17 @@ void Spell::DoAllEffectOnLaunchTarget(TargetInfo& targetInfo, float* multiplier)
 
             if (m_applyMultiplierMask & (1 << i))
             {
-                m_area52AgilityCriticalDamage *= m_damageMultipliers[i];
-                m_damage = int32(m_damage * m_damageMultipliers[i]);
+                float const damageMultiplier = Area52Thunderpaw::ForkedMultiplier(this, targetInfo.targetGUID,
+                    m_damageMultipliers[i], multiplier[i]);
+                m_area52AgilityCriticalDamage *= damageMultiplier;
+                m_damage = int32(m_damage * damageMultiplier);
                 if (Player* player = m_originalCaster ? m_originalCaster->ToPlayer() : nullptr;
                     m_damageBeforeTakenMods > 0 && AscensionFreePick::Applies(player) &&
                     (player->MatchesSpellInteraction(m_spellInfo->Id, 403) ||
                         player->MatchesSpellInteraction(m_spellInfo->Id, 421)))
-                    m_damageBeforeTakenMods = int32(m_damageBeforeTakenMods * m_damageMultipliers[i]);
-                m_damageMultipliers[i] *= multiplier[i];
+                    m_damageBeforeTakenMods = int32(m_damageBeforeTakenMods * damageMultiplier);
+                if (area52ForkedLightningDepths.empty())
+                    m_damageMultipliers[i] *= multiplier[i];
             }
             if (m_damage > 0)
                 targetInfo.area52AgilityCriticalDamage += m_area52AgilityCriticalDamage;
@@ -9439,6 +9453,9 @@ void Spell::SetSpellValue(SpellValueMod mod, int32 value)
 {
     switch (mod)
     {
+        case SPELLVALUE_AREA52_VOLATILE_DISCHARGE_SNAPSHOT:
+            SetScriptValue(92832, uint64(std::clamp(value, 0, 6)));
+            break;
         case SPELLVALUE_AREA52_ARCANE_BLAST_SNAPSHOT:
             SetScriptValue(Area52ArcaneBlast::SnapshotKey, uint64(std::max(0, value)));
             break;

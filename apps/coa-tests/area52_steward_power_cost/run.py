@@ -28,6 +28,7 @@ struct Manager{uint32 GetFirstSpellInChain(uint32 id){return id;}}manager;Manage
 struct SpellInfo;namespace AscensionMysticEnchant{float NonstackingCostCorrection(Unit const*,int){return 0;}}namespace AscensionFreePick{bool Applies(Player const*){return false;}int ApplyAgileStrikes(Unit const*,SpellInfo const*,int n){return n;}}bool Area52SpiritHealing(SpellInfo const*,Player const*,Spell*){return false;}
 struct Timing{int CastTime=0;};
 struct SpellInfo{uint32 Id=0,AttributesEx=0,AttributesEx4=0,AttributesEx3=0,SpellFamilyName=3,SpellLevel=1;int PowerType=0,ManaCost=0,ManaCostPercentage=0;bool UsesMaxManaForCost=false,channel=false;Timing const* CastTimeEntry=nullptr;bool IsChanneled()const{return channel;}bool HasAttribute(int)const{return false;}int32 CalcPowerCost(Unit const*,SpellSchoolMask,Spell*)const;};
+namespace Area52Thunderpaw{float NonManaCostCorrection(Unit const*,SpellInfo const*){return 0;}}
 @FUNCTION@
 void Run(uint32 id,int flat,int percent,bool channel){Player p;SpellInfo i;i.Id=id;i.ManaCost=flat;i.ManaCostPercentage=percent;i.channel=channel;int expected=flat+20*percent;assert(i.CalcPowerCost(&p,64,nullptr)==expected);p.flat=10;assert(i.CalcPowerCost(&p,64,nullptr)==expected+10);p.pct=-.5f;assert(i.CalcPowerCost(&p,64,nullptr)==int((expected+10)*.5f));p.flat=0;p.pct=0;p.instant=50;if(channel)assert(i.CalcPowerCost(&p,64,nullptr)==expected);p.pct=-2;assert(i.CalcPowerCost(&p,64,nullptr)==0);}
 int main(){@CASES@}

@@ -135,6 +135,18 @@ public:
             case 30289:
                 info->Effects[EFFECT_0].SpellClassMask[2] |= 256;
                 break;
+            case 16942:
+            case 16943:
+            case 16944:
+                info->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_MOD_CRIT_PCT;
+                info->Effects[EFFECT_0].MiscValue = 0;
+                break;
+            case 17003:
+            case 17004:
+            case 17005:
+                info->Effects[EFFECT_1].ApplyAuraName = SPELL_AURA_DUMMY;
+                info->Effects[EFFECT_2].ApplyAuraName = SPELL_AURA_DUMMY;
+                break;
             case 33589:
             case 33590:
             case 33591:

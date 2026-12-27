@@ -409,6 +409,63 @@ bool SynchronizeImprovedTrueshot(Player* player, uint32 changingSpell, bool appl
     return changed;
 }
 
+static bool SynchronizeHeartOfWild(Player* player, uint32 removedAura)
+{
+    if (!Applies(player) || !player->IsInWorld())
+        return false;
+    auto activeForm = [&](uint32 original)
+    {
+        for (auto const& [spell, application] : player->GetAppliedAuras())
+            if (spell != removedAura && !application->GetRemoveMode() &&
+                application->GetBase()->GetCasterGUID() == player->GetGUID() &&
+                player->MatchesSpellInteraction(spell, original))
+                return true;
+        return false;
+    };
+    uint32 desired = 0;
+    if ((player->GetShapeshiftForm() == FORM_BEAR || player->GetShapeshiftForm() == FORM_DIREBEAR) &&
+        (activeForm(5487) || activeForm(9634)))
+        desired = 24899;
+    else if (player->GetShapeshiftForm() == FORM_CAT && activeForm(768))
+        desired = 24900;
+    AuraEffect const* talent = nullptr;
+    for (uint32 rank : {17003u, 17004u, 17005u})
+        if (rank != removedAura && player->HasAura(rank, player->GetGUID()) &&
+            CanLearnSpell(player, rank, false, true))
+            talent = player->GetAuraEffect(rank, EFFECT_0);
+    if (!talent)
+        desired = 0;
+    bool changed = false;
+    for (uint32 helper : {24899u, 24900u})
+    {
+        if (player->HasSpell(helper))
+            continue;
+        Aura* aura = player->GetAura(helper, player->GetGUID());
+        if (helper != desired)
+        {
+            if (aura)
+            {
+                player->RemoveAurasDueToSpell(helper, player->GetGUID());
+                changed = true;
+            }
+            continue;
+        }
+        int32 const amount = std::max(0, talent->GetSpellInfo()->Effects[helper == 24900 ?
+            EFFECT_1 : EFFECT_2].CalcValue(player));
+        if (!aura)
+        {
+            player->CastCustomSpell(player, helper, &amount, nullptr, nullptr, true, nullptr, talent);
+            changed = player->HasAura(helper, player->GetGUID()) || changed;
+        }
+        else if (AuraEffect* effect = aura->GetEffect(EFFECT_0); effect && effect->GetAmount() != amount)
+        {
+            effect->ChangeAmount(amount);
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 bool SynchronizeCarnageTalentHelpers(Player* player, uint32 removedAura)
 {
     if (!Applies(player) || !player->IsInWorld())
@@ -436,7 +493,7 @@ bool SynchronizeCarnageTalentHelpers(Player* player, uint32 removedAura)
     bool const tiger = activeBuff(5217);
     if (!enrage && !tiger)
         feralHelper = 0;
-    bool changed = false;
+    bool changed = SynchronizeHeartOfWild(player, removedAura);
     if (!player->HasSpell(62069))
         if (Aura* helper = player->GetAura(62069, player->GetGUID()))
             if (SpellInfo const* source = helper->GetTriggeredByAuraSpellInfo(); source &&
@@ -1429,7 +1486,7 @@ class area52_carnage_talent_helpers : public UnitScript
     static bool Relevant(Player const* player, uint32 spell)
     {
         uint32 const root = sSpellMgr->GetFirstSpellInChain(spell);
-        return root == 16947 || root == 16929 || root == 33853 ||
+        return root == 16947 || root == 16929 || root == 33853 || root == 17003 || root == 768 ||
             player->MatchesSpellInteraction(spell, 5217) || player->MatchesSpellInteraction(spell, 5229) ||
             player->MatchesSpellInteraction(spell, 5487) || player->MatchesSpellInteraction(spell, 9634);
     }

@@ -47,6 +47,7 @@ bool ResolveNative(std::uint32_t spell, std::map<std::uint32_t, SpellNode> const
 bool CollectionLoaded(Player* player);
 void RefreshEquipped(Player* player);
 bool DraftEquipmentReady(Player* player);
+bool ValidFeaturedEnchantLayout(std::vector<Area52Build::Enchant> const& enchants);
 bool CanApplyDraftEnchants(Player* player, std::vector<Area52Build::Enchant> const& enchants);
 bool ApplyDraftEnchants(Player* player, std::vector<Area52Build::Enchant> const& enchants);
 bool ClearDraftEnchants(Player* player);

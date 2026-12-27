@@ -102,6 +102,7 @@ namespace AscensionMysticEnchant { bool HasIndependentGrant(Player const*, std::
 #include "Area52BeastAndBlade.inc"
 #include "Area52ThunderSlam.inc"
 #include "Area52StormMystics.inc"
+#include "Area52Thunderpaw.inc"
 #include "Area52WrathPetEffects.h"
 #include "CellImpl.h"
 #include "GridNotifiersImpl.h"
@@ -167,6 +168,9 @@ struct State : DataMap::Base
     std::set<std::uint32_t> DraftEntitlement;
     std::set<std::uint32_t> Applied;
     std::uint64_t Generation = ++NextGeneration;
+    bool LoginSnapshot = false;
+    uint32 CollectionFallbackMs = 0;
+    bool CollectionDeferred = false;
     bool Loaded = false;
     bool Busy = false;
 };
@@ -323,8 +327,10 @@ void SendSlots(Player* player)
     SendPresets(player);
 }
 
-void SendKnown(Player* player, State const& state)
+void SendKnown(Player* player, State& state)
 {
+    state.CollectionDeferred = false;
+    state.CollectionFallbackMs = 0;
     WorldPacket packet(0x5F9, 4 + 4 * state.Known.size());
     packet << std::uint32_t(state.Known.size());
     for (auto spell : state.Known)
@@ -337,6 +343,21 @@ void SendResult(Player* player, std::uint16_t opcode, char const* result)
     WorldPacket packet(opcode, 64);
     packet << result;
     player->GetSession()->SendPacket(&packet);
+}
+
+void InitialKnown(Player* player, State& state)
+{
+    if (state.Known.size() <= 128 || player->GetSession()->IsBot())
+        return SendKnown(player, state);
+    // Never change the authoritative set. A legacy client receives the full
+    // snapshot automatically unless it announces support for lazy loading.
+    State initial;
+    for (auto spell : ReadSlots(player))
+        if (spell && state.Known.contains(spell))
+            initial.Known.insert(spell);
+    SendKnown(player, initial);
+    state.CollectionDeferred = true;
+    state.CollectionFallbackMs = 20000;
 }
 
 bool NearAltar(Player* player)
@@ -388,6 +409,11 @@ void Synchronize(Player* player)
             if (spell && InvestmentMet(player, Data.BySpell.at(spell), false) &&
                 InvestmentMet(player, Data.BySpell.at(spell), true))
                 ++wanted[spell];
+    if (wanted.contains(81091))
+    {
+        wanted.erase(103030);
+        wanted.erase(81111);
+    }
     for (auto spell : state->Applied)
         if (!wanted.contains(spell))
             player->RemoveAurasDueToSpell(spell, player->GetGUID());
@@ -508,10 +534,34 @@ void Load(Player* player)
                             current->Applied.insert(spell);
             current->Loaded = true;
             current->Busy = false;
-            SendKnown(owner, *current);
+            InitialKnown(owner, *current);
             SendSlots(owner);
             Synchronize(owner);
         }));
+}
+
+void FinishMysticLogin(Player* player)
+{
+    if (!Applies(player))
+        return;
+    auto* state = player->CustomData.Get<State>(StateKey);
+    if (!state || !state->LoginSnapshot)
+    {
+        if (!state || !state->Loaded)
+            Load(player);
+        return;
+    }
+    state->LoginSnapshot = false;
+    if (state->Loaded || state->Busy)
+        return;
+    for (auto const& [spell, entry] : Data.BySpell)
+        if (auto const* aura = player->GetAura(spell, player->GetGUID()))
+            if (aura->GetCastItemGUID().IsEmpty())
+                state->Applied.insert(spell);
+    state->Loaded = true;
+    InitialKnown(player, *state);
+    SendSlots(player);
+    Synchronize(player);
 }
 
 bool CanChange(Player* player, State const* state)
@@ -1142,6 +1192,13 @@ void LoadConnections()
                 Connected.emplace(spell, 1);
             continue;
         }
+        if (spell == Area52Thunderpaw::Thunderstruck || spell == Area52Thunderpaw::Pound ||
+            spell == 81111 || spell == 997129)
+        {
+            if (Area52Thunderpaw::Supported(spell))
+                Connected.emplace(spell, spell == Area52Thunderpaw::Thunderstruck ? 3 : 1);
+            continue;
+        }
         if (spell == Area52ThunderSlam::Enchant)
         {
             if (HasArea52ThunderSlamHandlers())
@@ -1570,9 +1627,31 @@ bool ReorderEnchants(Player* player, std::string_view payload)
 std::mutex ReorderLock;
 std::map<ObjectGuid, std::string> ReorderRequests;
 
-void ProcessReorderRequest(Player* player)
+std::map<ObjectGuid, bool> CollectionRequests;
+
+void ProcessReorderRequest(Player* player, uint32 diff)
 {
     std::string payload;
+    bool requested = false, capable = false;
+    {
+        std::lock_guard lock(ReorderLock);
+        auto req = CollectionRequests.find(player->GetGUID());
+        if (req != CollectionRequests.end())
+        {
+            capable = true;
+            requested = req->second;
+            CollectionRequests.erase(req);
+        }
+    }
+    if (auto state = player->CustomData.Get<State>(StateKey); state && state->CollectionDeferred)
+    {
+        if (capable)
+            state->CollectionFallbackMs = 0;
+        if (requested || (state->CollectionFallbackMs && diff >= state->CollectionFallbackMs))
+            SendKnown(player, *state);
+        else if (state->CollectionFallbackMs)
+            state->CollectionFallbackMs -= diff;
+    }
     {
         std::lock_guard lock(ReorderLock);
         auto found = ReorderRequests.find(player->GetGUID());
@@ -1602,6 +1681,11 @@ public:
         if (receiver != player || !Applies(player) || message.size() > 247)
             return false;
         std::lock_guard lock(ReorderLock);
+        if (message == "A52MES\tlazy1" || message == "A52MES\tknown1")
+        {
+            CollectionRequests[player->GetGUID()] |= message.ends_with("known1");
+            return false;
+        }
         ReorderRequests.try_emplace(player->GetGUID(), message.substr(7));
         return false;
     }
@@ -1648,7 +1732,7 @@ public:
     }
     void OnPlayerLogin(Player* player) override
     {
-        Load(player);
+        FinishMysticLogin(player);
         RefreshArea52MarksmanTalentHelpers(player);
         if (Applies(player))
         {
@@ -1656,10 +1740,10 @@ public:
             SendSpecLinks(player);
         }
     }
-    void OnPlayerUpdate(Player* player, uint32) override
+    void OnPlayerUpdate(Player* player, uint32 diff) override
     {
         Area52Shadowseer::Synchronize(player);
-        ProcessReorderRequest(player);
+        ProcessReorderRequest(player, diff);
         ProcessScrollRequests(player);
         ClearInvalidDefiasBuffs(player);
         Area52Steward::Synchronize(player);
@@ -1685,6 +1769,7 @@ public:
         {
             std::lock_guard lock(ReorderLock);
             ReorderRequests.erase(player->GetGUID());
+            CollectionRequests.erase(player->GetGUID());
         }
         std::lock_guard<std::mutex> lock(ScrollRequestLock);
         ScrollRequests.erase(player->GetGUID());
@@ -1866,6 +1951,10 @@ void SetGrantedSpell(Player* player, std::uint32_t enchant, std::uint32_t spell,
         return;
     auto const it = player->GetSpellMap().find(spell);
     bool const temporary = it != player->GetSpellMap().end() && it->second->State == PLAYERSPELL_TEMPORARY;
+    // Repeated reconciliation must still restore missing spells and migrate temporary grants.
+    if (enabled && existing && existing->size() == 2 && (*existing)[1].value == enchant &&
+        !temporary && player->HasSpell(spell))
+        return;
     bool const preserve = existing && !existing->empty() ? (*existing)[0].value == 2 : player->HasSpell(spell) && !temporary;
     std::size_t const oldSize = existing ? existing->size() : 0;
     player->UpdatePlayerSetting(source, 0, preserve ? 2 : 1);
@@ -1973,6 +2062,22 @@ bool ApplyBuildEnchants(Player* player, std::vector<Area52Build::Enchant> const&
     state->DraftEntitlement.clear();
     state->DraftResolved = true;
     return true;
+}
+
+bool ValidFeaturedEnchantLayout(std::vector<Area52Build::Enchant> const& enchants)
+{
+    Slots slots{};
+    std::set<std::uint32_t> planned;
+    std::size_t next = 0;
+    for (auto const& enchant : enchants)
+    {
+        if (!enchant.Stacks || enchant.Stacks > slots.size() - next || !planned.insert(enchant.Id).second)
+            return false;
+        for (std::uint32_t i = 0; i < enchant.Stacks; ++i)
+            slots[next++] = enchant.Id;
+    }
+    // Validate the plan independently of the editor's level and personal collection.
+    return ArrangeSlots(Data, slots) && ValidateSlots(Data, slots, 80, planned, Connected);
 }
 
 bool CanApplyDraftEnchants(Player* player, std::vector<Area52Build::Enchant> const& enchants)
@@ -3129,6 +3234,10 @@ void AddSC_AscensionMysticEnchant()
     AscensionCompatOpcodes::Claim(0x60F, Handle);
     AscensionCompatOpcodes::Claim(0x617, Handle);
     RegisterAscensionClientConfig(ClientConfig);
+    new Area52Thunderpaw::Damage();
+    new Area52Thunderpaw::TalentLifecycle();
+    RegisterSpellScript(aura_area52_thunderpaw_empowered_talent);
+    RegisterSpellScript(aura_area52_thunderpaw_electrified);
     new area52_carnage_metadata();
     new area52_carnage_casts();
     new area52_carnage_units();
@@ -3155,14 +3264,20 @@ void RestoreArea52MysticSpellsForLogin(Player* player, PreparedQueryResult resul
     using namespace AscensionMysticEnchant;
     if (!Applies(player))
         return;
-    std::set<std::uint32_t> known;
+    auto* login = player->CustomData.GetDefault<State>(StateKey);
+    auto& known = login->Known;
+    known.clear();
     if (result)
         do
         {
-            known.insert(result->Fetch()[0].Get<std::uint32_t>());
+            auto const id = result->Fetch()[0].Get<std::uint32_t>();
+            if (Data.BySpell.contains(id))
+                known.insert(id);
         } while (result->NextRow());
     auto const slots = ReadSlots(player);
     AddTestAccess(player, known);
+    // The login holder has already read this account. Defer world state until OnPlayerLogin.
+    login->LoginSnapshot = true;
     if (!ValidateSlots(Data, slots, player->GetLevel(), known, Connected))
         return;
     for (auto const& grant : SpellGrants)
@@ -3179,7 +3294,11 @@ void RestoreArea52MysticSpellsForLogin(Player* player, PreparedQueryResult resul
                 GrantRequirementMet(player, grant.Requires) &&
                 (grant.Enchant != 978236 || (sSpellMgr->GetSpellInfo(grant.Spell) &&
                     sSpellMgr->GetSpellInfo(grant.Spell)->SpellLevel <= player->GetLevel())))
+            {
                 SetGrantedSpell(player, grant.Enchant, grant.Spell, true);
+                if (grant.Enchant == Area52Locust::Locust && grant.Spell == Area52Locust::LocustShot)
+                    Area52Locust::RestoreShotMapping(player);
+            }
         }
     constexpr std::array<std::uint32_t, 6> spellGrantingEnchants = {81116, 92580, 926573, 954081, 978217, 983240};
     for (auto enchant : spellGrantingEnchants)

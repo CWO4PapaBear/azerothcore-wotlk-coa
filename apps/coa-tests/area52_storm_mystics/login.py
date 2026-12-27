@@ -19,7 +19,7 @@ base = root / 'apps/coa-tests/area52_steward_empowerment/lifecycle.cpp'
 code = base.read_text().split('int main()')[0]
 code = code.replace('#include <map>', '#include <algorithm>\n#include <map>\n#include <memory>\n#include <functional>\n#include <vector>')
 pre, post = (task / 'login-support.cpp').read_text().split('@BASE@')
-code = code.replace('struct State {bool Loaded=true,DraftResolved=true;std::set<uint32> Applied;};', 'struct State {bool Loaded=false,DraftResolved=true,Busy=false;uint32 Generation=1;std::set<uint32> Applied,Known;};')
+code = code.replace('struct State {bool Loaded=true,DraftResolved=true;std::set<uint32> Applied;};', 'struct State {bool Loaded=false,DraftResolved=true,Busy=false,CollectionDeferred=false;uint32 Generation=1,CollectionFallbackMs=0;std::set<uint32> Applied,Known;};')
 code = code.replace('struct Aura{', 'struct ItemGuid{bool empty=true;bool IsEmpty()const{return empty;}};struct Aura{bool item=false;ItemGuid GetCastItemGUID()const{return {!item};}')
 code = code.replace('template<class T>T* Get(char const*){return &state;}', 'template<class T>T* Get(char const*){return &state;}template<class T>T* GetDefault(char const*){return &state;}')
 code = code.replace('struct Player{', 'struct Player{WorldSession session;Player(){session.owner=this;}WorldSession* GetSession(){return &session;}uint32 guid=1;')
@@ -31,7 +31,8 @@ wrapper = (task / 'login-wrapper.cpp').read_text()
 sync = extract(native, 'void Synchronize(Player* player)')
 assert sync.index('RefreshEpicReplacements(player);') < sync.index('Area52StormMystics::Synchronize(player);') < sync.index('AscensionFreePick::SynchronizeSharedTalentBuffs(player);')
 code = code.replace('SYNCHRONIZE', wrapper + sync + '\n')
-post = post.replace('@LOAD@', extract(native, 'void Load(Player* player)'))
+post = post.replace('@LOAD@', extract(native, 'void InitialKnown(Player* player, State& state)') + '\n' + extract(native, 'void Load(Player* player)'))
+pre = pre.replace('struct WorldSession{', 'struct WorldSession{bool IsBot()const{return false;}')
 point = code.index('struct State ')
 code = code[:point] + pre + code[point:] + post
 code=code.replace('void Synchronize(Player* player)', 'namespace Area52Carnage {void Synchronize(Player*) {}}\nnamespace Area52Ursoc {void Synchronize(Player*) {}}\nvoid Synchronize(Player* player)',1)

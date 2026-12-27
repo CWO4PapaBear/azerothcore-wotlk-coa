@@ -110,6 +110,7 @@
     "src/server/coa/Area52SupplementalSpellMods.h",
     "src/server/coa/Area52TemporaryPhysicalDamage.h",
     "src/server/coa/Area52TesterSupplies.cpp",
+    "src/server/coa/Area52Thunderpaw.h",
     "src/server/coa/Area52TrickShots.h",
     "src/server/coa/Area52VanityPurchase.h",
     "src/server/coa/Area52VeiledShadows.h",
