@@ -132,7 +132,7 @@ def check_data(header, catalog, replacement_header, dbc, trainer):
         assert "Teaches" in description and f"@s:{child}:0@" in description, parent
         assert not rows[child][4] & 64, f"{child} is a passive, not an active taught ability"
         assert 36 not in row[71:74], f"{parent} already has native LEARN_SPELL"
-    assert "dual wield" in text(rows[92114][170])
+    assert (20, 99, 10, 92114, 674) in entries
     assert rows[674][71:74] == (40, 0, 0) and rows[674][4] & 64
     for _, parent, original, ranks in replacements:
         root = rows[ranks[0][0]]
