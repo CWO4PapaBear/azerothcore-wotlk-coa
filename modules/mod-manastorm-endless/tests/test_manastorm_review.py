@@ -337,6 +337,22 @@ struct ManastormMgr {
     static ManastormMgr& Instance() { static ManastormMgr manager; return manager; }
     ManastormRun const* GetRunFor(Player const*) const { return run; }
     bool IsPlayerInUsableEndlessStage(Player const*) const { return run != nullptr; }
+    SpellCastResult CheckGadgetCast(Player* player, uint32 spellId, bool isLoadoutGadget) const {
+        if (!player || !run)
+            return SPELL_FAILED_NOT_HERE;
+        if (run->GetState() != ManastormRunState::Preparing &&
+            run->GetState() != ManastormRunState::Active &&
+            run->GetState() != ManastormRunState::StageComplete)
+            return SPELL_FAILED_NOT_HERE;
+        if (player->GetMapId() != run->GetSegment().MapId ||
+            player->GetInstanceId() != run->GetInstanceId())
+            return SPELL_FAILED_NOT_HERE;
+        if (!isLoadoutGadget)
+            return SPELL_CAST_OK;
+        return run->IsGadgetEquipped(player->GetGUID().GetCounter(), spellId)
+            ? SPELL_CAST_OK
+            : SPELL_FAILED_NOT_READY;
+    }
 };
 struct AllSpellScript {
     virtual ~AllSpellScript() = default;
@@ -357,7 +373,7 @@ int main() {
     for (bool enabled : {false, true}) {
         ManastormModuleConfig::enabled = enabled;
         ManastormMgr::Instance().run = nullptr;
-        for (uint32 spell : {991539u, 293498u, 991881u, 293526u, 93430u, 293436u, 992090u})
+        for (uint32 spell : {991539u, 293498u, 991881u, 293526u, 93430u, 293436u, 992090u, 93429u, 293514u})
             assert(Cast(spell) == SPELL_FAILED_NOT_HERE);
         assert(Cast(93467) == SPELL_CAST_OK);
         assert(Cast(304286) == SPELL_CAST_OK);
@@ -367,8 +383,11 @@ int main() {
         assert(Cast(991539) == SPELL_CAST_OK);
         assert(Cast(991881) == SPELL_FAILED_NOT_READY);
         assert(Cast(992090) == SPELL_CAST_OK);
+        assert(Cast(93429) == SPELL_CAST_OK);
+        assert(Cast(293514) == SPELL_CAST_OK);
         run.state = ManastormRunState::Finished;
         assert(Cast(991539) == SPELL_FAILED_NOT_HERE);
+        assert(Cast(93429) == SPELL_FAILED_NOT_HERE);
     }
 }
 """

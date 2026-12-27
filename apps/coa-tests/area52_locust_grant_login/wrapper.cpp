@@ -13,3 +13,12 @@ bool GrantRankDue(bool first,bool known,uint32 level,uint32 playerLevel){return 
 void SetGrantedSpell(Player* p,uint32,uint32 spell,bool enabled){if(enabled)p->known.insert(spell);else p->known.erase(spell);}
 void RefreshEpicReplacements(Player* p){p->replacementsReady=true;}
 namespace AscensionFreePick{void SynchronizeSharedTalentBuffs(Player* p){assert(p->CustomData.state.Loaded&&p->replacementsReady);++p->sharedCalls;p->replacementsReady=false;}}
+namespace Area52BeastAndBlade{void Synchronize(Player*){}}
+namespace Area52ThunderSlam{void Synchronize(Player*){}}
+namespace Area52StormMystics{void Synchronize(Player*){}}
+namespace Area52UnrelentingWrath{void Synchronize(Player*){}}
+namespace Area52BeastCleave{void Synchronize(Player*){}}
+namespace Area52HunterEpics{void Synchronize(Player*){}}
+namespace Area52PetMystics{void Synchronize(Player*){}}
+namespace Area52Carnage{void Synchronize(Player*){}}
+namespace Area52Ursoc{void Synchronize(Player*){}}

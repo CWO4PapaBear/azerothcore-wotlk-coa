@@ -295,7 +295,8 @@ class spell_hero_warrior_victory_rush : public SpellScript
 
     bool Load() override
     {
-        return GetSpellInfo()->Id == VICTORY_RUSH;
+        Player const* player = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
+        return GetSpellInfo()->Id == VICTORY_RUSH && !AscensionFreePick::Applies(player);
     }
 
     void HandleDamage(SpellEffIndex effIndex)

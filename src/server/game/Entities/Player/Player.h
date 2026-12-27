@@ -45,6 +45,7 @@
 #include "WorldSession.h"
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 struct CreatureTemplate;
@@ -1086,9 +1087,14 @@ struct PendingSpellCastRequest
     WorldPacket requestPacket;
     bool isItem = false;
     bool cancelInProgress = false;
+    uint8 castCount = 0;
+    uint32 clientSpellId = 0;
+    ObjectGuid itemGuid;
 
-    PendingSpellCastRequest(uint32 spellId, uint32 category, WorldPacket&& packet, bool item = false, bool cancel = false)
-        : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item) , cancelInProgress(cancel) {}
+    PendingSpellCastRequest(uint32 spellId, uint32 category, WorldPacket&& packet, bool item = false, bool cancel = false,
+        uint8 castCount = 0, uint32 clientSpellId = 0, ObjectGuid itemGuid = ObjectGuid::Empty)
+        : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item), cancelInProgress(cancel),
+          castCount(castCount), clientSpellId(clientSpellId ? clientSpellId : spellId), itemGuid(itemGuid) {}
 };
 
 class Player : public Unit, public GridObject<Player>
@@ -1503,7 +1509,7 @@ public:
     bool SatisfyQuestBreadcrumb(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestNextChain(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestPrevChain(Quest const* qInfo, bool msg) const;
-    bool SatisfyQuestDay(Quest const* qInfo, bool msg) const;
+    bool SatisfyQuestDay(Quest const* qInfo, bool msg, bool allowRepeat = true) const;
     bool SatisfyQuestWeek(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestMonth(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestSeasonal(Quest const* qInfo, bool msg) const;
@@ -1535,6 +1541,13 @@ public:
     [[nodiscard]] uint16 GetQuestSlotCounter(uint16 slot, uint8 counter) const { return (uint16)(m_questLogSlots[slot].Counters >> (counter * 16)); }
     [[nodiscard]] uint32 GetQuestSlotTime(uint16 slot)    const { return m_questLogSlots[slot].Time; }
     [[nodiscard]] bool HasOverflowQuests() const { return m_questLogSlots.HasOverflow(); }
+    [[nodiscard]] bool IsQuestLogExtended() const { return m_questLogExtended; }
+    [[nodiscard]] uint16 GetClientQuestLogSlots() const;
+    [[nodiscard]] bool CanClientSwapQuestSlots(uint16 slot1, uint16 slot2) const;
+    void SetQuestLogExtended(bool extended, uint8 clientMaxSlots = MAX_QUEST_LOG_SIZE);
+    void MarkQuestSlotExtendedDirty(uint16 slot);
+    void FlushQuestLogExtended();
+    void SendQuestLogExtendedSnapshot();
     void SetQuestSlot(uint16 slot, uint32 quest_id, uint32 timer = 0);
     void SetQuestSlotCounter(uint16 slot, uint8 counter, uint16 count);
     void SetQuestSlotState(uint16 slot, uint32 state);
@@ -1738,7 +1751,8 @@ public:
     void SendProficiency(ItemClass itemClass, uint32 itemSubclassMask);
     void SendInitialSpells();
     void SendLearnPacket(uint32 spellId, bool learn, bool keepActionButtons = false);
-    bool addSpell(uint32 spellId, uint8 addSpecMask, bool updateActive, bool temporary = false, bool learnFromSkill = false);
+    bool addSpell(uint32 spellId, uint8 addSpecMask, bool updateActive, bool temporary = false,
+        bool learnFromSkill = false, bool announce = true);
     bool _addSpell(uint32 spellId, uint8 addSpecMask, bool temporary, bool learnFromSkill = false);
     void _learnSpell(uint32 spellId, bool temporary, bool learnFromSkill, bool announce);
     void learnSpell(uint32 spellId, bool temporary = false, bool learnFromSkill = false, bool announce = true);
@@ -1779,6 +1793,8 @@ public:
     void _removeTalentAurasAndSpells(uint32 spellId);
     void _addTalentAurasAndSpells(uint32 spellId);
     [[nodiscard]] bool HasTalent(uint32 spell_id, uint8 spec) const;
+    /// HasTalent that also matches a stock talent's twins and namesakes (SpellMgr::GetSpellAndRelatives)
+    [[nodiscard]] bool HasTalentOrTwin(uint32 spell_id, uint8 spec) const;
 
     [[nodiscard]] uint32 CalculateTalentsPoints() const;
     void SetBonusTalentCount(uint32 count) { m_extraBonusTalentCount = count; };
@@ -1823,19 +1839,31 @@ public:
 
     [[nodiscard]] PlayerSpellMap const& GetSpellMap() const { return m_spells; }
     PlayerSpellMap&       GetSpellMap()       { return m_spells; }
+    struct TemporarySpellReplacementChange
+    {
+        uint32 Original = 0;
+        uint32 Replacement = 0;
+        bool Redirect = true;
+        bool ClientSwap = true;
+    };
+
     // Transient action replacements; never written to character spell ownership.
     void SetTemporarySpellReplacement(uint32 original, uint32 replacement, bool redirect = true);
+    void SetTemporarySpellReplacements(std::vector<TemporarySpellReplacementChange> const& changes);
     [[nodiscard]] uint32 GetTemporarySpellReplacement(uint32 original) const;
+    [[nodiscard]] uint32 GetRegisteredTemporarySpellReplacement(uint32 original) const;
     [[nodiscard]] std::vector<uint32> GetSpellInteractionOrigins(uint32 spellId) const;
     GuidSet const& GetSoulHarvestTargets() const { return m_soulHarvestTargets; }
     void TrackSoulHarvestTarget(ObjectGuid guid) { m_soulHarvestTargets.insert(guid); }
     void ForgetSoulHarvestTarget(ObjectGuid guid) { m_soulHarvestTargets.erase(guid); }
     [[nodiscard]] bool MatchesSpellInteraction(uint32 spellId, uint32 original) const;
+    [[nodiscard]] uint32 GetClientShownSupersededSpell(uint32 superseded) const;
     // Replacement the server casts in place of a client request. Aliases published with `redirect = false`
     // keep the client-side swap but leave a request for the original spell alone (#6972).
     [[nodiscard]] uint32 GetCastReplacement(uint32 original) const;
     [[nodiscard]] uint32 GetSavedActionButtonSpell(uint32 action);
     [[nodiscard]] bool IsTemporarySpellReplacementStandIn(uint32 spellId) const;
+    [[nodiscard]] bool IsTemporarySpellReplacementServerOnly(uint32 original) const;
     [[nodiscard]] bool CanUseTwoHandWithShield(ItemTemplate const* main, ItemTemplate const* off) const;
     [[nodiscard]] float GetMeleeAbilityRangeBonus() const;
 
@@ -1862,6 +1890,8 @@ public:
     void RestoreSpellMods(Spell* spell, uint32 ownerAuraId = 0, Aura* aura = nullptr);
     void RestoreAllSpellMods(uint32 ownerAuraId = 0, Aura* aura = nullptr);
     static void ApplyModToSpell(SpellModifier* mod, Spell* spell);
+    // Ascension's school-change modifier: the school of the aura carrying it, or SPELL_SCHOOL_MASK_NONE
+    SpellSchoolMask GetAscensionSchoolOverride(SpellInfo const* spellInfo, Spell* spell);
     [[nodiscard]] static bool HasSpellModApplied(SpellModifier* mod, Spell* spell);
     void SetSpellModTakingSpell(Spell* spell, bool apply);
 
@@ -1929,6 +1959,36 @@ public:
     void SendInitialActionButtons() const { SendActionButtons(1); }
     void SendActionButtons(uint32 state) const;
     bool IsActionButtonDataValid(uint8 button, uint32 action, uint8 type);
+
+    class ActionButtonsBatchScope
+    {
+    public:
+        explicit ActionButtonsBatchScope(Player* player);
+        ~ActionButtonsBatchScope();
+        ActionButtonsBatchScope(ActionButtonsBatchScope const&) = delete;
+        ActionButtonsBatchScope& operator=(ActionButtonsBatchScope const&) = delete;
+
+    private:
+        Player* _player = nullptr;
+    };
+
+    void BeginActionButtonsBatch();
+    void EndActionButtonsBatch();
+    [[nodiscard]] bool IsActionButtonsBatchActive() const { return m_actionButtonsBatchDepth > 0; }
+    [[nodiscard]] uint32 ResolveActiveActionButtonSpell(uint32 spellId) const;
+    [[nodiscard]] uint32 ResolveClientActionButtonSpell(uint32 spellId) const;
+    bool RestoreDeferredActionButtons(bool finalize = false);
+    void ClearDeferredActionButtons(bool markDeleted = false);
+    [[nodiscard]] bool HasDeferredActionButtons() const { return !m_deferredActionButtons.empty(); }
+    void SetDeferActionButtonFinalization(bool defer) { m_deferActionButtonFinalization = defer; }
+    [[nodiscard]] bool IsActionButtonFinalizationDeferred() const { return m_deferActionButtonFinalization; }
+    [[nodiscard]] uint32 GetDeferredActionButtonPacked(uint8 button) const
+    {
+        auto itr = m_deferredActionButtons.find(button);
+        if (itr == m_deferredActionButtons.end())
+            return 0;
+        return itr->second.originalAction | (uint32(itr->second.type) << 24);
+    }
 
     PvPInfo pvpInfo;
     void UpdatePvPState();
@@ -2038,6 +2098,8 @@ public:
     {
         return subclass < MAX_ITEM_SUBCLASS_ARMOR ? m_itemArmorBySubclass[subclass] : 0.0f;
     }
+    [[nodiscard]] int32 GetEquippedGearHealth() const { return std::max<int32>(m_ascensionGearHealth, 0); }
+    [[nodiscard]] int32 GetEquippedGearBonusArmor() const { return std::max<int32>(m_ascensionGearBonusArmor, 0); }
     void UpdateMaxHealth() override;
     void UpdateMaxPower(Powers power) override;
     void ApplyFeralAPBonus(int32 amount, bool apply);
@@ -2053,6 +2115,7 @@ public:
     void UpdateAllRatings();
 
     void CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage, uint8 damageIndex) override;
+    void CalculateMinMaxDamageWithStatTerms(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage, uint8 damageIndex, AscensionBattlegroundBracketsPolicy::StatTermFactors const& statTerms);
 
     void UpdateDefenseBonusesMod();
     inline void RecalculateRating(CombatRating cr) { ApplyRatingMod(cr, 0, true);}
@@ -2211,6 +2274,50 @@ public:
         _scriptedPrivateOwner = owner.IsEmpty() ? GetGUID() : owner;
         _scriptedPrivateMembers = members;
         _scriptedPrivateMembers.insert(GetGUID());
+        _scriptedPrivateObserver = false;
+    }
+    // A game master who follows a player into an existing scripted private instance (.appear). The map
+    // admits the observer by this exact instance; the observer never joins the members its script tracks.
+    void PrepareScriptedPrivateObserver(uint32 mapId, uint32 instanceId, WorldLocation const& returnLocation,
+        ObjectGuid owner, bool databaseSpawns)
+    {
+        PrepareScriptedPrivateInstance(mapId, returnLocation, owner, {}, databaseSpawns);
+        _scriptedPrivateInstanceId = instanceId;
+        _scriptedPrivateObserver = true;
+    }
+    struct ScriptedPrivateObserverState
+    {
+        uint32 MapId = MAPID_INVALID;
+        uint32 InstanceId = 0;
+        WorldLocation Return;
+        ObjectGuid Owner;
+        bool DatabaseSpawns = false;
+    };
+    // The observed copy, put back when a later transfer is refused; empty while not observing.
+    Optional<ScriptedPrivateObserverState> GetScriptedPrivateObserverState() const
+    {
+        if (!_scriptedPrivateObserver)
+            return {};
+
+        return ScriptedPrivateObserverState{ _scriptedPrivateMapId, _scriptedPrivateInstanceId, _scriptedPrivateReturn,
+            _scriptedPrivateOwner, _scriptedPrivateDatabaseSpawns };
+    }
+    void RestoreScriptedPrivateObserver(Optional<ScriptedPrivateObserverState> const& state)
+    {
+        if (!state)
+        {
+            ClearScriptedPrivateInstance();
+            return;
+        }
+
+        PrepareScriptedPrivateObserver(state->MapId, state->InstanceId, state->Return, state->Owner,
+            state->DatabaseSpawns);
+    }
+    bool IsScriptedPrivateObserver() const { return _scriptedPrivateObserver; }
+    bool IsScriptedPrivateObserverOf(uint32 mapId, uint32 instanceId) const
+    {
+        return _scriptedPrivateObserver && instanceId &&
+            _scriptedPrivateMapId == mapId && _scriptedPrivateInstanceId == instanceId;
     }
     void SetScriptedPrivateInstanceId(uint32 id) { _scriptedPrivateInstanceId = id; }
     bool LoadsScriptedPrivateDatabaseSpawns() const { return _scriptedPrivateDatabaseSpawns; }
@@ -2226,6 +2333,7 @@ public:
         _scriptedPrivateInstanceId = 0;
         _scriptedPrivateOwner.Clear();
         _scriptedPrivateMembers.clear();
+        _scriptedPrivateObserver = false;
     }
     [[nodiscard]] bool IsBeingTeleported() const { return mSemaphoreTeleport_Near != 0 || mSemaphoreTeleport_Far != 0; }
     [[nodiscard]] bool IsBeingTeleportedNear() const { return mSemaphoreTeleport_Near != 0; }
@@ -2259,6 +2367,8 @@ public:
     bool isHonorOrXPTarget(Unit* victim) const;
 
     bool GetsRecruitAFriendBonus(bool forXP);
+    bool GetsRecruitAFriendXPBonus(PlayerXPSource xpSource);
+    [[nodiscard]] static uint32 RecruitAFriendBonusXP(uint32 xp) { return xp / 2; }
     uint8 GetGrantableLevels() const { return m_grantableLevels; }
     void SetGrantableLevels(uint8 val);
 
@@ -2373,6 +2483,8 @@ public:
     bool EnchantmentFitsRequirements(uint32 enchantmentcondition, int8 slot);
     void ToggleMetaGemsActive(uint8 exceptslot, bool apply);
     void CorrectMetaGemEnchants(uint8 slot, bool apply);
+    void ApplyEnchantmentInternal(Item* item, EnchantmentSlot slot, bool apply, bool apply_dur,
+        bool ignore_condition, bool notify);
     void InitDataForForm(bool reapplyMods = false);
 
     void ApplyItemEquipSpell(Item* item, bool apply, bool form_change = false);
@@ -2421,6 +2533,7 @@ public:
     BGData& GetBGData() { return m_bgData; }
     void SetBGData(BGData& bgdata) { m_bgData = bgdata; }
     [[nodiscard]] Battleground* GetBattleground(bool create = false) const;
+    [[nodiscard]] uint32 GetBattlegroundCreditMapId() const;
 
     [[nodiscard]] bool InBattlegroundQueue(bool ignoreArena = false) const;
     [[nodiscard]] bool IsDeserter() const { return HasAura(26013); }
@@ -2831,6 +2944,8 @@ public:
     PendingSpellCastRequest const* GetCastRequest(uint32 category) const;
     bool CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo);
     void ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* castRequest, bool isCancel = false);
+    void CancelSpellQueue();
+    void CancelSpellCastRequest(PendingSpellCastRequest const& request);
     bool CanRequestSpellCast(SpellInfo const* spellInfo);
 
 protected:
@@ -2887,7 +3002,12 @@ protected:
     SeasonalEventQuestMap m_seasonalquests;
     QuestLogSlots m_questLogSlots;
     bool m_questLogPromotionPending = false;
+    bool m_questLogExtended = false;
+    uint8 m_questLogExtendedClientSlots = MAX_QUEST_LOG_SIZE;
+    uint64 m_questLogExtendedDirty = 0;
+    uint16 m_questLogExtendedCapacity = 0;
     void MirrorQuestSlot(uint16 slot);
+    [[nodiscard]] uint8 QuestLogExtendedSize() const;
     uint16 MoveQuestToNativeLog(uint16 slot);
     void PinTimedQuestsToNativeLog();
 
@@ -2959,6 +3079,7 @@ protected:
     Difficulty _scriptedPrivateReturnRaidDifficulty = RAID_DIFFICULTY_10MAN_NORMAL;
     ObjectGuid _scriptedPrivateOwner;
     std::set<ObjectGuid> _scriptedPrivateMembers;
+    bool _scriptedPrivateObserver = false;
     void _SaveInstanceTimeRestrictions(CharacterDatabaseTransaction trans);
     void _SavePlayerSettings(CharacterDatabaseTransaction trans);
     void UpdateAdditionalSaves(uint32 p_time);
@@ -3018,6 +3139,7 @@ protected:
     std::map<uint32, uint32> m_temporarySpellReplacements;
     std::map<uint32, uint32> m_temporarySpellReplacementOrigins;
     std::map<uint32, uint8> m_temporarySpellReplacementKeepsCast; // aliases whose cast stays the original
+    std::unordered_set<uint32> m_temporarySpellReplacementServerOnly; // server map only, not client spellbook
     PlayerTalentMap m_talents;
     uint32 m_lastPotionId;                              // last used health/mana potion in combat, that block next potion use
 
@@ -3029,11 +3151,24 @@ protected:
     uint32 m_Glyphs[MAX_TALENT_SPECS][MAX_GLYPH_SLOT_INDEX];
 
     ActionButtonList m_actionButtons;
+    struct DeferredActionButton
+    {
+        uint32 originalAction = 0;
+        uint8 type = 0;
+    };
+    std::map<uint8, DeferredActionButton> m_deferredActionButtons;
+    bool m_deferActionButtonFinalization = false;
+    uint32 m_actionButtonsBatchDepth = 0;
+    bool m_actionButtonsBatchSentClear = false;
+    void SendActionButtonsNow(uint32 state) const;
+    [[nodiscard]] uint32 ResolveTemporaryReplacementOrigin(uint32 action) const;
 
     float m_auraBaseFlatMod[BASEMOD_END];
     float m_auraBasePctMod[BASEMOD_END];
     int32 m_baseRatingValue[MAX_COMBAT_RATING];
     std::array<float, MAX_ITEM_SUBCLASS_ARMOR> m_itemArmorBySubclass{};
+    int32 m_ascensionGearHealth = 0;
+    int32 m_ascensionGearBonusArmor = 0;
     float m_appliedRatingHaste[CR_HASTE_SPELL - CR_HASTE_MELEE + 1] = {};
     // Equipped Area 52 Rockbiter contributions, before applying the current path.
     int32 m_rockbiterAttackPower = 0;

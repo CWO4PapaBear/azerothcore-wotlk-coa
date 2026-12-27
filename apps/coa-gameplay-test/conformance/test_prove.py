@@ -506,6 +506,62 @@ class LedgerHookTests(unittest.TestCase):
             self.space.prove(annotate=ledger_coverage([claim(1, 'a')]))
 
 
+SOURCE_TEXT = 'Increases the Armor of party and raid members by $m1.'
+
+
+def promised_ledger():
+    return [{'spell': 7, 'clause': SOURCE_TEXT, 'labels': ['7 effect_value e0'], 'kind': 'claim'},
+            {'spell': 7, 'clause': 'Does not stack with similar effects.', 'labels': ['a'], 'kind': 'claim',
+             'promise_of': SOURCE_TEXT}]
+
+
+class PromiseOfRowTests(unittest.TestCase):
+    def setUp(self):
+        self.space = Workspace(self)
+        self.space.builds = [LEDGER_BUILD, LEDGER_BUILD]
+        self.space.statuses = [{'a': 'ok'}, {'a': 'ok'}]
+        patcher = mock.patch('profile.server_spell_dbc_sha256', return_value=LEDGER_SHA)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def rows(self, manifest):
+        return ledger_rows(promised_ledger())(manifest_with('a'))
+
+    def test_a_promise_row_whose_source_does_not_run_is_judged_with_the_source_words(self):
+        promises = []
+
+        def evidence(verdict, *args, **kwargs):
+            promises.append(kwargs.get('promise'))
+            return 'behaviour'
+
+        with mock.patch('coverage.verdict_evidence', side_effect=evidence):
+            self.assertEqual(self.space.prove(self.rows, enrich=ledger_evidence), OK_EXIT)
+        self.assertEqual(promises, [SOURCE_TEXT, SOURCE_TEXT])
+        self.assertEqual([(entry['clause'], entry['evidence'], entry['promise_of']) for entry in self.space.fragment()],
+                         [('Does not stack with similar effects.', 'behaviour', SOURCE_TEXT)])
+
+    def test_seeded_rows_without_the_promise_source_are_refused(self):
+        with mock.patch('prove_ledger.promise_sources', return_value=[]):
+            with self.assertRaisesRegex(ValueError, 'no earlier clause'):
+                self.space.prove(self.rows, enrich=ledger_evidence)
+
+    def test_a_source_that_runs_beside_its_promise_row_is_not_added_twice(self):
+        self.space.statuses = [{'a': 'ok', 'b': 'ok'}, {'a': 'ok', 'b': 'ok'}]
+        ledger = promised_ledger()
+        ledger[0]['labels'] = ['b']
+        rows = lambda manifest: ledger_rows(ledger)(manifest_with('a', 'b'))
+        self.assertEqual(self.space.prove(rows, enrich=ledger_evidence), OK_EXIT)
+        self.assertEqual([entry['clause'] for entry in self.space.fragment()],
+                         [SOURCE_TEXT, 'Does not stack with similar effects.'])
+        self.assertNotIn('promise_of', self.space.fragment()[0])
+
+    def test_a_ledger_whose_promise_names_no_earlier_clause_is_refused(self):
+        ledger = promised_ledger()
+        ledger[1]['promise_of'] = 'a clause the spell does not have'
+        with self.assertRaisesRegex(ValueError, 'no earlier clause'):
+            ledger_rows(ledger)
+
+
 def declared(spell, *claims):
     return {'spell': spell, 'clause': f'clause of {spell}', 'kind': 'claim',
             'claims': [{'claim': words, 'labels': list(labels)} for words, *labels in claims]}
@@ -573,10 +629,6 @@ class DeclaredClaimRowTests(unittest.TestCase):
                          [(1, 2), (1, 2)])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class HitRatioPilotTest(unittest.TestCase):
     def verdict(self, label, status='insufficient_trials', **detail):
         return Verdict(label, status, 19.0, 20.0, 18.0, 22.0, 'pilot', 'scenario', 1, 1, 'behaviour_hit_ratio',
@@ -613,8 +665,66 @@ class HitRatioPilotTest(unittest.TestCase):
         pilot.sized(Path('/tmp/out'), trials)
         self.assertEqual(calls[-1], (Path('/tmp/out'), {'a': 60, 'b': 111}))
 
+    def test_a_trial_floor_lifts_the_sized_count_and_stays_under_the_scenario_limit(self):
+        calls, make = self.made()
+        pilot = hit_ratio_pilot(['a', 'b', 'c'], make, make, pilot_trials=20, floors={'a': 47, 'b': 47})
+        trials, records = pilot.size([self.verdict('a', status='ok', sized_trials=5, trial_limit=83),
+                                      self.verdict('b', status='ok', sized_trials=5, trial_limit=40),
+                                      self.verdict('c', status='ok', sized_trials=5, trial_limit=83)])
+        self.assertEqual(trials, {'a': 47, 'b': 40, 'c': 20})
+        self.assertEqual([record.get('min_trials') for record in records], [47, 47, None])
+        self.assertEqual([record['capped'] for record in records], [False, True, False])
+
+    def test_trial_floors_come_from_hit_ratio_entries_with_trials_at_the_floor(self):
+        from pilot import trial_floors
+        entry = {'spell': 1, 'kind': 'hit_ratio', 'name': 'n', 'label_suffix': 'x', 'trials': 47, 'min_trials': 47}
+        self.assertEqual(list(trial_floors([entry, {**entry, 'min_trials': None, 'kind': 'metric_delta'}]).values()),
+                         [47])
+        for changes in ({'trials': 30}, {'min_trials': 19}, {'min_trials': True}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                trial_floors([{**entry, **changes}])
+
+    def test_a_kept_generated_sizing_beyond_one_scenario_is_capped_at_its_ceiling(self):
+        calls, make = self.made()
+        pilot = hit_ratio_pilot(['a', 'b', 'c', 'd'], make, make, pilot_trials=20, ceilings={'a': 37, 'b': 37, 'd': 50})
+        trials, records = pilot.size([self.verdict('a', status='alert'),
+                                      self.verdict('c', status='unmeasured'),
+                                      self.verdict('d', status='ok', sized_trials=80, trial_limit=50)])
+        self.assertEqual(trials, {'a': 37, 'b': 37, 'd': 50})
+        self.assertEqual([(record['trials'], record.get('capped')) for record in records],
+                         [(37, True), (37, True), (None, None), (50, True)])
+        self.assertIn('reads no interval', records[0]['reason'])
+        self.assertIn('exceed the 37 one scenario holds', records[0]['reason'])
+        self.assertIn('holds no verdict', records[1]['reason'])
+        self.assertIn('generated sizing kept', records[2]['reason'])
+
     def test_a_sized_count_below_the_pilot_keeps_the_pilot_trials(self):
         calls, make = self.made()
         pilot = hit_ratio_pilot(['a'], make, make, pilot_trials=20)
         trials, _ = pilot.size([self.verdict('a', status='ok', sized_trials=5, trial_limit=111)])
         self.assertEqual(trials, {'a': 20})
+
+    def test_the_pilot_sizes_hit_ratio_entries_only_including_their_rate_modes(self):
+        from behaviours import hit_ratio_entry_label
+        from pilot import sizable_labels
+        rate = {'spell': 1, 'kind': 'hit_ratio', 'label_suffix': 'crit', 'rate': 'critical', 'expected_points': 20}
+        banded = [{'spell': spell, 'kind': kind, 'label_suffix': 'band'} for spell, kind in (
+            (2, 'flat_chance_rate'), (3, 'stack_chance_rate'), (4, 'aura_keep_rate'), (5, 'cooldown_reset_rate'))]
+        self.assertEqual(sizable_labels([rate, *banded]), [hit_ratio_entry_label(rate)])
+
+    def test_a_sized_rate_half_width_is_tighter_than_half_the_band_and_judged_on_the_reading(self):
+        from bonus import Bonus, bonus_band, bonus_status, sized_trials
+        from procs import rate_band
+        for points in (20.0, 50.0, 80.0):
+            with self.subTest(points=points):
+                self.assertAlmostEqual(bonus_band(points), rate_band(points / 100) * 100)
+                pilot_half = 4 * bonus_band(points)
+                sized = sized_trials(Bonus(points, pilot_half, points, 20))
+                half = pilot_half * (20 / sized) ** 0.5
+                self.assertLessEqual(half, 0.4 * bonus_band(points) + 1e-9)
+                self.assertGreater(half, 0.39 * bonus_band(points))
+                self.assertEqual(bonus_status(Bonus(points + 0.9 * bonus_band(points), half, points, sized))[0], 'ok')
+
+
+if __name__ == '__main__':
+    unittest.main()

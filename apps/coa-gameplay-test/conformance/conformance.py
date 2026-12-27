@@ -4,30 +4,36 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import time
 from typing import Sequence
 
-from behaviours import behaviour_entries, behaviour_scenario, sized_behaviour
-from classes import CHARACTER_LEVEL, PROGRESSION_HEADER, ClassSpell, class_spells
-from compare import (ALERTS_FILE, LEVERS_FILE, REPORT_FILE, STATUSES, VERDICTS_FILE, BuildMismatch, ScenarioDrift,
-                     evaluate, literal_values, write_levers, write_outputs)
+from behaviours import (behaviour_entries, behaviour_scenario, generated_trial_ceiling, hit_ratio_entry_label,
+                        pooled_pilot_size, sized_behaviour)
+from classes import CHARACTER_LEVEL, PROGRESSION_HEADER, ClassSpell, class_spells, code_rank_chains, ranks_above_level
+from compare import (ALERTS_FILE, LEVERS_FILE, REPORT_FILE, STATUSES, SUPERSEDED_BY, VERDICTS_FILE, BuildMismatch,
+                     ScenarioDrift, evaluate, literal_values, write_levers, write_outputs)
 from coverage import (COVERAGE_FILE, EvidenceError, clause_coverage, clause_coverage_lines, fragment_entries,
-                      load_clauses, load_consumption, write_coverage, write_fragment)
+                      load_clauses, load_consumption, require_generated_metric_evidence, write_coverage,
+                      write_fragment)
 from diff import IMPACT_FILE, diff_directories, write_impact
 from expiry import EXPIRY_KIND, behaviour_expiry, trigger_expiry
+from extra_spells import REPOSITORY, UPDATES_ROOT, ExtraSpellsError, audit_extra_spells
 from packets import PacketError, write_packets
 from passives import passive_scenario
-from hits import (REFERENCE_TARGET, UNMODELLED, Unmodelled, aura_modifiers, casts_needed, floored_casts, gate_stacks,
-                  MELEE_LABEL, hit_parts, melee_scenario, rank_hit, records_of, reference_caster, reference_hit_model,
+from hits import (CLOSED, REFERENCE_TARGET, UNMODELLED, Unmodelled, aura_modifiers, casts_needed, floored_casts,
+                  known_spell_damage_modifiers,
+                  gate_stacks, MELEE_LABEL, hit_parts, melee_parts, rank_hit, records_of, reference_caster, reference_hit_model,
                   reference_melee_model)
 from ledger import ledger, parse_text_bases, write_ledger
+from metric_delta_options import same_arm_ratio
 from procs import (DELTA_CHECK, delta_proc_plan, delta_proc_scenario, modifier_key, proc_entries, proc_plan,
                    proc_scenario, proc_status_expectation, proc_unmodelled_expectation, shares_aura, shares_proc_spell,
                    trigger_key)
-from profile import (DBC_DIR, DbcSetMismatch, control_entries, ledger_consumption_path, load_class_file,
-                     server_dbc_dir, spell_dbc_sha256)
+from profile import (DBC_DIR, DbcSetMismatch, check_weapon_set_relearns, control_entries, for_entry,
+                     hoisted_forms, ledger_consumption_path, load_class_file, server_dbc_dir, spell_dbc_sha256)
 from questions import QUESTIONS_FILE
 from sample import SampleError, load_buckets, parse_minimums, sample_document
 from scaffold import LIVE_BASELINE_HEADER, SHARED_DEFINES, scaffold_class
@@ -40,7 +46,8 @@ from triggers import (COOLDOWN_DELTA_KIND, COOLDOWN_GATE_KIND, DURATION_DELTA_KI
                       magnitude_ratio_scenario, self_trigger_scenario, shares_cooldown_effect, shares_trigger_aura,
                       trigger_entries, trigger_plan, trigger_scenario, trigger_status_expectation,
                       trigger_unmodelled_expectation)
-from values import Expectation, armed_for, dataset, static_conditional_known, structure_stats, value_scenario
+from values import (Expectation, armed_for, dataset, skip_ranks_above_level, static_conditional_known,
+                    structure_stats, value_scenario)
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 import run
@@ -76,10 +83,11 @@ class ManifestWriter:
             raise ValueError(f'Duplicate scenario key {key}')
         file, sha = None, None
         if scenario is not None:
-            scenario = pinned_fixture_armor(scenario)
+            check_weapon_set_relearns(self.class_file, key, scenario)
+            scenario = hoisted_forms(self.class_file, pinned_fixture_armor(scenario))
             text = json.dumps(run.validate(scenario, run.SIMULATED_CLOCK), indent=2) + '\n'
             file = f'{SCENARIO_DIR}/{key}.json'
-            (self.out / file).write_text(text, encoding='utf-8')
+            (self.out / file).write_text(text, encoding='utf-8', newline='\n')
             sha = hashlib.sha256(text.encode('utf-8')).hexdigest()
         self.entries.append({'key': key, 'file': file, 'sha256': sha, 'kind': kind,
                              'spell_id': spell.spell_id if spell else rank_id,
@@ -96,7 +104,7 @@ def add_periodic_total(writer: ManifestWriter, spell: ClassSpell, rank_id: int, 
     class_file = writer.class_file
     key = scenario_key(class_file['name'], 'periodic-total', rank_id)
     try:
-        casts = casts_needed(reference_hit_model(class_file, rank_id))
+        casts = casts_needed(reference_hit_model(class_file, rank_id, 'periodic_total'))
     except Unmodelled as error:
         writer.add(key, 'periodic_total', spell, rank_id,
                   [Expectation(item['label'], 'unmodelled', spell.spell_id, rank_id, item['effect'], '',
@@ -122,10 +130,10 @@ def add_periodic_total(writer: ManifestWriter, spell: ClassSpell, rank_id: int, 
         writer.add(f'{key}-part-{part}', 'periodic_total', spell, rank_id, expectations, scenario)
 
 
-def add_values(writer: ManifestWriter, spell: ClassSpell, dbc_dir: Path):
+def add_values(writer: ManifestWriter, spell: ClassSpell, dbc_dir: Path, skipped_ranks: frozenset[int] = frozenset()):
     class_file = writer.class_file
     records = records_of(class_file)
-    for rank_id in spell.ranks:
+    for rank_id in (rank for rank in spell.ranks if rank not in skipped_ranks):
         scenario, expectations, periodic_totals = value_scenario(class_file, spell, rank_id)
         armed_file = armed_for(class_file, records, rank_id)
         conditional_known = static_conditional_known(class_file, rank_id)
@@ -139,10 +147,43 @@ def add_values(writer: ManifestWriter, spell: ClassSpell, dbc_dir: Path):
             add_periodic_total(writer, spell, rank_id, item)
 
 
+SUPERSEDED_HITS = 'superseded_hits'
+SUPERSEDED_HITS_CLASS = 27
+MENTOR_DECISION = re.compile(r'\bD-\d+\b')
+
+
+def superseded_hit(class_file: dict, rank_id: int) -> dict | None:
+    entry = next((entry for entry in class_file.get(SUPERSEDED_HITS, ()) if entry['spell'] == rank_id), None)
+    if entry is None:
+        return None
+    replaced_by = entry.get('replaced_by')
+    if (not {'spell', 'reason', 'replaced_by'} <= set(entry) <= {'spell', 'reason', 'replaced_by', 'ruling'}
+            or not isinstance(entry['reason'], str)
+            or not entry['reason'].strip() or not isinstance(replaced_by, list) or not replaced_by
+            or not all(isinstance(label, str) and label.strip() for label in replaced_by)
+            or f'{rank_id} hit_mean' in replaced_by):
+        raise ValueError(f'{SUPERSEDED_HITS} {rank_id} takes spell, a non-blank reason and replaced_by, the labels '
+                         f'that replace the hit (not the hit itself), and for a class other than '
+                         f'{SUPERSEDED_HITS_CLASS} a ruling, not {entry!r}')
+    ruling = entry.get('ruling')
+    if class_file['class_id'] != SUPERSEDED_HITS_CLASS and not (
+            isinstance(ruling, str) and MENTOR_DECISION.search(ruling)):
+        raise ValueError(f'{SUPERSEDED_HITS} {rank_id} in class {class_file["class_id"]} needs a ruling field naming '
+                         f'a mentor decision (D-<number>), not {ruling!r}')
+    return entry
+
+
 def add_hit(writer: ManifestWriter, spell: ClassSpell):
     class_file = writer.class_file
     key = scenario_key(class_file['name'], 'hit', spell.max_rank)
     label = f'{spell.max_rank} hit_mean'
+    superseded = superseded_hit(class_file, spell.max_rank)
+    if superseded is not None:
+        writer.add(key, 'hit', spell, spell.max_rank,
+                   [Expectation(label, 'unmodelled', spell.spell_id, spell.max_rank, None, '',
+                                f'{CLOSED}no check needed: {superseded["reason"]}',
+                                {SUPERSEDED_BY: list(superseded['replaced_by'])})])
+        return
     try:
         casts = floored_casts(class_file, spell.max_rank,
                               casts_needed(reference_hit_model(class_file, spell.max_rank)))
@@ -173,12 +214,88 @@ def add_passive(writer: ManifestWriter, spell: ClassSpell):
                expectations, scenario)
 
 
+OPTION_WEAPON_SET_KINDS = ('metric_delta', 'effectiveness_delta')
+
+
+def option_weapon_set(entry: dict) -> bool:
+    return entry.get('kind') in OPTION_WEAPON_SET_KINDS and entry.get('weapon_set') is not None
+
+
+def worn_weapon_set(scenario: dict | None, entry: dict) -> dict | None:
+    if scenario is None or 'weapon_set' not in entry or option_weapon_set(entry):
+        return scenario
+    return {**scenario, 'contract': f'{scenario["contract"]} The entry starts from the {entry["weapon_set"]} weapon '
+                                    f'set (its weapon_set field), not its spell\'s set.'}
+
+
+def refreshed_skill_stats(scenario: dict | None, entry: dict, class_file: dict) -> dict | None:
+    if entry.get('refresh_stats') is None or scenario is None:
+        return scenario
+    if entry['refresh_stats'] is not True:
+        raise ValueError(f'{entry["spell"]} refresh_stats is true or absent, not {entry["refresh_stats"]!r}')
+    lines = set(class_file.get('skill_lines', []))
+    steps = [{**step, 'refresh_stats': True} if step['action'] == 'set_skill' and step['skill'] in lines else step
+             for step in scenario['steps']]
+    if steps == scenario['steps']:
+        raise ValueError(f'{entry["spell"]} refresh_stats has no base set_skill step to refresh')
+    return {**scenario, 'steps': steps,
+            'contract': f'{scenario["contract"]} Each base set_skill step recomputes the caster\'s stats '
+                        f'(refresh_stats), so ratings that depend on the weapon skill follow the set skill.'}
+
+
+AURA_RECIPIENT_FIELDS = ('pet', 'owned_entry', 'target', 'caster')
+
+
+def aura_removal(step: dict) -> dict:
+    return {'action': 'set_aura', 'actor': step['actor'], 'spell': step['spell'], 'stacks': 0,
+            **{key: step[key] for key in AURA_RECIPIENT_FIELDS if key in step}}
+
+
+def same_aura_fixture(step: dict, other: dict) -> bool:
+    return (other['action'] == 'set_aura'
+            and all(other.get(key) == step.get(key) for key in ('actor', 'spell') + AURA_RECIPIENT_FIELDS))
+
+
+def restarted_auras(scenario: dict | None, entry: dict) -> dict | None:
+    auras = entry.get('restart_auras')
+    if auras is None or scenario is None:
+        return scenario
+    if (type(auras) is not list or not auras or len(set(auras)) != len(auras)
+            or any(type(aura) is not int or aura <= 0 for aura in auras)):
+        raise ValueError(f'{entry["spell"]} restart_auras is a list of distinct aura spell ids, not {auras!r}')
+    steps = []
+    for step in scenario['steps']:
+        if step['action'] == 'set_aura' and step['spell'] in auras and step['stacks'] > 0 and not (
+                steps and same_aura_fixture(step, steps[-1])):
+            steps.append(aura_removal(step))
+        steps.append(step)
+    restarted = {step['spell'] for step in scenario['steps']
+                 if step['action'] == 'set_aura' and step['stacks'] > 0 and step['spell'] in auras}
+    if restarted != set(auras):
+        raise ValueError(f'{entry["spell"]} restart_auras {sorted(set(auras) - restarted)} has no aura fixture '
+                         f'step to restart')
+    names = ', '.join(str(aura) for aura in auras)
+    return {**scenario, 'steps': steps,
+            'contract': f'{scenario["contract"]} Every fixture set of aura {names} removes that aura first '
+                        f'(restart_auras), so each set starts its full duration instead of keeping the running '
+                        f'timer of an aura still present.'}
+
+
 def add_behaviour(writer: ManifestWriter, entry: dict):
-    class_file = writer.class_file
+    class_file = (writer.class_file if option_weapon_set(entry)
+                  else for_entry(writer.class_file, entry['spell'], entry.get('weapon_set')))
     scenario, expectations = behaviour_scenario(class_file, entry)
+    require_generated_metric_evidence(expectations)
+    scenario = restarted_auras(refreshed_skill_stats(worn_weapon_set(scenario, entry), entry, class_file), entry)
     key = scenario_key(class_file['name'], 'behaviour', entry['spell'], entry.get('kind', ''),
                         entry.get('variant', ''))
     parts = int(entry.get('parts', 1))
+    pooled = [expectation.model[same_arm_ratio.NAME]['pooled_parts'] for expectation in expectations
+              if same_arm_ratio.pooled(expectation.model)]
+    if pooled:
+        if 'parts' in entry:
+            raise ValueError(f'{entry["spell"]} states its parts in {same_arm_ratio.NAME}, not at the entry')
+        parts = max(pooled)
     if parts > 1:
         expectations = [replace(expectation, model={**(expectation.model or {}), 'parts': parts})
                         for expectation in expectations]
@@ -191,8 +308,8 @@ def add_behaviour(writer: ManifestWriter, entry: dict):
     expiry = behaviour_expiry(class_file, entry)
     if expiry:
         writer.add(scenario_key(class_file['name'], EXPIRY_KIND, entry['spell'], entry.get('kind', ''),
-                                entry.get('variant', '')), EXPIRY_KIND, None, entry['spell'], expiry[1], expiry[0],
-                   name=entry['name'])
+                                entry.get('variant', '')), EXPIRY_KIND, None, entry['spell'], expiry[1],
+                   refreshed_skill_stats(worn_weapon_set(expiry[0], entry), entry, class_file), name=entry['name'])
 
 
 def target_gate_entries(class_file: dict, spell_ids: list[int] | None) -> list[dict]:
@@ -222,7 +339,7 @@ def add_target_gate(writer: ManifestWriter, entry: dict):
 
 
 def add_target_gate_arm(writer: ManifestWriter, entry: dict, held: int, percent: float, arm: str):
-    class_file = writer.class_file
+    class_file = for_entry(writer.class_file, entry['spell'])
     records = records_of(class_file)
     rank_id = entry['rank']
     suffix = ' '.join(part for part in (entry.get('label_suffix', ''), arm) if part)
@@ -262,7 +379,7 @@ def learned_hit_entries(class_file: dict, spell_ids: list[int] | None) -> list[d
 
 
 def add_learned_hit(writer: ManifestWriter, entry: dict):
-    class_file = writer.class_file
+    class_file = for_entry(writer.class_file, entry['spell'])
     records = records_of(class_file)
     rank_id, learned = entry['rank'], entry['spell']
     test_spell = ClassSpell(rank_id, records.field('Spell', rank_id, 'SpellName[enUS]'), (rank_id,), rank_id, 0,
@@ -289,19 +406,21 @@ def add_melee(writer: ManifestWriter):
         swings = casts_needed(reference_melee_model(class_file))
     except Unmodelled:
         swings = 1
+    key = scenario_key(class_file['name'], 'melee')
     try:
-        scenario, expectations = melee_scenario(class_file, swings)
+        parts = melee_parts(class_file, swings)
     except ValueError as error:
-        writer.add(scenario_key(class_file['name'], 'melee'), 'melee', None, 0,
+        writer.add(key, 'melee', None, 0,
                    [Expectation(MELEE_LABEL, 'unmodelled', 0, 0, None, '', UNMODELLED + str(error))])
         return
-    if all(expectation.check == 'unmodelled' for expectation in expectations):
-        scenario = None
-    writer.add(scenario_key(class_file['name'], 'melee'), 'melee', None, 0, expectations, scenario)
+    for part, (scenario, expectations) in enumerate(parts, start=1):
+        if all(expectation.check == 'unmodelled' for expectation in expectations):
+            scenario = None
+        writer.add(key if len(parts) == 1 else f'{key}-part-{part}', 'melee', None, 0, expectations, scenario)
 
 
 def add_proc(writer: ManifestWriter, entry: dict):
-    class_file = writer.class_file
+    class_file = for_entry(writer.class_file, entry['aura'])
     aura, name = entry['aura'], entry['name']
     if shares_proc_spell(class_file, entry):
         key_parts = (aura, entry['proc_spell'], trigger_key(entry))
@@ -328,7 +447,7 @@ def add_proc(writer: ManifestWriter, entry: dict):
 
 
 def add_trigger(writer: ManifestWriter, entry: dict):
-    class_file = writer.class_file
+    class_file = for_entry(writer.class_file, entry['aura'])
     aura, name = entry['aura'], entry['name']
     if entry.get('effect') is not None:
         key_parts = (aura, entry['effect'])
@@ -379,12 +498,19 @@ def known_modifiers(class_file: dict) -> list[dict]:
              'base_points': records.field('Spell', modifier.spell_id, f'EffectBasePoints[{modifier.effect_index}]'),
              'real_points_per_level': records.field('Spell', modifier.spell_id,
                                                     f'EffectRealPointsPerLevel[{modifier.effect_index}]')}
-            for modifier in aura_modifiers(records, class_file.get('known_auras', []), class_file['level'])]
+            for modifier in aura_modifiers(records, class_file.get('known_auras', []), class_file['level'])] + [
+        {**asdict(modifier),
+         'base_points': records.field('Spell', modifier.spell_id, f'EffectBasePoints[{modifier.effect_index}]'),
+         'real_points_per_level': records.field('Spell', modifier.spell_id,
+                                                f'EffectRealPointsPerLevel[{modifier.effect_index}]'),
+         'family': records.field('Spell', modifier.spell_id, 'SpellFamilyName'), 'class_mask': mask}
+        for modifier, mask in known_spell_damage_modifiers(class_file, records)]
 
 
 def selected_spells(class_file: dict, dbc_dir: Path, spell_ids: list[int] | None) -> list[ClassSpell]:
     spells = class_spells(dbc_dir, class_file['class_id'], PROGRESSION_HEADER, class_file['level'],
-                          [entry['spell'] for entry in class_file.get('extra_spells', [])])
+                          [entry['spell'] for entry in class_file.get('extra_spells', [])],
+                          code_rank_chains(dbc_dir, class_file))
     if spell_ids is None:
         return spells
     chosen = [spell for spell in spells if spell.spell_id in spell_ids or set(spell.ranks) & set(spell_ids)]
@@ -428,9 +554,12 @@ def generate(class_id: int, out: Path, spells: list[int] | None = None, procs: l
     chosen_learned_hits = learned_hit_entries(class_file, learned_hits) \
         if everything or learned_hits is not None else []
     generated_passives: set[int] = set()
+    skipped_ranks = (ranks_above_level(dbc_dir, class_file['class_id'], PROGRESSION_HEADER, class_file['level'],
+                                       code_rank_chains(dbc_dir, class_file))
+                     if skip_ranks_above_level(class_file) else frozenset())
     if everything or spells is not None:
         for spell in selected_spells(class_file, dbc_dir, spells):
-            add_values(writer, spell, dbc_dir)
+            add_values(writer, spell, dbc_dir, skipped_ranks)
             if spell.passive:
                 add_passive(writer, spell)
                 generated_passives.add(spell.spell_id)
@@ -465,13 +594,22 @@ def generate(class_id: int, out: Path, spells: list[int] | None = None, procs: l
 def scaffold_command(args) -> int:
     if args.out.exists():
         raise ValueError(f'{args.out} already exists; scaffold into a new file')
-    class_file = scaffold_class(args.class_id, server_dbc_dir(args.dbc_dir), args.config, args.mysql,
+    dbc_dir = server_dbc_dir(args.dbc_dir)
+    class_file = scaffold_class(args.class_id, dbc_dir, args.config, args.mysql,
                                 level=args.level, shared_defines=args.shared_defines,
                                 live_baseline=args.live_baseline)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open('x', encoding='utf-8') as stream:
         stream.write(json.dumps(class_file, indent=2) + '\n')
     print(f'{args.out}: scaffolded class {class_file["class_id"]} ({class_file["name"]})')
+    try:
+        report = audit_extra_spells(class_file, dbc_dir)
+    except (ExtraSpellsError, ValueError, OSError):
+        return 0
+    unaccounted = report['counts']['unaccounted']
+    if unaccounted:
+        print(f'{args.out}: {unaccounted} unaccounted server-granted spells; run conformance.py audit-extra '
+              f'--class {class_file["class_id"]} --class-file {args.out} before ledger')
     return 0
 
 
@@ -560,7 +698,29 @@ def coverage_command(args) -> int:
 def ledger_command(args) -> int:
     class_file = load_class_file(args.class_id)
     dbc_dir = server_dbc_dir(args.dbc_dir or class_file.get('dbc_dir', DBC_DIR))
-    written = ledger(class_file, dbc_dir, parse_text_bases(args.text_basis))
+    try:
+        report = audit_extra_spells(class_file, dbc_dir, args.source_root, PROGRESSION_HEADER)
+    except ExtraSpellsError as error:
+        print(f'Refusing ledger for class {args.class_id}: {error}', file=sys.stderr)
+        return 2
+    recovery = (f'conformance.py audit-extra --class {args.class_id} '
+                f'--source-root {shlex.quote(str(args.source_root))} '
+                f'--dbc-dir {shlex.quote(str(dbc_dir))}')
+    if report['missing_dbc']:
+        preview = ', '.join(str(entry['spell']) for entry in report['missing_dbc'][:10])
+        suffix = f", ... ({len(report['missing_dbc']) - 10} more)" if len(report['missing_dbc']) > 10 else ''
+        print(f"Refusing ledger for class {args.class_id}: {len(report['missing_dbc'])} server-granted spells "
+              f"missing from Spell.dbc ({preview}{suffix}); run {recovery}", file=sys.stderr)
+        return 2
+    if report['unaccounted'] and not args.allow_unaccounted_extra:
+        preview = ', '.join(f"{entry['spell']} {entry['name']}" for entry in report['unaccounted'][:10])
+        suffix = f", ... ({len(report['unaccounted']) - 10} more)" if len(report['unaccounted']) > 10 else ''
+        print(f"Refusing ledger for class {args.class_id}: {len(report['unaccounted'])} unaccounted server-granted "
+              f"spells ({preview}{suffix}); run {recovery} and add each to "
+              f"extra_spells or excluded_extra_spells (or pass --allow-unaccounted-extra)", file=sys.stderr)
+        return 2
+    updates = Path(args.source_root) / UPDATES_ROOT / 'updates'
+    written = ledger(class_file, dbc_dir, parse_text_bases(args.text_basis), updates)
     entries = written.entries
     clause_coverage(entries, [])
     write_ledger(entries, args.out)
@@ -609,9 +769,28 @@ def mounted_roots(worktree: Path) -> list[Path]:
     return [Path(worktree), common_dir.resolve().parent]
 
 
+def pooled_pilot_sizes(class_file: dict, entries: list[dict], trials: dict[str, int]) -> dict[str, int | dict]:
+    sizes = {}
+    for entry in entries:
+        label = hit_ratio_entry_label(entry)
+        if label in trials:
+            sizes[label] = pooled_pilot_size(for_entry(class_file, entry['spell'], entry.get('weapon_set')), entry,
+                                             trials[label])
+    return sizes
+
+
+def generated_trial_ceilings(class_file: dict, entries: list[dict]) -> dict[str, int]:
+    ceilings = {}
+    for entry in entries:
+        ceiling = generated_trial_ceiling(for_entry(class_file, entry['spell'], entry.get('weapon_set')), entry)
+        if ceiling is not None:
+            ceilings[hit_ratio_entry_label(entry)] = ceiling
+    return ceilings
+
+
 def prove_command(args) -> int:
     from prove import SUMMARY_FILE, ProveSpec, is_under, prove
-    from pilot import hit_ratio_pilot, sizable_labels
+    from pilot import hit_ratio_pilot, sizable_labels, trial_floors
     from prove_ledger import ledger_hooks
     if not (args.behaviour or args.proc or args.trigger):
         raise ValueError('prove needs at least one --behaviour, --proc or --trigger entry of the class file')
@@ -628,12 +807,14 @@ def prove_command(args) -> int:
     sized = [entry for entry in entries if entry.get('kind') == 'hit_ratio']
 
     def make_pilot(out: Path, trials: dict[str, int]) -> Path:
-        return generate(args.class_id, out, behaviours=sorted({entry['spell'] for entry in sized}), trials=trials)
+        return generate(args.class_id, out, behaviours=sorted({entry['spell'] for entry in sized}),
+                        trials=pooled_pilot_sizes(load_class_file(args.class_id), sized, trials))
 
     out = Path(args.out).resolve()
     spec = ProveSpec(out, args.worktree, args.runs, args.build, args.timeout_ms, db_workers=args.db_workers)
     rows, enrich, annotate = ledger_hooks(args.clauses) if args.clauses else (None, None, None)
-    pilot = hit_ratio_pilot(sizable_labels(sized), make_pilot, make)
+    pilot = hit_ratio_pilot(sizable_labels(sized), make_pilot, make, floors=trial_floors(sized),
+                            ceilings=generated_trial_ceilings(load_class_file(args.class_id), sized))
     code = prove(spec, make, rows, enrich, annotate, pilot=pilot)
     print(f'{out / SUMMARY_FILE}: exit {code}')
     return code
@@ -676,6 +857,8 @@ def main(argv=None) -> int:
     batch_handlers = add_batch_commands(commands)
     from cost import add_cost_command
     batch_handlers.update(add_cost_command(commands))
+    from rerun import add_rerun_command
+    batch_handlers.update(add_rerun_command(commands))
     scaffolding = commands.add_parser('scaffold', help='write a minimal classes/<name>.json for a CoA class')
     scaffolding.add_argument('--class', dest='class_id', type=int, required=True)
     scaffolding.add_argument('--out', type=Path, required=True)
@@ -815,6 +998,10 @@ def main(argv=None) -> int:
     ledgering.add_argument('--text-basis', dest='text_basis', action='append',
                            help='<spell>=<basis> of a spell read from coa_client_spell_description: owner_ruling, '
                                 'live_source, text_correction or align_to_server; required for each such spell')
+    ledgering.add_argument('--source-root', dest='source_root', type=Path, default=REPOSITORY,
+                           help='the source tree to read grant tables and SQL from')
+    ledgering.add_argument('--allow-unaccounted-extra', dest='allow_unaccounted_extra', action='store_true',
+                           help='bypass the pre-ledger unaccounted extra_spells gate')
     from cycle import add_cycle_arguments, cycle_command
     add_cycle_arguments(commands.add_parser('cycle', help="run the integrator's fixed steps of a merged pair from a "
                                                          'cycle file: gate, digests, generate, source stage, pair, '

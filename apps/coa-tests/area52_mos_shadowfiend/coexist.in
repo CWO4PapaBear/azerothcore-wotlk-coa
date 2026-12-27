@@ -1,0 +1,52 @@
+#include <cassert>
+#include <list>
+#include <set>
+#include <map>
+using uint32=unsigned;
+enum{UNIT_CREATED_BY_SPELL,SUMMON_CATEGORY_PET=2};
+struct Creature;
+struct Unit{
+ using ControlSet=std::set<Unit*>;ControlSet m_Controlled;
+ int m_SummonSlot[7]{}; virtual unsigned GetEntry(){return 0;}
+ virtual Creature* ToCreature(){return nullptr;}bool IsCreature(){return ToCreature()!=nullptr;}
+ Unit* ToPlayer(){return IsCreature()?nullptr:this;}
+ void GetAllMinionsByEntry(std::list<Creature*>&,uint32);
+};
+struct Props{int Category,Slot;};
+struct Map{std::map<int,Creature*> units;Creature* GetCreature(int id){return units.at(id);}};
+struct Minion:Unit{Props props;Props* m_Properties=&props;bool pet=false;bool IsPet()const{return pet;}bool IsGuardianPet()const;};
+/*GUARDIAN*/
+struct Creature:Minion{
+ Unit* owner;Map* map;unsigned spell,entry;int guid;bool gone=false;
+ Creature(Unit& o,Map& m,unsigned id,unsigned e,int g,Props p,bool isPet):owner(&o),map(&m),spell(id),entry(e),guid(g){pet=isPet;props=p;}
+ Creature* ToCreature()override{return this;}Creature* ToTempSummon(){return this;}
+ bool IsSummon(){return true;}unsigned GetEntry()override{return entry;}
+ unsigned GetUInt32Value(int){return spell;}int GetGUID(){return guid;}Map* GetMap(){return map;}
+ void UnSummon(){gone=true;owner->m_Controlled.erase(this);}
+ void spawn(){map->units[guid]=this;owner->m_Controlled.insert(this);if(IsGuardianPet())owner->m_SummonSlot[0]=guid;
+ /*SLOT*/
+ }
+};
+/*MINIONS*/
+namespace AscensionFreePick{bool Applies(Unit* p){return p;}}
+struct Info{unsigned Id;};
+void cast(Creature* summon,bool succeeds=true){if(!succeeds)return;summon->spawn();
+ auto caster=summon->owner;auto entry=summon->entry;Info info{summon->spell};auto m_spellInfo=&info;
+/*LIMIT*/
+}
+void check(bool reversed,unsigned petEntry){
+ Unit a,b;Map m;Props pet{2,0},fire{1,1},slotless{1,0};
+ Creature primary(a,m,52150,petEntry,1,pet,true),totem(a,m,3599,2523,2,fire,false),
+ sk1(a,m,81280,375036,3,slotless,false),sk2(a,m,81280,375036,4,slotless,false),
+ f(a,m,34433,19668,5,slotless,false),g(a,m,46585,26125,6,slotless,false),
+ otherF(b,m,34433,19668,7,slotless,false),otherG(b,m,46585,26125,8,slotless,false),
+ nextF(a,m,34433,19668,9,slotless,false),nextG(a,m,46585,26125,10,slotless,false);
+ cast(&primary);cast(&totem);cast(&sk1);cast(&otherF);cast(&otherG);
+ cast(reversed?&g:&f);cast(&sk2);cast(reversed?&f:&g);
+ auto intact=[&]{assert(!primary.gone&&!totem.gone&&!sk1.gone&&!sk2.gone&&!otherG.gone&&!otherF.gone);
+ assert(a.m_SummonSlot[0]==1&&a.m_SummonSlot[1]==2&&a.m_Controlled.size()==6&&b.m_Controlled.size()==2);};
+ intact();cast(&nextF,false);assert(!f.gone&&!g.gone);intact();
+ cast(&nextF);assert(f.gone&&!g.gone&&!nextF.gone);intact();cast(&nextG);assert(g.gone&&!nextF.gone&&!nextG.gone);intact();
+ nextF.UnSummon();nextG.UnSummon();assert(a.m_Controlled.size()==4&&a.m_SummonSlot[0]==1&&a.m_SummonSlot[1]==2);
+}
+int main(){for(bool reverse:{false,true})for(unsigned primary:{26125,416})check(reverse,primary);}

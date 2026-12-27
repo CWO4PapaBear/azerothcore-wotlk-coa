@@ -26,39 +26,19 @@ expansion-2 client should explicitly set this option to 0. Blood elf and draenei
 physical map 530 count as Azeroth. Instances, battlegrounds and unsupported physical maps are
 excluded. Changing these options requires a restart; the GM announcement toggle is immediate.
 
+Upstream main already includes `mod-coa-challenges` and its
+`OnPlayerHasNoBonusExperience` query hook. Hotspots consume that existing hook for the
+`CHALLENGE_RULES_TYPE_NO_BONUS_EXPERIENCE` rule. Hotspot buffs are suppressed while that
+rule is active. Other experience-reward calculations are unchanged.
+
 The original buff 993945 must exist with a monster-kill-only XP aura. Startup refuses to enable the
 service when the configured spell is incompatible. While enabled, that spell is reserved for hotspot
 ownership and cannot be saved as a character aura. Logout removes it; login and presence checks
 restore it only when appropriate. No DBC or Extensions.dll replacement is included.
 
-### Shared client package
+### Client map extension
 
-Use Python 3.11+ and [mpqcli](https://github.com/thegraydot/mpqcli), already used by the repository's
-DBC extraction tools. The packaging path was developed against **mpqcli v0.12.0**. Its official
-Windows x86-64 executable has SHA-256
-`20dc64097026a1535c8586f618f3acfb0f4a9e96270ad6f959ac5d2fa4db9179`.
-
-```powershell
-python tools/package_hotspot_client.py `
-  --baseline "C:/Client/Data/patch-B.MPQ" `
-  --output "C:/Staging/patch-B.MPQ" `
-  --mpqcli "C:/Tools/mpqcli.exe"
-```
-
-Supply the release's **effective archive containing FrameXML.toc**, including its existing realm
-overlays. The tool copies that archive, adds `Interface/FrameXML/XPHotspots.lua`, and appends one
-loader entry without replacing any other loader content. It extracts and compares every member
-before returning the candidate and its hash report. It refuses in-place writes or existing output.
-It requires no private Area 52 packaging library. Rebuild from the final combined baseline when
-other client changes are being released at the same time.
-
-Distribute the resulting archive through the client release's ordinary hash-checked launcher
-manifest, alongside the matching server. A source merge does not distribute this archive. Close
-the client before installing it, preserve the previous archive for rollback, and update the release
-manifest hash using the launcher's normal release process. The client source and build tool belong
-in this PR; proprietary baseline archives do not.
-
-The extension reuses `hotspot-xp`, `C_WorldMap` coordinate conversion and `C_Serialize` from the
+The client map extension is not kept in this repository; it ships with the client release. It reuses `hotspot-xp`, `C_WorldMap` coordinate conversion and `C_Serialize` from the
 existing shared client. It hides its controls when the connected server reports the feature disabled.
 Normal players cannot open the GM editor or mutate server state by forging UI requests.
 
@@ -134,7 +114,7 @@ event-start command permission. Console execution is disabled because placement 
 
 Use map `4294967295` and zone `0` to list the entire catalog. Settings booleans are 0/1. Supported
 limits are 0–1000% bonus, 60–86400 seconds duration, weight 0–1000, cooldown up to seven days, circles
-of 1–5000 yards and simple polygons of 3–64 vertices. A zero weight excludes weighted rotation;
+of 1–5000 yards and simple polygons of 3–256 vertices. A zero weight excludes weighted rotation;
 an explicit GM "next" request can still select that location, subject to map and geometry restrictions.
 
 ## Data provenance and rebuilding
@@ -168,17 +148,16 @@ hash and objective count and produces location JSON, migration SQL and provenanc
 
 ## Qualification
 
-Install Lua test dependencies with `python -m pip install -r client/requirements-test.txt`. Run checks
-through the repository verifier:
+Run checks through the repository verifier:
 
 ```text
-python -B tools/verify_all.py --base BASE --stages source,build,unit,harness --harness xp_hotspots --harness test_hotspots --harness test_hotspot_data
+python -B tools/verify_all.py --base BASE --stages source,build,unit,harness --harness xp_hotspots --harness test_hotspot_data
 python apps/codestyle/codestyle-cpp.py --files src/server/coa/XPHotspots.cpp src/server/coa/XPHotspotRules.h
 python apps/codestyle/codestyle-sql.py --files data/sql/updates/pending_db_world/rev_20261011_00_hotspots.sql
 ```
 
 Before the upstream PR, run the required full verifier against the pinned upstream base and reconcile
-any failures with that base. Unit geometry and mocked Lua results do not establish rendered-client
+any failures with that base. Unit geometry results do not establish rendered-client
 or multiplayer acceptance. The in-game checklist is in [xp-hotspots-acceptance.md](xp-hotspots-acceptance.md).
 
 The optional `test_hotspot_database` harness requires an empty disposable MySQL 8 database named
@@ -187,3 +166,32 @@ container. Set `XPHOT_DISPOSABLE_MYSQL=1` only in that fixture and select it thr
 `tools/verify_all.py --stages harness --harness test_hotspot_database`. It imports the migration,
 checks every JSON payload, edits a record and the announcement setting, then reapplies the migration
 to verify that existing state survives. It refuses a nonempty database and never uses realm credentials.
+
+## October 16 editing and performance corrections
+
+The integrated map UI closes all Hotspot child windows with the main menu and returns to
+active-only markers. Its dedicated message box avoids duplicate game-chat messages. Delete
+opens a map-visible confirmation and permanently removes the selected record. Global Settings
+includes Full-zone hotspots only; this persists as setting 14 and defaults off.
+
+Select Polygon before painting. Local drawings accept 192 operations and use bounded multipart
+uploads (126 parts, 24,000 bytes). Over-budget or out-of-bounds input stops and turns the preview
+red. Save performs authoritative geometry validation; rejected local strokes remain available
+for Undo. When a perimeter exceeds 256 points, the server tries 2, 5, 10 and 20 yard smoothing
+and uses the smallest valid result. Disconnected islands and holes are rejected. There is no
+separate maximum polygon-area limit. This is zone-map-scale editing, not survey-grade geometry.
+
+Catalog/rotation selection references existing geometry rather than copying it. Timer updates
+copy only records whose state changes. Retired legacy rows are excluded before geometry decoding;
+the allocator still respects their IDs. Standard deployment rollback backups are separate from
+runtime records.
+
+The Area 52 one-time consolidation/cleanup was a separately qualified data deployment: overlapping
+circles/polygons became fresh simple perimeters, whole-zone entries stayed separate, inherited
+quest metadata was removed, and retired rows were permanently deleted. This PR does not publish
+private realm snapshots or replay that deployment on another realm. The migration below is the
+original public seed, not a replacement for a realm's current GM-edited catalog. Existing IDs are
+preserved by INSERT IGNORE. Source merge, client distribution and live data migration are distinct.
+
+The painting UI is part of the client map extension and is not kept in this repository. Nothing here
+asserts its activation or tester certification. No DLL or companion addon is included.

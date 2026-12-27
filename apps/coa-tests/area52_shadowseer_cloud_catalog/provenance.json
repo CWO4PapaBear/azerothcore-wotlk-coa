@@ -1,0 +1,11 @@
+{
+  "realm": "Cloud",
+  "build_id": "7429962655213657323",
+  "revision": 5,
+  "capture": "read-only current Featured revision",
+  "fields": [
+    "Spell",
+    "Level"
+  ],
+  "live_mutations": false
+}

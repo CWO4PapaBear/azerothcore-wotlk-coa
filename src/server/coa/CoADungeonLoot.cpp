@@ -195,7 +195,7 @@ namespace
             if (IsBossGear(loot.items[i]))
                 rolled.push_back(i);
 
-        if (rolled.size() == 1)
+        if (rolled.size() == 1 || (!difficulty && !rolled.empty()))
             return;
 
         if (!rolled.empty())
@@ -251,13 +251,16 @@ public:
     CoADungeonLoot() : MiscScript("CoADungeonLoot", { MISCHOOK_ON_AFTER_LOOT_TEMPLATE_PROCESS }) { }
 
     void OnAfterLootTemplateProcess(Loot* loot, LootTemplate const*, LootStore const& store, Player* owner, bool, bool,
-        uint16) override
+        uint16 lootMode) override
     {
         if (!loot || !owner || (&store != &LootTemplates_Creature && &store != &LootTemplates_Gameobject))
             return;
 
+        if (&store == &LootTemplates_Creature && !lootMode)
+            return;
+
         Map* map = owner->FindMap();
-        if (!map)
+        if (!map || map->IsScriptedPrivateInstance())
             return;
 
         ObjectGuid const source = loot->sourceWorldObjectGUID;
@@ -266,7 +269,8 @@ public:
             return;
 
         uint8 const difficulty = DungeonLoot::Difficulty(map->GetId(), uint8(map->GetSpawnMode()), true);
-        if (!difficulty)
+        if (!difficulty && (map->GetSpawnMode() != DUNGEON_DIFFICULTY_NORMAL
+            || !DungeonLoot::Difficulty(map->GetId(), DUNGEON_DIFFICULTY_HEROIC, true)))
             return;
 
         ApplyVariants(*loot, difficulty);

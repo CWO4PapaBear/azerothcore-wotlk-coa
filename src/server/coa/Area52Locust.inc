@@ -32,6 +32,20 @@ bool ShotOrSting(Player* player, SpellInfo const* info)
     return false;
 }
 
+// Restore the client mapping before SendInitialSpells deduplicates shared ranks.
+void RestoreShotMapping(Player* player)
+{
+    if (player->IsInWorld() || !player->HasSpell(Steady))
+        return;
+    for (auto it = LocustRanks.rbegin(); it != LocustRanks.rend(); ++it)
+        if (player->HasActiveSpell(*it))
+        {
+            for (uint32 rank : {Steady, 34120u, 49051u, 49052u})
+                player->SetTemporarySpellReplacement(rank, *it);
+            break;
+        }
+}
+
 void Synchronize(Player* player)
 {
     if (!player || !AscensionFreePick::Applies(player) || !player->IsInWorld() ||

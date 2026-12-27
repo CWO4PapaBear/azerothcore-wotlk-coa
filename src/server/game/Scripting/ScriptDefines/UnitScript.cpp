@@ -65,6 +65,12 @@ void ScriptMgr::ModifyMeleeDamageRange(Unit* target, Unit* attacker, float& minD
     CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_MODIFY_MELEE_DAMAGE_RANGE, script->ModifyMeleeDamageRange(target, attacker, minDamage, maxDamage));
 }
 
+void ScriptMgr::OnUnitUpdateRunSpeed(Unit* unit, int32& mainSpeedMod, float& stackBonus, float& nonStackBonus)
+{
+    CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_ON_UPDATE_RUN_SPEED,
+        script->OnUnitUpdateRunSpeed(unit, mainSpeedMod, stackBonus, nonStackBonus));
+}
+
 void ScriptMgr::ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* spellInfo)
 {
     CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN, script->ModifySpellDamageTaken(target, attacker, damage, spellInfo));
@@ -82,24 +88,17 @@ void ScriptMgr::ResolveSpellCast(Unit* caster, SpellInfo const*& spellInfo, Aura
     CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_RESOLVE_SPELL_CAST, script->ResolveSpellCast(caster, spellInfo, triggeredByAura));
 }
 
-void ScriptMgr::ModifyHealReceived(Unit* target, Unit* healer, uint32& heal, SpellInfo const* spellInfo)
+void ScriptMgr::ModifyHealReceived(Unit* first, Unit* second, uint32& heal, SpellInfo const* spellInfo, Unit* recipient)
 {
-    CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_MODIFY_HEAL_RECEIVED, script->ModifyHealReceived(target, healer, heal, spellInfo));
+    CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_MODIFY_HEAL_RECEIVED,
+        script->ModifyHealReceivedFor(recipient ? recipient : first, first, second, heal, spellInfo));
 }
 
 uint32 ScriptMgr::DealDamage(Unit* AttackerUnit, Unit* pVictim, uint32 damage, DamageEffectType damagetype,
     std::optional<uint32>* scriptHealthLeechDamage)
 {
-    if (ScriptRegistry<UnitScript>::ScriptPointerList.empty())
-    {
-        return damage;
-    }
-
-    for (auto const& [scriptID, script] : ScriptRegistry<UnitScript>::ScriptPointerList)
-    {
-        damage = script->DealDamage(AttackerUnit, pVictim, damage, damagetype,
-                                    scriptHealthLeechDamage);
-    }
+    CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_DEAL_DAMAGE,
+        damage = script->DealDamage(AttackerUnit, pVictim, damage, damagetype, scriptHealthLeechDamage));
 
     return damage;
 }
@@ -119,6 +118,12 @@ void ScriptMgr::OnAuraRemove(Unit* unit, AuraApplication* aurApp, AuraRemoveMode
     CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_ON_AURA_REMOVE, script->OnAuraRemove(unit, aurApp, mode));
 }
 
+void ScriptMgr::OnAuraStackAmountChange(Unit* unit, Aura* aura, uint8 oldStackAmount)
+{
+    CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_ON_AURA_STACK_AMOUNT_CHANGE,
+        script->OnAuraStackAmountChange(unit, aura, oldStackAmount));
+}
+
 void ScriptMgr::OnSendAuraUpdate(Unit* target, Player* receiver, AuraApplication const* application, bool remove)
 {
     CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_ON_SEND_AURA_UPDATE,
@@ -135,11 +140,16 @@ bool ScriptMgr::CanUnitAttack(Unit const* attacker, Unit const* target, SpellInf
     CALL_ENABLED_BOOLEAN_HOOKS(UnitScript, UNITHOOK_CAN_UNIT_ATTACK, !script->CanUnitAttack(attacker, target, spell));
 }
 
-Unit* ScriptMgr::SpellMagnetTarget(Unit* attacker, Unit* victim, SpellInfo const* spell)
+bool ScriptMgr::CanUnitAssist(Unit const* assister, Unit const* target, SpellInfo const* spell)
+{
+    CALL_ENABLED_BOOLEAN_HOOKS(UnitScript, UNITHOOK_CAN_UNIT_ASSIST, !script->CanUnitAssist(assister, target, spell));
+}
+
+Unit* ScriptMgr::SpellMagnetTarget(Unit* attacker, Unit* victim, SpellInfo const* spell, bool& ignoreM2Los)
 {
     Unit* result = nullptr;
     CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_SPELL_MAGNET_TARGET,
-        if (!result) result = script->SpellMagnetTarget(attacker, victim, spell));
+        if (!result) result = script->SpellMagnetTarget(attacker, victim, spell, ignoreM2Los));
     return result;
 }
 

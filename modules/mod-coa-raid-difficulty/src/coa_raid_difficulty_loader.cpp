@@ -10,15 +10,6 @@
  * modules/mod-coa-raid-difficulty -> Addmod_coa_raid_difficultyScripts.
  */
 void AddCoaBossAIScripts();
-void AddCoaLucifronScripts();
-void AddCoaGeddonScripts();
-void AddCoaSacrificialChainsScripts();
-void AddCoaGarrScripts();
-void AddCoaGolemaggScripts();
-void AddCoaSonOfFlameScripts();
-void AddCoaShazzrahScripts();
-void AddCoaSulfuronDisciplesScripts();
-void AddCoaMagmadarScripts();
 void AddCoaFlexHealthScripts();
 void AddCoaFlexLootScripts();
 void AddCoaFlexItemsScripts();
@@ -28,6 +19,14 @@ void AddCoaDamageInfoScripts();
 void AddCoaRazorgoreScripts();
 void AddCoaVaelastraszScripts();
 void AddCoaBroodlordScripts();
+void AddCoaGarrScripts();
+void AddCoaSonOfFlameScripts();
+void AddCoaSulfuronDisciplesScripts();
+void AddCoaLucifronScripts();
+void AddCoaMagmadarScripts();
+void AddCoaGolemaggScripts();
+void AddCoaGeddonScripts();
+void AddCoaShazzrahScripts();
 void AddCoaDrakeScripts();
 void AddCoaChromaggusScripts();
 void AddCoaNefarianScripts();
@@ -54,19 +53,12 @@ void AddCoaCThunScripts();
 void AddCoaWorldBossScripts();
 void AddCoaEmeraldDragonScripts();
 void AddCoaCustomWorldBossScripts();
+void AddCoaSacrificialChainsScripts();
+void AddCoaZulGurubCheckpoints();
 
 void Addmod_coa_raid_difficultyScripts()
 {
     AddCoaBossAIScripts();
-    AddCoaLucifronScripts();
-    AddCoaGeddonScripts();
-    AddCoaSacrificialChainsScripts();
-    AddCoaGarrScripts();
-    AddCoaGolemaggScripts();
-    AddCoaSonOfFlameScripts();
-    AddCoaShazzrahScripts();
-    AddCoaSulfuronDisciplesScripts();
-    AddCoaMagmadarScripts();
     AddCoaFlexHealthScripts();
     AddCoaFlexLootScripts();
     AddCoaFlexItemsScripts();
@@ -76,6 +68,14 @@ void Addmod_coa_raid_difficultyScripts()
     AddCoaRazorgoreScripts();
     AddCoaVaelastraszScripts();
     AddCoaBroodlordScripts();
+    AddCoaGarrScripts();
+    AddCoaSonOfFlameScripts();
+    AddCoaSulfuronDisciplesScripts();
+    AddCoaLucifronScripts();
+    AddCoaMagmadarScripts();
+    AddCoaGolemaggScripts();
+    AddCoaGeddonScripts();
+    AddCoaShazzrahScripts();
     AddCoaDrakeScripts();
     AddCoaChromaggusScripts();
     AddCoaNefarianScripts();
@@ -102,4 +102,6 @@ void Addmod_coa_raid_difficultyScripts()
     AddCoaWorldBossScripts();
     AddCoaEmeraldDragonScripts();
     AddCoaCustomWorldBossScripts();
+    AddCoaSacrificialChainsScripts();
+    AddCoaZulGurubCheckpoints();
 }

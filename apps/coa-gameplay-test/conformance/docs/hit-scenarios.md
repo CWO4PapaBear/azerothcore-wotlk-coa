@@ -4,7 +4,9 @@
 reference stats, the known auras and the reference target. `casts` is the number of casts the mean needs; the scenario
 performs `scheduled_casts(casts)`, `ceil(casts x 1.5)`, so that the hits excluded from the mean (critical, blocked)
 rarely leave fewer usable hits (ruling R9). It learns the rank, measures the target, then repeats: `set_power` to the
-cost (when the cost is a plain `ManaCost`), `reset_cooldown`, the `CasterAuraSpell` fixture of the record (see
+cost (when the cost is a plain `ManaCost`), or to the class file's `base_mana.value` when the cost is a percentage
+of base mana and the class file records it (`hits.base_mana_steps`, ADR 0688; refused when the cost exceeds it),
+`reset_cooldown`, the `CasterAuraSpell` fixture of the record (see
 above), `cast`, and a wait of
 `max(StartRecoveryTime, cast time, duration of a periodic aura) + 500 ms`; a 3 s drain precedes the measurements.
 
@@ -16,6 +18,12 @@ above), `cast`, and a wait of
 | `heal` | 10 | as `school`, on the caster, without mitigation |
 | `periodic_damage`, `periodic_heal` | 6, aura 3 or 8 | one tick; `hits_per_cast` is `Duration / EffectAmplitude` |
 | `triggered_weapon` | 6, aura 23 whose `EffectTriggerSpell` is a `weapon` hit | the `weapon` hit of the triggered spell, per tick; `hits_per_cast` is `Duration / EffectAmplitude` |
+
+A rank the class file lists in `weapon_school_hits` (ADR 0741) whose effects are one weapon percent effect and one
+school damage effect (Quickdraw 806851: `$s1`% Ranged Weapon Damage plus `${$m2+0+$RAP*0.2}`) is a `school` hit plus
+the weapon percent part, summed per cast before mitigation, as a script-cast weapon part is (`script_weapon_part`);
+the weapon part takes the ranged attack power for a ranged weapon spell. Unlisted, such a rank stays unmodelled
+("effects of several hit models").
 
 `hit_kind` can face an effect without its own token, or several effects whose types belong to different kinds.
 Temple Guardian 801165/803792 charges an ally and heals both it and the caster for the same amount
@@ -55,7 +63,12 @@ are multiplied by the same positive constant); only the reported numbers and wor
 of "mean") change. Only effects that tick are
 read this way: an aura the server makes periodic (`AuraEffect::CalculatePeriodic`, `SpellAuraEffects.cpp:682-702`:
 3, 8, 20, 21, 23, 24, 48, 53, 62, 64, 89, 162, 226, 227) with a positive `EffectAmplitude`. Rapid 680323 (aura 107,
-amplitude 1500) keeps its `$/1000;s1` as an `effect_value` in ms.
+amplitude 1500) keeps its `$/1000;s1` as an `effect_value` in ms. A token of another spell (`${($500564d*1000/$500564T1)*(...)}` in
+Feast of Talons 500056) is classed by that spell's effect (ADR 0676): a `total` over its ticks goes to
+`periodic_totals` under its foreign label (`500056 effect_value 500564e0 #0`, with `effect_spell`), never to a
+one-tick `spell_effect_value` read; a `tick` foreign token keeps its read, a `mixed` or unreadable one is
+`unmeasurable` (ADR 1248), and a total that the class file lists in `per_tick_foreign_totals` keeps its read,
+judged per tick ([value-scenarios.md](value-scenarios.md)).
 
 `hits_per_cast` clearing the combined event count (above) proves a `heal` kind's events landed somewhere, but not on
 whom: two heals both landing on the ally would still clear `minimum_hits` for Temple Guardian. A class file's
@@ -103,13 +116,31 @@ longer than the budget is `unmodelled`.
 The weapon roll is `urand(floor(min + AP / 14 x speed), floor(max + AP / 14 x speed))` (`Unit::CalculateDamage`),
 with the normalized speed when an effect is 121 and the weapon speed otherwise. `tooltip_mean` is the same sum without
 integer steps: for Argent Blade 807268, 2.15 x ((min + max) / 2 + AP / 14 x 3.3) + (421 + 0.4725 x AP).
+A ranged weapon attack (`DmgClass` 3 with a bow/gun/crossbow/thrown mask, the ranged-slot attribute or the hunter
+family, `hits.ranged_weapon_attack`, `SpellInfo::IsRangedWeaponSpell`) reads the ranged attack power in place of AP
+(`hits.weapon_attacker`, ADR 0680). The hit scenario's dummy stands at `values.cast_distance` of the rank: the midpoint
+of the spell's hostile range for a `SPELL_RANGE_RANGED` range (Shadowblast's range 114, 0-35 yd: 17.5 yd) or, when the
+class file sets `"honour_min_range": true` (ADR 1316), any range with `RangeMin[0] > 0` (Cultist Dreadfall 806175,
+range 94, 8-40 yd: 24 yd), and the 3 yd melee distance otherwise; the value scenario's dummy does the same, and a
+missile cast from the ranged distance is waited for before the value scenario's aura reads (`values.missile_wait_ms`). The behaviour kinds `hit_ratio`,
+`script_hit`, `cost_gate` and `cast_applies_aura` (and its expiry pair) place their dummy by the same rule
+(`behaviours.dummy_placement`, ADR 0687): the spell cast at the dummy (the cast or observed spell of a `hit_ratio`
+that does not swing, the first `script_hit` cast at the dummy, the `cost_gate` gated spell, the `cast_applies_aura`
+cast spell) sets it, and an entry's `dummy_distance` (0 to 100 yd, as `metric_delta`) overrides it; a placement off
+3 yd is stated in the contract. No missile wait is added there.
 Each server integer step is then applied to every possible hit, never as a tolerance:
 
 1. a known aura's modifier, `floor(hit x (100 + percent) / 100)` (`Unit::SpellDamageBonusDone`,
    `Unit::MeleeDamageBonusDone`, `Unit::SpellHealingBonusDone`): aura 341 for damage of its `EffectMiscValue`
    schools, aura 136 for healing, with the amount `SpellEffectInfo::CalcValue` gives at the class level (887007:
    -1 + int(50 x -0.4) + 1 = -20). Only the known auras whose `known_aura` measurement is 1 count, and the model lists
-   them (`Modifier`) by spell and effect;
+   them (`Modifier`) by spell and effect. With `known_aura_spell_modifiers: true` in the class file (opt-in, ADR
+   1659), a known aura's aura 108 effect with `EffectMiscValue` 0 (SPELLMOD_DAMAGE) also multiplies a direct hit
+   whose `SpellFamilyName` and `SpellFamilyFlags` its `EffectSpellClassMask` meets (`SpellInfo::IsAffected`;
+   `Player::ApplySpellMod` multiplies damage percent modifiers). Periodic amounts take SPELLMOD_DOT instead, and a hit
+   spell with `SPELL_ATTR3_IGNORE_CASTER_MODIFIERS` takes none. The manifest's `known_modifiers` carries such an
+   effect as an `applies_to: spell_damage` row with its `family` and `class_mask`, which the school-matched folds
+   (periodic amounts, talent deltas) leave out. Stormbringer 887004 effect 2: +10% on Arm of Thorim 567520 only;
 2. armor, `ceil(hit x kept)` (`Unit::CalcArmorReducedDamage`), or each partial-resist step `i` with its share,
    `hit - floor(hit x i / 10)` (`Unit::CalcAbsorbResist`), from `expected_mitigation` and its `resist_shares`.
 
@@ -137,7 +168,8 @@ A spell that fits no model is never dropped: its expectation has `check` `unmode
 tooltip value, a periodic duration that is unreadable). Its scenario learns the rank and has no hit measurement. The
 parts of the tooltip the reader could not evaluate become `hit_mean` expectations whose rule starts with
 `unreadable: `, without a measurement. Not modelled: talent or proc modifiers, critical strikes, spell power
-coefficients the tooltip does not show, and costs that are a percentage of base mana (no `set_power`).
+coefficients the tooltip does not show, and costs that are a percentage of base mana when the class file records no
+`base_mana` (no `set_power`).
 
 A class file's `hit_notes` list (`[{"spell": <id>, "reason": "..."}]`, matched against the spell's own id or its
 `max_rank`, same shape as `effect_notes` above) substitutes a specific explanation for `hit_parts`'s own generic
@@ -203,6 +235,30 @@ average multiplier over stacks `0, 1, ..., performed - 1`, since the buff is gra
 scenario part starts a fresh character (no stacks carry in). This is additive and class-agnostic: a class file that
 omits `self_stack_bonus` gets multiplier 1.0 (today's unstacked behaviour) for every rank.
 
+## Scripted hit factors (`scripted_hit_factors`, ADR 1513)
+
+A class script can multiply a hit after the engine computed it, by an amount the tooltip states elsewhere ("Deals
+increased damage per Demonfire consumed"). Knight of Xoroth: `AscensionXorothAbilities.cpp:377-392`
+(`OnSpellCalculatedTarget`) multiplies the damage of each Spender by `1 + step x fire`, `fire` being the
+Demonfire 500906 stacks the cast consumed. The hit scenario sets the rank's `CasterAuraSpell` to one stack before
+every cast (`required_aura_steps`), so every measured hit carries that factor. A class file's
+`scripted_hit_factors` list (`[{"root": <class spell>, "factor_per_consumed": <step>, "consumed": <count>,
+"source": "<file:line and the code>"}]`) names it: `hit_parts` scales the hit model of every rank of `root` by
+`1 + factor_per_consumed x consumed` (mean, spread and engine model), states it in the rule and records it as
+`scripted_factor`; `measured_hit_model` scales the compare-time model by the recorded factor, for `hit_mean` and
+`periodic_total` alike. `consumed` must equal the stacks the scenario sets before each cast, and a rank without a
+`CasterAuraSpell` is refused. The tooltip tokens and `tooltip_mean` stay unscaled. A class file without the key, or a
+root it does not list, keeps factor 1 and an unchanged scenario and manifest.
+
+The factor need not come from a class script. When the tooltip states the per-stack increase and the consumed
+precondition aura itself carries it as a DBC spell modifier of the cast spell (aura 107 or 108 on the spell, in the
+`CasterAuraSpell`'s own effect) that `aura_modifiers` does not model, the same entry carries it: `source` then names the
+DBC effect and the tooltip sentence instead of a code line, and `consumed` still equals the stacks the scenario sets.
+First user: Chronomancer Shatter Echo 572417 (root 804503; Echo Fragment 804455 Effect[2], +40 % per stack, "Damage
+increased by $804455s3% for each Echo Fragment consumed"). The condition is that a behaviour label of the class proves
+the per-stack factor on the whole hit (there `572417 behaviour_hit_ratio frag_3` and `frag_5`: 1.5714 and 2.1429
+against one fragment); an entry without such a label stays a script-factor entry only.
+
 ## Target-debuff-gated ranks (`target_aura_gates`, ADRs 0078, 0133 and 0134)
 
 A clause conditioned on the *target* carrying a specific debuff of the caster's ("on enemies affected by your
@@ -232,6 +288,62 @@ A class file may list `hit_casts` entries `{"spell": <max rank>, "casts": N, "re
 scenario of that rank schedules at least N casts (N x 1.5 scheduled, the usual outcome margin) and its mean needs at
 least N hits, even where the model's own sizing asks for fewer. Ranks without an entry are unchanged. Sacred Swing
 572769: the model's sigma 1.9 on a mean of 472.6 asked for 2 casts; the floor is 40.
+
+## Ranged weapon ranks and native charges (`charge_restored_hits`, ADR 1602)
+
+For a class file with weapon sets, a ranged weapon attack (DmgClass 3 and a ranged weapon spell) checks its equip
+requirement against every hand of the selected set, as the server does (`cast_unfit_reason`): Makeshift Dynamite
+572888 requires a one-hand or main-hand weapon, met by the Truncheon, and rolls the gun of the ranged slot. Other
+ranks keep the check against the attack-hand weapon. A class file may list ranks in `charge_restored_hits`: their
+native charges are restored (`restore_charges`) before every cast of the hit scenario, since `reset_cooldown` leaves
+charges spent; the hit rule names the list. A malformed list (not distinct positive rank ids) is refused.
+
+## A start location for a hit scenario (`hit_location`, ADR 0940)
+
+A class file may list `hit_location` entries `{"spell": <max rank>, "location": {"map", "x", "y", "z", "o"},
+"reason": ...}` for a hostile rank: every hit part of that rank sets the scenario's `location`, so the caster is
+teleported there before the steps and the dummy is summoned 3 yd ahead (+x). The hit rule names the location.
+Ranks without an entry are unchanged; a listed heal rank, a second entry for one rank, a missing reason or a location
+without exactly the five numeric keys is refused. Repulse 680273 knocks its target 5.184 yd back on every hit; at
+map 1 (-6524.53, -3824.85, -63.3) a collision holds the dummy at 3.51 yd for every cast (the location is measured,
+not computed: prove a new one with a diagnostic run that reads the dummy's distance and the casts' line_of_sight).
+That spot is under water, so the class file's `cast_auras` sets Water Breathing 7178 before each cast.
+
+## Auras a cast fixture brings (`cast_auras` `model_auras`, ADR 1606)
+
+A class-file `cast_auras` entry may add `"model_auras": [spell, ...]` (distinct positive ids, none of them in
+`known_auras`): auras that its fixture brings on the caster and that change the hit, for example a form's helper aura
+that a script adds when the fixture aura lands. Every hit part of that rank reads each one (`aura`, label
+`cast_aura <spell>`) right after the first cast's fixture and before that cast; the reference model includes them, and
+`compare` adds each aura whose read is above 0 to the measured model, as it does for a `known_aura` read at the
+scenario start. Ranks without the key are unchanged.
+
+Tinker: Mechsuit: Laser Beam 807291 sets Scrap 801816 x100 and the suit aura 801384 before each cast; applying 801384
+runs the class `Refresh`, which adds the helper 801385 at once (Effect[2] aura 79 MOD_DAMAGE_PERCENT_DONE +10%), so the
+hit model reads and applies it (239.20 against 217.52 without it).
+
+## A target creature entry for a hit scenario (`hit_target_entry`, ADR 1607)
+
+A class file may list `hit_target_entry` entries `{"spell": <max rank>, "entry": <creature_template entry>,
+"reason": ...}` for a hostile rank: every hit part of that rank summons the dummy with that creature entry instead of
+the stock entry 36, with the same level, health, distance and stationary flag. The expectation carries
+`hit_target_entry`, the measured model builds its target profile with that entry (the armor and level are still the
+measured ones) and the hit rule names the entry. Ranks without an entry are unchanged; a listed heal rank, a second
+entry for one rank, a missing reason or an entry that is not a positive integer is refused.
+
+Tinker: Spanner Smash 805656 is listed with entry 6 (Kobold Vermin, Humanoid). The stock dummy 36 is Mechanical and
+every Smash on it is a critical hit, so the non-critical mean could not be read there; on entry 6 two runs read 284.46
+and 283.07 (41 hits each) against a model of 283.95, `ok`.
+
+## Untokened flat weapon effects (`untokened_weapon_flats`, ADR 1638)
+
+A class file may map a rank to `{"effect": n, "source": text}` in `untokened_weapon_flats` when a flat weapon effect
+(17, 58 or 121) has DBC points but no tooltip token: `hits.with_untokened_weapon_flat` adds the effect's points (base
+points, level points and a one-sided die; a rolled die stays unmodelled) as a displayed value of that effect. Keys other
+than `effect` and `source`, a blank source or an effect index the spell does not have are refused; an effect that is
+not a flat weapon effect, or one the tooltip already shows, is unmodelled. Ranks not listed are unchanged.
+
+Barbarian: Spite 520541 effect 0 (NORMALIZED_WEAPON_DMG, 1 point), cast by the volley aura of 707584.
 
 ## Learned weapon parts (`learned_hits`, ADR 0172)
 

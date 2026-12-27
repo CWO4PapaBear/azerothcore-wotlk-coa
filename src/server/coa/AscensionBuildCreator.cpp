@@ -2,7 +2,7 @@
 
 #include "AscensionBuildCreatorRules.h"
 #include "AscensionCompatOpcodes.h"
-#include "AscensionFreepick.h"
+#include "AscensionRealmFreepick.h"
 #include "RealmMysticEnchant.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"

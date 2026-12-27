@@ -1,5 +1,6 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 #include "AscensionPyromancer.h"
+#include "CharmInfo.h"
 #include "DBCStores.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -14,12 +15,13 @@
 #include <set>
 namespace AscensionPyromancer
 {
-void Summon(Player* player, uint32 entry, Position const& position, uint32 duration)
+void Summon(Player* player, uint32 entry, uint32 propertiesId, Position const& position, uint32 duration,
+            uint32 spellId)
 {
-    auto properties = sSummonPropertiesStore.LookupEntry(61);
+    auto properties = sSummonPropertiesStore.LookupEntry(propertiesId);
     if (!player || !player->IsAlive() || !properties || (entry != 50258 && entry != 50359 && entry != 52258))
         return;
-    if (TempSummon* summon = player->GetMap()->SummonCreature(entry, position, properties, duration, player))
+    if (TempSummon* summon = player->GetMap()->SummonCreature(entry, position, properties, duration, player, spellId))
         summon->SetTempSummonType(duration ? TEMPSUMMON_TIMED_DESPAWN : TEMPSUMMON_DEAD_DESPAWN);
 }
 bool CanPhoenixCommand(Player* player, Unit* target, bool dive)
@@ -51,6 +53,7 @@ Milliseconds PhoenixPeriod(Player* player)
     SpellInfo const* info = sSpellMgr->GetSpellInfo(712290);
     int32 period = info ? info->Effects[EFFECT_0].Amplitude : 5000;
     player->ApplySpellMod(712290, SPELLMOD_ACTIVATION_TIME, period);
+    period = int32(period * player->GetFloatValue(UNIT_MOD_CAST_SPEED));
     return Milliseconds(std::max(period, 1));
 }
 constexpr float PhoenixFollowAngle = 3.0f * std::numbers::pi_v<float> / 2.0f;
@@ -60,7 +63,8 @@ struct npc_ascension_pyromancer_summon : public ScriptedAI
     explicit npc_ascension_pyromancer_summon(Creature* creature) : ScriptedAI(creature) {}
     ObjectGuid owner, command;
     EventMap timers;
-    uint32 dormant = 0, diveTime = 0;
+    uint32 dormant = 0, dormantHeals = 0, diveTime = 0;
+    Milliseconds dormantPeriod = 0ms, eggPeriod = 0ms;
     Position previous;
     std::set<ObjectGuid> shielded, occupants;
     bool firstShield = false;
@@ -91,7 +95,19 @@ struct npc_ascension_pyromancer_summon : public ScriptedAI
             static_cast<Minion*>(me)->SetFollowAngle(PhoenixFollowAngle);
         if (me->GetEntry() == 50359)
             me->CastSpell(me, 704279, true);
-        timers.ScheduleEvent(1, me->GetEntry() == 50258 ? PhoenixPeriod(player) : 200ms);
+        if (me->GetEntry() == 50258)
+            eggPeriod = PhoenixPeriod(player);
+        timers.ScheduleEvent(1, me->GetEntry() == 50258 ? eggPeriod : 200ms);
+        FollowOwner(player);
+    }
+    void FollowOwner(Player* player)
+    {
+        if (me->GetEntry() != 50258 || diveTime || dormant ||
+            me->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+            return;
+        if (CharmInfo* charm = me->GetCharmInfo(); charm && !charm->HasCommandState(COMMAND_FOLLOW))
+            return;
+        me->GetMotionMaster()->MoveFollow(player, PET_FOLLOW_DIST, me->GetFollowAngle());
     }
     void SetGUID(ObjectGuid const& guid, int32 = 0) override { command = guid; }
     void DoAction(int32 action) override
@@ -108,17 +124,23 @@ struct npc_ascension_pyromancer_summon : public ScriptedAI
                 shielded.clear();
                 firstShield = true;
                 diveTime = 4000;
-                me->SetDisplayId(17765);
+                me->RemoveAurasDueToSpell(707060);
+                me->GetMotionMaster()->Clear(false);
                 me->GetMotionMaster()->MoveCharge(target->GetPositionX(), target->GetPositionY(),
                                                   target->GetPositionZ(), 25);
             }
         }
         if (action == 2)
         {
-            dormant = std::max(1, sSpellMgr->GetSpellInfo(707060)->GetDuration());
+            SpellInfo const* command = sSpellMgr->GetSpellInfo(707060);
+            dormant = std::max(1, command->GetDuration());
+            dormantPeriod = Milliseconds(std::max<uint32>(1, command->Effects[EFFECT_1].Amplitude));
+            dormantHeals = uint32(dormant / dormantPeriod.count());
+            diveTime = 0;
+            me->GetMotionMaster()->Clear(false);
             me->GetMotionMaster()->MoveIdle();
-            me->SetDisplayId(20245);
-            timers.RescheduleEvent(1, 2s);
+            me->AddAura(command, (1 << EFFECT_0) | (1 << EFFECT_2), me);
+            timers.RescheduleEvent(2, dormantPeriod);
         }
     }
     void Shields(Player* player)
@@ -128,7 +150,7 @@ struct npc_ascension_pyromancer_summon : public ScriptedAI
         if (!firstShield && length < .0001f)
             return;
         firstShield = false;
-        uint32 maximum = sSpellMgr->GetSpellInfo(706855)->Effects[0].ChainTarget;
+        uint32 maximum = sSpellMgr->GetSpellInfo(706855)->MaxAffectedTargets;
         if (!maximum)
             maximum = 5;
         for (Unit* ally : Allies(player, me, std::sqrt(length) + 3, 40))
@@ -168,21 +190,34 @@ struct npc_ascension_pyromancer_summon : public ScriptedAI
             diveTime = me->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE
                            ? 0
                            : (diveTime > diff ? diveTime - diff : 0);
-            if (!diveTime)
-                me->SetDisplayId(20245);
         }
-        dormant = dormant > diff ? dormant - diff : 0;
+        if (dormant)
+            dormant = dormant > diff ? dormant - diff : 0;
+        FollowOwner(player);
         timers.Update(diff);
-        if (timers.ExecuteEvent() != 1)
-            return;
-        if (me->GetEntry() == 50258)
+        while (uint32 event = timers.ExecuteEvent())
+            Pulse(player, event);
+    }
+    void Heal(Player* player, Unit* caster, uint32 id)
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(id);
+        float radius = info->Effects[0].CalcRadius(player);
+        for (Unit* ally : Allies(player, me, radius > 0 ? radius : 15, info->MaxAffectedTargets))
+            Cast(caster, ally, id);
+    }
+    void Pulse(Player* player, uint32 event)
+    {
+        if (event == 2)
         {
-            uint32 id = dormant ? 706856 : 707110;
-            SpellInfo const* info = sSpellMgr->GetSpellInfo(id);
-            float radius = info->Effects[0].CalcRadius(player);
-            for (Unit* ally : Allies(player, me, radius > 0 ? radius : 15, info->MaxAffectedTargets))
-                Cast(player, ally, id);
+            if (!dormantHeals)
+                return;
+            Heal(player, me, 706856);
+            if (--dormantHeals)
+                timers.ScheduleEvent(2, dormantPeriod);
+            return;
         }
+        if (me->GetEntry() == 50258)
+            Heal(player, player, 707110);
         if (me->GetEntry() == 52258)
         {
             std::set<ObjectGuid> current;
@@ -199,10 +234,8 @@ struct npc_ascension_pyromancer_summon : public ScriptedAI
         Milliseconds next = 5000ms;
         if (me->GetEntry() == 52258)
             next = 200ms;
-        else if (dormant)
-            next = 2000ms;
         else if (me->GetEntry() == 50258)
-            next = PhoenixPeriod(player);
+            next = eggPeriod;
         timers.ScheduleEvent(1, next);
     }
 };

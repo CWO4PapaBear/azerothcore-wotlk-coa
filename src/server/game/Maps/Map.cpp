@@ -88,15 +88,12 @@ Map::Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent) :
 // Hook called after map is created AND after added to map list
 void Map::OnCreateMap()
 {
-    // Ordinary instances keep their historical eager grid loading. A scripted
-    // private copy of a world map loads grids lazily around its members; eager
-    // loading an entire continent would be wasteful and is not required for
-    // DB creature/gameobject fidelity.
-    if (GetInstanceId() &&
-        !(IsScriptedPrivateInstance() && !IsDungeon()))
-    {
+    // Ordinary instances keep their historical eager grid loading. Scripted
+    // private instances (both world maps and dungeons) load grids lazily or
+    // progressively under controller ownership instead of stalling map creation
+    // with a full-map LoadAllGrids() sweep.
+    if (GetInstanceId() && !IsScriptedPrivateInstance())
         LoadAllGrids();
-    }
 
     sScriptMgr->OnCreateMap(this);
 }
@@ -264,7 +261,7 @@ void Map::LoadGridsInRange(Position const& center, float radius)
 bool Map::AddPlayerToMap(Player* player)
 {
     if (IsScriptedPrivateInstance() &&
-        !IsScriptedPrivateMember(player->GetGUID()))
+        !CanEnterScriptedPrivate(player))
     {
         return false;
     }
@@ -491,7 +488,8 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
     }
 
     _updatableObjectListRecheckTimer.Update(t_diff);
-    resetMarkedCells();
+    if (!GameTime::IsSimulated() || _updatableObjectListRecheckTimer.Passed())
+        resetMarkedCells();
 
     // Update players
     for (m_mapRefIter = m_mapRefMgr.begin(); m_mapRefIter != m_mapRefMgr.end(); ++m_mapRefIter)
@@ -740,6 +738,11 @@ struct ResetNotifier
 
 void Map::RemovePlayerFromMap(Player* player, bool remove)
 {
+    // An observer's private state only admits it to this copy. Leaving ends it, so a later
+    // teleport to the same map id takes the ordinary route again.
+    if (player->IsScriptedPrivateObserverOf(GetId(), GetInstanceId()))
+        player->ClearScriptedPrivateInstance();
+
     UpdatePlayerZoneStats(player->GetZoneId(), MAP_INVALID_ZONE);
 
     player->GetThreatMgr().RemoveMeFromThreatLists(); // pussywizard: multithreading crashfix
@@ -857,7 +860,9 @@ void Map::CreatureRelocation(Creature* creature, float x, float y, float z, floa
     Cell old_cell = creature->GetCurrentCell();
     Cell new_cell(x, y);
 
-    if (old_cell.DiffGrid(new_cell) || old_cell.DiffCell(new_cell))
+    bool const cellChanged = old_cell.DiffGrid(new_cell) || old_cell.DiffCell(new_cell);
+
+    if (cellChanged)
     {
         if (old_cell.DiffGrid(new_cell))
             EnsureGridLoaded(new_cell);
@@ -870,7 +875,27 @@ void Map::CreatureRelocation(Creature* creature, float x, float y, float z, floa
     creature->Relocate(x, y, z, o);
     if (creature->IsVehicle())
         creature->GetVehicleKit()->RelocatePassengers();
-    creature->UpdatePositionData();
+
+    // Terrain status (zone / area / floor / liquid) is derived lazily: the getters recompute it on
+    // demand, the same as for GameObjects. GetFullTerrainStatusForPosition() is VMAP-heavy and used to
+    // run on every spline sub-step, so a wandering creature that nothing is querying now costs no
+    // raycast. Re-derive eagerly here only when the result must be exact immediately and nothing is
+    // guaranteed to read it:
+    //  - the creature changed grid cell;
+    //  - it is in combat or evading home (a mob chasing / returning through water must have the
+    //    correct swim state at once);
+    //  - it is zone-wide visible (world boss / event NPC) - ProcessPositionDataChanged() moves it
+    //    between zone visibility maps only on a real derive, so throttling could hide it from players
+    //    after it crosses a zone border.
+    // For a plain wandering creature, Creature::Update() keeps the swim / fly / hover flags in step
+    // with the terrain it moves over.
+    if (cellChanged || creature->IsInCombat() || creature->IsInEvadeMode() || creature->IsZoneWideVisible())
+    {
+        creature->UpdatePositionData();
+    }
+    else
+        creature->SetPositionDataUpdate();
+
     creature->UpdateObjectVisibility(false);
 }
 
@@ -2018,14 +2043,24 @@ bool Map::IsScriptedPrivateInstance() const
         !_scriptedPrivateOwner.IsEmpty();
 }
 
+bool Map::CanEnterScriptedPrivate(Player const* player) const
+{
+    if (!player)
+        return false;
+
+    if (IsScriptedPrivateMember(player->GetGUID()))
+        return true;
+
+    return player->IsGameMaster() &&
+        player->IsScriptedPrivateObserverOf(GetId(), GetInstanceId());
+}
+
 Map::EnterState Map::CannotEnter(
     Player* player,
     bool /*loginCheck*/)
 {
     if (IsScriptedPrivateInstance() &&
-        (!player ||
-         !IsScriptedPrivateMember(
-             player->GetGUID())))
+        !CanEnterScriptedPrivate(player))
     {
         return CANNOT_ENTER_INSTANCE_BIND_MISMATCH;
     }
@@ -2111,7 +2146,7 @@ bool InstanceMap::AddPlayerToMap(Player* player)
     if (m_resetAfterUnload) // this instance has been reset, it's not meant to be used anymore
         return false;
 
-    if (IsScriptedPrivateInstance() && !IsScriptedPrivateMember(player->GetGUID()))
+    if (IsScriptedPrivateInstance() && !CanEnterScriptedPrivate(player))
         return false;
 
     if (IsDungeon() && !IsScriptedPrivateInstance())
@@ -2426,7 +2461,7 @@ Map::EnterState BattlegroundMap::CannotEnter(Player* player, bool loginCheck)
         return CANNOT_ENTER_ALREADY_IN_MAP;
     }
 
-    if (player->GetBattlegroundId() != GetInstanceId())
+    if (player->GetBattlegroundId() != GetInstanceId() && (m_bg || !player->IsGameMaster()))
         return CANNOT_ENTER_INSTANCE_BIND_MISMATCH;
 
     // pussywizard: no need to check player limit here, invitations are limited by Battleground::GetFreeSlotsForTeam
@@ -2440,9 +2475,18 @@ constexpr uint32 SPELL_ARENA_GEAR_SCALING = 4000000;
 bool BattlegroundMap::AddPlayerToMap(Player* player)
 {
     player->m_InstanceValid = true;
-    if (IsBattleArena())
+    if (!m_bg)
+        m_unloadTimer = 0;
+    else if (IsBattleArena())
         player->CastSpell(player, SPELL_ARENA_GEAR_SCALING, true);
     return Map::AddPlayerToMap(player);
+}
+
+void BattlegroundMap::AfterPlayerUnlinkFromMap()
+{
+    if (!m_bg && !m_unloadTimer && !HavePlayers())
+        m_unloadTimer = std::max(sWorld->getIntConfig(CONFIG_INSTANCE_UNLOAD_DELAY), (uint32)MIN_UNLOAD_DELAY);
+    Map::AfterPlayerUnlinkFromMap();
 }
 
 void BattlegroundMap::RemovePlayerFromMap(Player* player, bool remove)
@@ -2871,7 +2915,9 @@ void Map::ProcessCreatureRespawn(ObjectGuid::LowType spawnId)
     // Pool members are handled entirely by the pool system on this map's pool data
     if (uint32 poolId = sPoolMgr->IsPartOfAPool<Creature>(spawnId))
     {
-        sPoolMgr->UpdatePool<Creature>(GetPoolData(), poolId, spawnId);
+        // A member the pool no longer counts as spawned left a stale timer: re-rolling would spawn a second member
+        if (GetPoolData().IsSpawnedObject<Creature>(spawnId))
+            sPoolMgr->UpdatePool<Creature>(GetPoolData(), poolId, spawnId);
         RemoveCreatureRespawnTime(spawnId);
         return;
     }
@@ -2951,7 +2997,8 @@ void Map::ProcessGameObjectRespawn(ObjectGuid::LowType spawnId)
     // Pool members are handled entirely by the pool system on this map's pool data
     if (uint32 poolId = sPoolMgr->IsPartOfAPool<GameObject>(spawnId))
     {
-        sPoolMgr->UpdatePool<GameObject>(GetPoolData(), poolId, spawnId);
+        if (GetPoolData().IsSpawnedObject<GameObject>(spawnId))
+            sPoolMgr->UpdatePool<GameObject>(GetPoolData(), poolId, spawnId);
         RemoveGORespawnTime(spawnId);
         return;
     }
@@ -3663,6 +3710,42 @@ uint32 Map::GetCreatedCellsInGridCount(uint16 const x, uint16 const y)
 uint32 Map::GetCreatedCellsInMapCount()
 {
     return _mapGridManager.GetCreatedCellsInMapCount();
+}
+
+void Map::RegisterGameEventCreature(ObjectGuid const& guid)
+{
+    std::lock_guard<std::mutex> guard(_gameEventSubscribersMutex);
+    _gameEventCreatures.insert(guid);
+}
+
+void Map::UnregisterGameEventCreature(ObjectGuid const& guid)
+{
+    std::lock_guard<std::mutex> guard(_gameEventSubscribersMutex);
+    _gameEventCreatures.erase(guid);
+}
+
+void Map::RegisterGameEventGameObject(ObjectGuid const& guid)
+{
+    std::lock_guard<std::mutex> guard(_gameEventSubscribersMutex);
+    _gameEventGameObjects.insert(guid);
+}
+
+void Map::UnregisterGameEventGameObject(ObjectGuid const& guid)
+{
+    std::lock_guard<std::mutex> guard(_gameEventSubscribersMutex);
+    _gameEventGameObjects.erase(guid);
+}
+
+void Map::SnapshotGameEventSubscribers(std::vector<ObjectGuid>& creatures,
+    std::vector<ObjectGuid>& gameObjects) const
+{
+    creatures.clear();
+    gameObjects.clear();
+    std::lock_guard<std::mutex> guard(_gameEventSubscribersMutex);
+    if (!_gameEventCreatures.empty())
+        creatures.assign(_gameEventCreatures.begin(), _gameEventCreatures.end());
+    if (!_gameEventGameObjects.empty())
+        gameObjects.assign(_gameEventGameObjects.begin(), _gameEventGameObjects.end());
 }
 
 std::string InstanceMap::GetDebugInfo() const

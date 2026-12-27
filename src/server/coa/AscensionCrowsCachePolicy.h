@@ -11,6 +11,11 @@ constexpr unsigned CrowEntry = 994310;
 constexpr unsigned ChestEntry = 994311;
 constexpr unsigned DropEntry = 994312;
 constexpr unsigned OpenSpell = 68398;
+constexpr unsigned AppearanceDebuff = 12248;
+constexpr int AppearanceDebuffMs = 60000;
+constexpr float AppearanceKnockbackRange = 30.0f;
+constexpr float AppearanceKnockbackSpeedXY = 22.5f;
+constexpr float AppearanceKnockbackSpeedZ = 6.0f;
 constexpr unsigned Tanaris = 440;
 constexpr unsigned Gadgetzan = 976;
 constexpr unsigned Silithus = 1377;
@@ -102,6 +107,47 @@ constexpr bool CanOpen(bool tracked, bool eligible, unsigned area, bool combat)
 constexpr bool InterruptOpening(bool moved, unsigned damage)
 {
     return moved || damage > 0;
+}
+
+constexpr float DefaultWallRange = 100.0f;
+
+enum class DropReason : unsigned
+{
+    Death,
+    Immunity,
+    LeftMode,
+    Logout,
+    LeftMap
+};
+
+constexpr bool WallPhase(Phase phase)
+{
+    return phase == Phase::Available || phase == Phase::Carried || phase == Phase::Dropped;
+}
+
+constexpr bool Walled(bool firstMercenary, bool secondMercenary, bool eitherNearCache)
+{
+    return firstMercenary != secondMercenary && eitherNearCache;
+}
+
+constexpr bool RefuseMovement(bool carrying, bool movementEffect, bool castByAnother)
+{
+    return carrying && movementEffect && !castByAnother;
+}
+
+constexpr bool ImmunityDrops(bool carrying, bool immunityAura, bool selfCast)
+{
+    return carrying && immunityAura && selfCast;
+}
+
+constexpr bool ModeDrops(bool carrying, bool highRisk, bool mercenary)
+{
+    return carrying && !(highRisk && mercenary);
+}
+
+constexpr bool LeftCacheMap(unsigned cacheMap, unsigned currentMap, bool instanceable)
+{
+    return cacheMap != currentMap || instanceable;
 }
 }
 

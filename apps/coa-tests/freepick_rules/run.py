@@ -277,7 +277,7 @@ def learn_effects(directory):
         taught = [row[SPELL_TRIGGER + i] for i in range(3) if row[SPELL_EFFECT + i] == LEARN_SPELL_EFFECT]
         if taught:
             entries.append("{ %d, { %s } }" % (spell, ", ".join(map(str, taught))))
-    source = (ROOT / "src/server/coa/AscensionFreepick.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/server/coa/AscensionRealmFreepick.cpp").read_text(encoding="utf-8")
     assert source.count("RankSpells(row->Spells[") == 2, "free-pick grants and removals both expand rank spells"
     return ", ".join(entries)
 
@@ -297,7 +297,7 @@ def main():
         (out / "main.cpp").write_text(MAIN.replace("LEARN_EFFECTS", learn_effects(args.dbc_dir.resolve())),
                                       encoding="utf-8")
         includes = [out, ROOT / "src/server/coa", ROOT / "src/server/shared/DataStores", ROOT / "src/common"]
-        sources = [out / "main.cpp", ROOT / "src/server/coa/AscensionFreepickRules.cpp",
+        sources = [out / "main.cpp", ROOT / "src/server/coa/AscensionRealmFreepickRules.cpp",
                    ROOT / "src/server/shared/DataStores/ClientDBC.cpp"]
         executable = out / ("rules.exe" if os.name == "nt" else "rules")
         if Path(compiler).stem.lower() == "cl":

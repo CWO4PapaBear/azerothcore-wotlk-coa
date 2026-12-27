@@ -20,6 +20,7 @@
 #include "../../../coa/AscensionFreePick.h"
 #include "../../../coa/AscensionPetOwnership.h"
 #include "../../../coa/AscensionTamingData.h"
+#include "PetAI.h"
 #include "AreaDefines.h"
 #include "ArenaSpectator.h"
 #include "CharmInfo.h"
@@ -140,6 +141,7 @@ void Pet::RemoveFromWorld()
     ///- Remove the pet from the accessor
     if (IsInWorld())
     {
+        UnregisterGameEventHook();
         ///- Don't call the function for Creature, normal mobs + totems go in a different storage
         Unit::RemoveFromWorld();
         GetMap()->GetObjectsStore().Remove<Creature>(GetGUID());
@@ -394,6 +396,7 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
     }
 
     SetReactState(petInfo->ReactState);
+    m_charmInfo->SetPlayerReactState(petInfo->ReactState);
     SetCanModifyStats(true);
 
     // set current pet as current
@@ -1057,7 +1060,7 @@ bool Pet::CreateBaseAtCreatureInfo(CreatureTemplate const* cinfo, Unit* owner)
     if (!CreateBaseAtTamed(cinfo, owner->GetMap(), owner->GetPhaseMask()))
         return false;
 
-    if (getPetType() == HUNTER_PET && cinfo->type == CREATURE_TYPE_BEAST)
+    if (getPetType() == HUNTER_PET && (cinfo->type == CREATURE_TYPE_BEAST || (cinfo->Entry == 230020 && AscensionFreePick::Applies(owner->ToPlayer()))))
         SetName(cinfo->Name);
     else if (CreatureFamilyEntry const* cFamily = sCreatureFamilyStore.LookupEntry(cinfo->family))
         SetName(cFamily->Name[sWorld->GetDefaultDbcLocale()]);
@@ -1161,7 +1164,9 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
     SetStatFlatModifier(UNIT_MOD_ARMOR, BASE_VALUE, float(petlevel * 50));
 
     uint32 attackTime = BASE_ATTACK_TIME;
-    if (!owner->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET) && cinfo->BaseAttackTime >= 1000)
+    bool const area52Shadowfiend = GetStockPetEntry(GetEntry()) == NPC_SHADOWFIEND &&
+        AscensionFreePick::Applies(owner->ToPlayer());
+    if ((area52Shadowfiend || !owner->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET)) && cinfo->BaseAttackTime >= 1000)
         attackTime = cinfo->BaseAttackTime;
 
     SetAttackTime(BASE_ATTACK, attackTime);
@@ -2042,11 +2047,31 @@ void Pet::InitLevelupSpellsForLevel(bool syncBite)
         }
     }
 
+    // Keep the elemental scaling skills. Replace only this template's active kit.
+    bool const blood = GetEntry() == 230020 && getPetType() == HUNTER_PET &&
+        GetOwner() && AscensionFreePick::Applies(GetOwner()->ToPlayer());
+    if (blood)
+    {
+        for (uint32 old : {892131u, 892132u, 892133u})
+            if (HasSpell(old))
+                unlearnSpell(old, false);
+        for (uint32 id = 987501; id <= 987505; ++id)
+            if (auto const* info = sSpellMgr->GetSpellInfo(id))
+            {
+                if (level >= info->SpellLevel)
+                    learnSpell(id);
+                else if (HasSpell(id))
+                    unlearnSpell(id, false);
+            }
+    }
+
     if (PetLevelupSpellSet const* levelupSpells = GetCreatureTemplate()->family ? sSpellMgr->GetPetLevelupSpellList(GetCreatureTemplate()->family) : nullptr)
     {
         // PetLevelupSpellSet ordered by levels, process in reversed order
         for (PetLevelupSpellSet::const_reverse_iterator itr = levelupSpells->rbegin(); itr != levelupSpells->rend(); ++itr)
         {
+            if (blood && itr->second >= 892131 && itr->second <= 892133)
+                continue;
             // will called first if level down
             if (itr->first > level && sScriptMgr->CanUnlearnSpellSet(this, itr->first, itr->second))
                 unlearnSpell(itr->second, true);                 // will learn prev rank if any
@@ -2107,6 +2132,8 @@ bool Pet::removeSpell(uint32 spell_id, bool learn_prev, bool clear_ab)
         m_spells.erase(itr);
     else
         itr->second.state = PETSPELL_REMOVED;
+
+    std::erase(m_autospells, spell_id);
 
     RemoveAurasDueToSpell(spell_id);
 
@@ -2405,6 +2432,11 @@ void Pet::ToggleAutocast(SpellInfo const* spellInfo, bool apply)
             }
         }
     }
+
+    // CoA: Windpelt's autocast decides whether the Air Elemental chases to range or into melee
+    if (spellInfo->Id == COA_AIR_ELEMENTAL_WINDPELT && GetStockPetEntry(GetEntry()) == ENTRY_COA_AIR_ELEMENTAL)
+        if (PetAI* ai = dynamic_cast<PetAI*>(AI()))
+            ai->RefreshChaseRange();
 }
 
 bool Pet::IsPermanentPetFor(Player* owner) const

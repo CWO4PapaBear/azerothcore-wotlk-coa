@@ -227,8 +227,8 @@ void TestPing(bool enabled, bool loopback, bool gm, bool expected, bool allowRem
         enabled && (loopback || allowRemote) && !gm ?
         "ordinary Ascension account accepts two minutes of five-second pings" :
         gm ? "existing GM permission remains effective" : "unconfigured sessions retain the 27-second limit");
-    Check(socket._usePlaintextWorldHeaders == (loopback || allowRemote),
-        "plaintext headers require loopback or explicit remote configuration");
+    Check(socket._ascensionCompatEnabled == (enabled && (loopback || allowRemote)),
+        "Ascension compatibility requires enablement and loopback or explicit remote configuration");
 }
 
 void TestFlood(bool loopback = true)

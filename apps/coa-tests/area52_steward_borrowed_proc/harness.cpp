@@ -1,3 +1,4 @@
+namespace Area52Shadowseer{template<class... Args>bool InnerFocusBlocks(Args...){return false;}}
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -14,13 +15,13 @@ namespace AscensionFreePick{bool Enabled(){return true;}bool Applies(Player cons
 namespace AscensionMysticEnchant{bool DefiasPistolProcEligible(Player const*,uint32){return false;}}
 struct DamageInfo{uint32 GetDamage()const{return 100;}uint32 GetAttackType()const{return 0;}uint32 GetSchoolMask()const{return 8;}uint32 GetDamageType()const{return 1;}};
 struct SpellProcEntry{uint32 ProcFlags=65536,AttributesMask=0,SchoolMask=0,SpellFamilyName=7;flag96 SpellFamilyMask;uint32 SpellTypeMask=1,SpellPhaseMask=1,HitMask=0;};
-struct ProcEventInfo{Player* actor;SpellInfo* spell;uint32 type=65536,school=64,spelltype=1,phase=1,hit=1;DamageInfo damage;Player* GetActor(){return actor;}Player* GetActionTarget(){return actor;}DamageInfo const* GetDamageInfo(){return &damage;}SpellInfo const* GetSpellInfo(){return spell;}uint32 GetTypeMask(){return type;}uint32 GetSchoolMask(){return school;}uint32 GetSpellTypeMask(){return spelltype;}uint32 GetSpellPhaseMask(){return phase;}uint32 GetHitMask(){return hit;}};
+constexpr unsigned SPELL_SCHOOL_MASK_HOLY=2;
+struct HealInfo{unsigned GetHeal()const{return 0;}};
+struct ProcEventInfo{void const*GetProcSpell()const{return nullptr;}HealInfo const*GetHealInfo()const{return nullptr;}Player* actor;SpellInfo* spell;uint32 type=65536,school=64,spelltype=1,phase=1,hit=1;DamageInfo damage;Player* GetActor(){return actor;}Player* GetActionTarget(){return actor;}DamageInfo const* GetDamageInfo(){return &damage;}SpellInfo const* GetSpellInfo(){return spell;}uint32 GetTypeMask(){return type;}uint32 GetSchoolMask(){return school;}uint32 GetSpellTypeMask(){return spelltype;}uint32 GetSpellPhaseMask(){return phase;}uint32 GetHitMask(){return hit;}};
 struct SpellMgr{std::map<uint32,SpellInfo> spells;std::map<uint32,uint32> next;SpellProcEntry const* GetSpellProcEntry(uint32)const{return nullptr;}SpellInfo const* GetSpellInfo(uint32 id)const{auto i=spells.find(id);return i==spells.end()?nullptr:&i->second;}uint32 GetFirstSpellInChain(uint32 id){return id==2||id==3?1:id;}uint32 GetNextSpellInChain(uint32 id){return next[id];}bool CanSpellTriggerProcOnEvent(SpellProcEntry const&,ProcEventInfo&)const;};
 SpellMgr mgr;SpellMgr* sSpellMgr=&mgr;
 void ResetAscensionCooldown(Player*p,uint32 id,bool){p->cooldown[id]=0;++p->resets;}
 @PROC@
-
-
 
 #include <string_view>
 constexpr unsigned SPELL_AURA_MOD_CASTING_SPEED_NOT_STACK=65,SPELLFAMILY_PRIEST=6,LOCALE_enUS=0;

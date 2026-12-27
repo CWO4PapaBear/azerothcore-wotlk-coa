@@ -15,17 +15,35 @@
   triggers it ([ADR 0094](../../../../docs/adr/0094-conformance-triggered-rank-chains-come-from-the-dbc.md)). The
   rule is the same for every class (`classes.triggered_chains`), and `passives.progression_ranks` reads the same
   chains.
+- A multi-rank row of `AscensionTalentReplacementData.h` (`TalentReplacements`) chains its later ranks to its first
+  replacement rank (`classes.talent_replacement_chains`); a header row of the same first spell wins, and a single-rank
+  row never chains. An `@s:` mark of that first rank reads the rank reached at the class file level
+  ([ADR 1500](../../../../docs/adr/1500-talent-replacement-ranks-are-chains-in-the-conformance-tool.md)).
+- A class file's `code_rank_chains` (`[{"first", "ranks", "citation"}]`, opt-in) declares ranks that only server code
+  groups (Pyromancer Echo of Nozdormu: `PyromancerEchoRanks` and `Refresh()`). `ranks` starts with `first`, each rank
+  is required at its `Spell.dbc` `SpellLevel` and the list follows that order; a rank a server header already chains
+  is an error. The chain joins `progression_chains` for `class_spells`, `audit-extra`, the reached rank of an `@s:`
+  mark (`classes.reached_class_ranks`) and passive modifier targets (`passives.class_code_chains`)
+  ([ADR 1653](../../../../docs/adr/1653-code-chained-rank-groups-and-lower-case-spirit-in-the-conformance-tool.md)).
 - `passive` is attribute bit 0x40 of the `Spell.dbc` record.
 - `class_spells(..., extra_spells=())` adds base spells that `CharacterAdvancement` lacks (ADR 0016), with ranks
   from the same header and `required_level` the `Spell.dbc` `BaseLevel` of the base spell. A listed spell already in
   the set, listed twice or missing from `Spell.dbc` is an error. `generate` passes the class file's `extra_spells`;
   passive reference spells keep the `CharacterAdvancement` set.
+- `conformance.py audit-extra` audits `extra_spells` and `excluded_extra_spells` against server-granted class spells
+  across `AscensionCompatData::ClassSpells`, `AscensionLiveBaseline::Spells` (`RaceId == 0`),
+  `AscensionTaughtAbilityData.h`, `FelswornHordeCapitalRifts`, and `trainer_spell` SQL (`ReqLevel <= level`), separating
+  covered `@s:<id>:` pull-ins, `STOCK_GENERIC_SPELLS` (excluding `552011`), same-name `unchained_ranks`, and remaining
+  `unaccounted` candidates; `conformance.py ledger` refuses while `unaccounted` is non-empty unless
+  `--allow-unaccounted-extra` is passed
+  ([ADR 1327](../../../../docs/adr/1327-conformance-audit-extra-spells-before-ledger.md)).
 
 ### Extra class spells
 
 A class file's `extra_spells` entry is `{"spell", "name", "citation"}`: the base spell id, its name and the citation of
 one Ascension combat log event of the owner's private Ascension combat log archive where a player casts a rank of it
 or holds its aura ([ADR 0016](../../../docs/adr/0016-conformance-class-spells-beyond-character-advancement.md) D2).
+Intentional omissions from server grant tables go in `excluded_extra_spells` as `{"spell", "name", "reason"}`.
 The citation is `<date> <time>, spell <logged id> <name>, Ascension combat log, private archive`, without character
 names or raw lines, because the archive is private; the full lines stay in the gitignored
 `.agents/plans/class-conformance-2/templar/extra-spells-evidence.md`. The log does not store a class, so the event

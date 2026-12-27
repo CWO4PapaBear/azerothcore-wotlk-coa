@@ -29,7 +29,8 @@ namespace AscensionTaming
 {
 bool IsArea52Domination(Unit const* caster, std::uint32_t spell)
 {
-    return (spell == 891 || spell == 899) && caster && AscensionFreePick::Applies(caster->ToPlayer());
+    return (spell == 891 || spell == 899 || spell == 91606 || spell == 93569) &&
+        caster && AscensionFreePick::Applies(caster->ToPlayer());
 }
 
 bool HasDominationAttention(Unit const* caster, Unit const* target, std::uint32_t spell)
@@ -303,7 +304,7 @@ std::size_t FreeStableSlots(PetStable const& stable)
 }
 }
 
-char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t entry, bool creatureName)
+char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t entry, bool creatureName, uint32 abandon)
 {
     std::uint32_t const kind = CosmeticPetKind(tier);
     if (!kind)
@@ -323,6 +324,21 @@ char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t 
     if (!player->HasSpell(spells.Dismiss))
         return "APPLY_APPEARANCES_PET_DISMISS_SPELL_NOT_LEARNED";
 
+    if (AscensionFreePick::Applies(player))
+    {
+        if (creature->type != kind || !sCreatureFamilyStore.LookupEntry(creature->family))
+            return "APPLY_APPEARANCES_BAD_CREATURE_TEMPLATE";
+        auto const* abilities = sSpellMgr->GetPetLevelupSpellList(creature->family);
+        if (!abilities || !std::any_of(abilities->begin(), abilities->end(), [player](auto const& ability)
+        {
+            auto const* info = sSpellMgr->GetSpellInfo(ability.second);
+            return ability.first <= player->GetLevel() && info && !info->IsPassive();
+        }))
+            return "APPLY_APPEARANCES_BAD_CREATURE_TEMPLATE";
+
+        return SelectWardrobeBeast(player, entry, spells.Summon, spells.Dismiss, abandon);
+    }
+
     PetStable& stable = player->GetOrInitPetStable();
     Pet* out = player->GetPet();
     if (out && out->getPetType() != HUNTER_PET)
@@ -337,11 +353,12 @@ char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t 
     bool const replaceCurrent = hasCurrent && (out ? ofKind(out->GetEntry()) :
         stable.CurrentPet->Type != HUNTER_PET || ofKind(stable.CurrentPet->CreatureId));
     std::optional<std::size_t> slot, unslotted;
-    for (std::size_t index = 0; !replaceCurrent && !slot && index < stable.StabledPets.size(); ++index)
+    for (std::size_t index = 0; sorted && !replaceCurrent && !slot && index < stable.StabledPets.size(); ++index)
         if (stable.StabledPets[index] && stable.StabledPets[index]->Type == HUNTER_PET &&
             ofKind(stable.StabledPets[index]->CreatureId))
             slot = index;
-    for (std::size_t index = 0; !replaceCurrent && !slot && !unslotted && index < stable.UnslottedPets.size(); ++index)
+    for (std::size_t index = 0; sorted && !replaceCurrent && !slot && !unslotted && index < stable.UnslottedPets.size();
+         ++index)
         if (stable.UnslottedPets[index].Type == HUNTER_PET && ofKind(stable.UnslottedPets[index].CreatureId))
             unslotted = index;
 
@@ -376,7 +393,7 @@ char const* SummonCosmeticPet(Player* player, std::uint32_t tier, std::uint32_t 
         "APPLY_APPEARANCES_BAD_CREATURE_ENTRY";
 }
 
-char const* SelectWardrobeBeast(Player* player, uint32 entry, uint32 summon, uint32 dismiss)
+char const* SelectWardrobeBeast(Player* player, uint32 entry, uint32 summon, uint32 dismiss, uint32 abandon)
 {
     auto const* creature = sObjectMgr->GetCreatureTemplate(entry);
     if (!creature || !creature->IsTameable(true))
@@ -429,8 +446,11 @@ char const* SelectWardrobeBeast(Player* player, uint32 entry, uint32 summon, uin
             wanted = i;
             break;
         }
+    if (abandon && (!AscensionFreePick::Applies(player) || !current || !stable.CurrentPet ||
+        stable.CurrentPet->PetNumber != abandon))
+        return "APPLY_APPEARANCES_UNKNOWN";
     auto park = wanted ? wanted : FreeStableSlot(stable);
-    if (stable.CurrentPet && !park)
+    if (!abandon && stable.CurrentPet && !park)
     {
         player->SendTameFailure(PET_TAME_TOO_MANY);
         return "APPLY_APPEARANCES_UNKNOWN";
@@ -449,7 +469,9 @@ char const* SelectWardrobeBeast(Player* player, uint32 entry, uint32 summon, uin
         stmt->SetData(2, number);
         tx->Append(stmt);
     };
-    if (previous)
+    if (abandon)
+        player->RemovePet(current, PET_SAVE_AS_DELETED, false, tx);
+    else if (previous)
     {
         auto mode = PetSaveMode(PET_SAVE_FIRST_STABLE_SLOT + *park);
         if (current)
@@ -481,7 +503,7 @@ char const* SelectWardrobeBeast(Player* player, uint32 entry, uint32 summon, uin
 
     if (loaded && CharacterDatabase.AsyncCommitTransaction(tx).m_future.get())
     {
-        if (previous)
+        if (previous && !abandon)
             stable.StabledPets[*park] = std::move(previous);
         return nullptr;
     }
@@ -539,6 +561,8 @@ class spell_ascension_family_call : public SpellScript
             auto const archetype = Area52Build::GetReadyFeaturedArchetype(player);
             if (!archetype)
                 return SPELL_FAILED_TRY_AGAIN;
+            if (*archetype == 143)
+                starter.Starter = 230020;
             constexpr uint32 Cryotherapist = 13;
             constexpr uint32 TheradrimShardling = 11783;
             if (*archetype == Cryotherapist)
@@ -640,6 +664,9 @@ public:
     {
         if (info->Id == SPELL_TAIL_SWEEP)
             info->AttributesEx3 &= ~SPELL_ATTR3_ONLY_ON_PLAYER;
+        else if (AscensionFreePick::Enabled() &&
+            (std::find(SOOTHING_KISS.begin(), SOOTHING_KISS.end(), info->Id) != SOOTHING_KISS.end() || info->Id == 27275))
+            info->DurationEntry = sSpellDurationStore.LookupEntry(1);
         else if (std::find(SOOTHING_KISS.begin(), SOOTHING_KISS.end(), info->Id) != SOOTHING_KISS.end() &&
             !info->DurationEntry)
             info->DurationEntry = sSpellDurationStore.LookupEntry(DURATION_UNTIL_CANCELLED);
@@ -672,8 +699,49 @@ class spell_ascension_pet_lowest_health_allies : public SpellScript
 };
 }
 
+#include "SpellAuras.h"
+#include "SpellAuraEffects.h"
+class Area52BloodElemental final : public UnitScript
+{
+public:
+    Area52BloodElemental() : UnitScript("Area52BloodElemental", true, { UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN, UNITHOOK_ON_PERIODIC_DAMAGE_RESULT }) { }
+
+    void ModifySpellDamageTaken(Unit* target, Unit* caster, int32& damage, SpellInfo const* spell) override
+    {
+        if (!spell || spell->Id != 987501 || !target || !caster || caster->GetEntry() != 230020 || damage <= 0)
+            return;
+        auto* owner = caster->GetOwner() ? caster->GetOwner()->ToPlayer() : nullptr;
+        if (!owner || owner->GetPet() != caster || !AscensionFreePick::Applies(owner))
+            return;
+        for (auto const* effect : target->GetAuraEffectsByType(SPELL_AURA_PERIODIC_DAMAGE))
+            if (effect->GetBase()->GetCasterGUID() == owner->GetGUID() &&
+                (effect->GetSpellInfo()->GetAllEffectsMechanicMask() & (uint64(1) << MECHANIC_BLEED)))
+            {
+                AddPct(damage, 25);
+                break;
+            }
+    }
+
+    void OnPeriodicDamageResult(Unit*, Unit* source, uint32 amount, SpellInfo const* spell) override
+    {
+        auto* player = source ? source->ToPlayer() : nullptr;
+        if (!player || !spell || amount < 10 || !(spell->GetAllEffectsMechanicMask() & (uint64(1) << MECHANIC_BLEED)))
+            return;
+        auto* pet = player->GetPet();
+        if (!pet || pet->GetEntry() != 230020 || !pet->IsAlive() || pet->IsFullHealth() ||
+            !pet->HasSpell(987504) || !AscensionFreePick::Applies(player))
+            return;
+        if (auto const* bond = sSpellMgr->GetSpellInfo(987504))
+        {
+            HealInfo heal(pet, pet, amount / 10, bond, SPELL_SCHOOL_MASK_SHADOW);
+            pet->HealBySpell(heal);
+        }
+    }
+};
+
 void AddAscensionTamingScripts()
 {
+    new Area52BloodElemental();
     RegisterSpellScriptWithArgs(AscensionTaming::spell_ascension_family_call, "spell_ascension_family_call");
     new AscensionTaming::AscensionTamingPlayer();
     new AscensionTaming::AscensionTamingPet();

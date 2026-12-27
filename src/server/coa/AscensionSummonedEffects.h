@@ -78,6 +78,7 @@ constexpr Summon Still(std::uint32_t summon, std::uint32_t creature)
 }
 
 constexpr Summon SUMMONS[] = {
+    Still(92560, 80624),
     Timed(81249, 43286, Behaviour::Attack, 0, 0, 81413),
     Timed(281618, 43286, Behaviour::Attack, 0, 0, 81413),
     Timed(1580417, 43286, Behaviour::Attack, 0, 0, 1580397),

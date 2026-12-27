@@ -20,12 +20,14 @@ namespace ManastormModuleConfig
     uint32 cap = 5;
     bool WeeklyCacheLockoutEnabled() { return enabled; }
     uint32 WeeklyCacheLockoutLimit() { return cap; }
-    uint32 CoATokenCap() { return 1000; }
 }
 namespace ManastormCoALoot
 {
     constexpr uint32 TokenItem = 975001;
-    uint32 Remaining(uint32 earned, uint32 cap) { return earned < cap ? cap - earned : 0; }
+}
+namespace AscensionBazaarTokenCap
+{
+    struct Allowance { uint32 cap = 0, earned = 0, start = 0, end = 0; };
 }
 struct ManastormCoATokenState
 {
@@ -45,7 +47,9 @@ auto* sWorld = &world;
 struct Map { } map;
 struct Item { uint32 entry; uint32 GetEntry() const { return entry; } };
 struct Group;
+void WarnEntryGroup(struct Player*, std::string const&, char const*) {}
 struct Player {
+    std::string GetName() const { return "test"; }
     Guid guid = 1;
     uint32 level = 60, worldMap = 0, best = 100, team = 0;
     bool online = true, alive = true, teleport = false, flight = false, battleground = false;
@@ -69,7 +73,7 @@ struct Player {
     void SendSystemMessage(char const*) { ++notices; }
 };
 struct Group {
-    struct MemberSlot { Guid guid; };
+    struct MemberSlot { Guid guid; std::string name = "member"; };
     Guid leader = 1;
     std::vector<MemberSlot> members;
     bool IsLeader(Guid guid) const { return leader == guid; }
@@ -121,6 +125,7 @@ uint32 roll = 1;
 uint32 urand(uint32, uint32) { return roll; }
 constexpr uint32 CACHE_PITY_STEP_PCT = 13;
 struct ManastormRewardStateSnapshot { uint32 CacheChancePct = 0; };
+struct ManastormStageMemberReads { uint32 WeeklyResetAt = 0; uint32 WeeklyEarned = 0; };
 struct ManastormWeeklyCacheAllowance;
 constexpr uint32 GAME_MODE_WILDCARD = 0x0040;
 struct ManastormRewards {
@@ -131,11 +136,38 @@ struct ManastormRewards {
     uint32 GetActiveGameModeMask(uint32) const { return 0; }
     bool IsCoALootMode(uint32) const { return false; }
     bool LoadCoATokenState(uint32, ManastormCoATokenState&) const { return false; }
+    bool LoadCachedCoATokenState(uint32 guid, ManastormCoATokenState& state) const
+    {
+        return LoadCoATokenState(guid, state);
+    }
+    AscensionBazaarTokenCap::Allowance CoAAccountAllowance(uint32) const { return {}; }
     std::vector<ManastormRewardVisibilityRecord> BuildVisibilityRecords(ObjectGuid::LowType,bool,uint32 = 0) const;
     bool LoadWeeklyCacheAllowance(ObjectGuid::LowType, ManastormWeeklyCacheAllowance&) const;
+    bool LoadCachedWeeklyCacheAllowance(ObjectGuid::LowType guid, ManastormWeeklyCacheAllowance& allowance) const
+    {
+        return LoadWeeklyCacheAllowance(guid, allowance);
+    }
+    bool BuildWeeklyCacheAllowance(uint32, uint32, ManastormWeeklyCacheAllowance&) const;
     bool PrepareNormalCacheReward(ObjectGuid::LowType,bool, ManastormRewardStateSnapshot const&,
-        CharacterDatabaseTransaction const&, bool&, uint32&, ManastormWeeklyCacheAllowance&, std::string&) const;
+        ManastormStageMemberReads const&, CharacterDatabaseTransaction const&, bool&, uint32&,
+        ManastormWeeklyCacheAllowance&, std::string&) const;
 };
+bool PrepareWithReads(ManastormRewards const& rewards, ObjectGuid::LowType guid, bool endgame,
+    ManastormRewardStateSnapshot const& state, CharacterDatabaseTransaction const& transaction, bool& won,
+    uint32& next, ManastormWeeklyCacheAllowance& allowance, std::string& error)
+{
+    ManastormStageMemberReads reads;
+    if (endgame && ManastormModuleConfig::WeeklyCacheLockoutEnabled())
+    {
+        Statement statement;
+        PreparedQueryResult result = CharacterDatabase.Query(&statement);
+        if (!result)
+            return false;
+        reads.WeeklyResetAt = result->Fetch()[0].Get<uint32>();
+        reads.WeeklyEarned = result->Fetch()[1].Get<uint32>();
+    }
+    return rewards.PrepareNormalCacheReward(guid, endgame, state, reads, transaction, won, next, allowance, error);
+}
 // ACTUAL_METHODS
 uint32 checks = 0, failures = 0;
 void check(bool condition, char const* label) { ++checks; if (!condition) { ++failures; std::cerr << label << '\n'; } }
@@ -182,37 +214,37 @@ int main() {
         CharacterDatabase.earned = earned;
         state.CacheChancePct = 100;
         auto transaction = std::make_shared<Transaction>();
-        check(rewards.PrepareNormalCacheReward(1,true,state,transaction,won,next,allowance,error), "Allowance readable");
+        check(PrepareWithReads(rewards,1,true,state,transaction,won,next,allowance,error), "Allowance readable");
         check(won && next == 0 && allowance.Earned == earned + 1, "Available normal cache awarded and pity reset");
         check(transaction->statements.size() == 1 && transaction->statements[0].values[2] == earned + 1,
             "Counter updated in caller transaction");
     }
     CharacterDatabase.earned = 5;
     auto transaction = std::make_shared<Transaction>();
-    check(rewards.PrepareNormalCacheReward(1,true,state,transaction,won,next,allowance,error), "Capped completion remains allowed");
+    check(PrepareWithReads(rewards,1,true,state,transaction,won,next,allowance,error), "Capped completion remains allowed");
     check(!won && next == 100 && transaction->statements.empty(), "Cap preserves pity without spending another slot");
     CharacterDatabase.earned = 0;
     state.CacheChancePct = 13;
     roll = 100;
-    check(rewards.PrepareNormalCacheReward(1,true,state,transaction,won,next,allowance,error), "Missed roll completes");
+    check(PrepareWithReads(rewards,1,true,state,transaction,won,next,allowance,error), "Missed roll completes");
     check(!won && next == 26 && transaction->statements.empty(), "Miss increases pity without spending allowance");
     CharacterDatabase.available = false;
-    check(!rewards.PrepareNormalCacheReward(1,true,state,transaction,won,next,allowance,error), "Database error cannot bypass cap");
+    check(!PrepareWithReads(rewards,1,true,state,transaction,won,next,allowance,error), "Database error cannot bypass cap");
     uint32 const queriesBeforeNormal = CharacterDatabase.queries;
     state.CacheChancePct = 100;
-    check(rewards.PrepareNormalCacheReward(1,false,state,transaction,won,next,allowance,error) && won,
+    check(PrepareWithReads(rewards,1,false,state,transaction,won,next,allowance,error) && won,
         "Normal track stays exempt at any player level even if weekly database is unavailable");
     check(CharacterDatabase.queries == queriesBeforeNormal && transaction->statements.empty(),
         "Normal track neither reads nor consumes weekly quota");
     ManastormModuleConfig::enabled = false;
     ManastormModuleConfig::cap = 0;
     state.CacheChancePct = 100;
-    check(rewards.PrepareNormalCacheReward(1,true,state,transaction,won,next,allowance,error) && won,
+    check(PrepareWithReads(rewards,1,true,state,transaction,won,next,allowance,error) && won,
         "Disabled lockout preserves uncapped behavior");
     check(transaction->statements.empty(), "Disabled cap reserves no allowance slot");
     ManastormModuleConfig::enabled = true;
     CharacterDatabase.available = true;
-    check(rewards.PrepareNormalCacheReward(1,true,state,transaction,won,next,allowance,error) && !won,
+    check(PrepareWithReads(rewards,1,true,state,transaction,won,next,allowance,error) && !won,
         "Enabled zero limit blocks every regular endgame cache");
     check(next == 100 && transaction->statements.empty(), "Enabled zero limit preserves pity");
     ManastormModuleConfig::cap = 5;
@@ -256,7 +288,7 @@ int main() {
     CharacterDatabase.savedReset = 2000;
     check(rewards.LoadWeeklyCacheAllowance(1,allowance) && allowance.Earned == 0 && allowance.SavedEarned == 5,
         "Expired counter reads as zero without discarding saved compare-and-swap state");
-    check(rewards.PrepareNormalCacheReward(1,true,state,transaction,won,next,allowance,error) && won,
+    check(PrepareWithReads(rewards,1,true,state,transaction,won,next,allowance,error) && won,
         "New week restores regular endgame eligibility");
     check(transaction->statements.back().values[1] == 3000 && transaction->statements.back().values[2] == 1 &&
         transaction->statements.back().values[3] == 2000 && transaction->statements.back().values[4] == 5,

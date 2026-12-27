@@ -27,6 +27,7 @@ namespace
 {
 std::unordered_map<ObjectGuid, std::unique_ptr<TinkerState>> states;
 std::shared_mutex stateMutex;
+thread_local Player* nanobotSource = nullptr;
 }
 Player* Owner(Unit const* unit)
 {
@@ -36,6 +37,18 @@ Player* Owner(Unit const* unit)
     if (!player && unit->GetOwner())
         player = unit->GetOwner()->ToPlayer();
     return player && player->getClass() == CLASS_TINKER ? player : nullptr;
+}
+ScopedNanobotSource::ScopedNanobotSource(Player* source) : previous(nanobotSource)
+{
+    nanobotSource = source;
+}
+ScopedNanobotSource::~ScopedNanobotSource()
+{
+    nanobotSource = previous;
+}
+Player* ActiveNanobotSource()
+{
+    return nanobotSource;
 }
 TinkerState& State(Player* player)
 {
@@ -71,6 +84,8 @@ void ObserveAttack(Player* player)
         return;
     auto& state = State(player);
     Unit* victim = player->GetVictim();
+    if (victim && !player->IsInCombatWith(victim))
+        victim = nullptr;
     ObjectGuid victimGuid = victim ? victim->GetGUID() : ObjectGuid();
     if (victimGuid != state.observedVictim)
     {
@@ -80,6 +95,8 @@ void ObserveAttack(Player* player)
     Spell* autoRepeat = player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
     Unit* rangedTarget = autoRepeat && autoRepeat->GetSpellInfo()->IsAutoRepeatRangedSpell() ?
         autoRepeat->m_targets.GetUnitTarget() : nullptr;
+    if (rangedTarget && !player->IsInCombatWith(rangedTarget))
+        rangedTarget = nullptr;
     ObjectGuid rangedGuid = rangedTarget ? rangedTarget->GetGUID() : ObjectGuid();
     if (rangedGuid != state.observedAutoRepeatTarget)
     {
@@ -286,35 +303,9 @@ void Spend(Player* player, uint32 id, uint64 generation)
                 aura->Remove();
         }
 }
-void ActivateModule(Player* player, uint32 id)
+void ActivateModule(Player* player)
 {
-    auto& state = State(player);
-    auto previous = state.moduleTargets;
-    state.moduleTargets.clear();
-    state.module = id;
-    SetHelper(player,707495,true);
-    if (Aura* aura = player->GetAura(707495))
-        aura->SetScriptValue(707495,id);
-    for (ObjectGuid guid : previous)
-        if (Player* ally = ObjectAccessor::FindPlayer(guid))
-            for (uint32 other : TinkerModules)
-                if (other != id)
-                    ally->RemoveAurasDueToSpell(other,player->GetGUID());
-}
-void ReconcileModules(Player* player)
-{
-    std::list<Aura*> remove;
-    for (auto const& pair : player->GetAppliedAuras())
-    {
-        Aura* aura = pair.second->GetBase();
-        for (uint32 module : TinkerModules)
-            if (aura->GetId() == module)
-                if (Player* owner = ObjectAccessor::FindPlayer(aura->GetCasterGUID()))
-                    if (uint32 selected = State(owner).module; selected && selected != module)
-                        remove.push_back(aura);
-    }
-    for (Aura* aura : remove)
-        aura->Remove();
+    player->RemoveAurasDueToSpell(707495);
 }
 void FillMechsuitBar(Player* player)
 {
@@ -381,6 +372,7 @@ void Refresh(Player* player)
         player->RemoveAurasDueToSpell(707251);
     if (!player->HasAura(572545) || !player->HasAura(653232))
         player->RemoveAurasDueToSpell(653282);
+    player->RemoveAurasDueToSpell(707495);
     state.refreshing = false;
 }
 }
@@ -402,7 +394,6 @@ public:
         if (!state.timers.HasTimeUntilEvent(Scrap))
         {
             state.timers.ScheduleEvent(Scrap,500ms);
-            ReconcileModules(player);
             if (Owner(player) == player)
                 Refresh(player);
         }

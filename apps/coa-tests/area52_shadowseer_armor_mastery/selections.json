@@ -1,0 +1,1042 @@
+[
+  {
+    "Spell": 84866,
+    "Level": 1,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 686,
+    "Level": 1,
+    "Flags": 0,
+    "IsCoreAbility": true,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 172,
+    "Level": 1,
+    "Flags": 0,
+    "IsCoreAbility": true,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 1454,
+    "Level": 1,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 1243,
+    "Level": 10,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 15259,
+    "Level": 10,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 15307,
+    "Level": 11,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 8092,
+    "Level": 12,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 15308,
+    "Level": 12,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17793,
+    "Level": 13,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 6201,
+    "Level": 14,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17796,
+    "Level": 14,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17801,
+    "Level": 15,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 689,
+    "Level": 16,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17802,
+    "Level": 16,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17803,
+    "Level": 17,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 2139,
+    "Level": 18,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17788,
+    "Level": 18,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17789,
+    "Level": 19,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 527,
+    "Level": 20,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17790,
+    "Level": 20,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 15260,
+    "Level": 21,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 712,
+    "Level": 22,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 15327,
+    "Level": 22,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 15328,
+    "Level": 23,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17778,
+    "Level": 24,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 18094,
+    "Level": 25,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 18095,
+    "Level": 26,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 589,
+    "Level": 27,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 18135,
+    "Level": 27,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 18136,
+    "Level": 28,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 818136,
+    "Level": 29,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17877,
+    "Level": 30,
+    "Flags": 0,
+    "IsCoreAbility": true,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17959,
+    "Level": 30,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 15473,
+    "Level": 31,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 59738,
+    "Level": 31,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 59739,
+    "Level": 32,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 1459,
+    "Level": 33,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 59740,
+    "Level": 33,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 59741,
+    "Level": 34,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 1490,
+    "Level": 35,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 33186,
+    "Level": 35,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 33190,
+    "Level": 36,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 18271,
+    "Level": 37,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 18272,
+    "Level": 38,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 18273,
+    "Level": 39,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47245,
+    "Level": 40,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47897,
+    "Level": 41,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47246,
+    "Level": 41,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 34935,
+    "Level": 42,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 34938,
+    "Level": 43,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 34939,
+    "Level": 44,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47258,
+    "Level": 45,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47259,
+    "Level": 46,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47260,
+    "Level": 47,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 30288,
+    "Level": 48,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 30289,
+    "Level": 49,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 30283,
+    "Level": 50,
+    "Flags": 0,
+    "IsCoreAbility": true,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 32519,
+    "Level": 50,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 14751,
+    "Level": 51,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 32520,
+    "Level": 51,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 32521,
+    "Level": 52,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 10060,
+    "Level": 53,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 30290,
+    "Level": 53,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 31584,
+    "Level": 54,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 4987,
+    "Level": 55,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 31585,
+    "Level": 55,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 755,
+    "Level": 56,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 31586,
+    "Level": 56,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47198,
+    "Level": 57,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 693,
+    "Level": 58,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47199,
+    "Level": 58,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47200,
+    "Level": 59,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 32379,
+    "Level": 60,
+    "Flags": 0,
+    "IsCoreAbility": true,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 30672,
+    "Level": 60,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 30673,
+    "Level": 61,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 30674,
+    "Level": 62,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 11232,
+    "Level": 63,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47585,
+    "Level": 64,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 12500,
+    "Level": 64,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 12501,
+    "Level": 65,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 29858,
+    "Level": 66,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47573,
+    "Level": 66,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47577,
+    "Level": 67,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 6229,
+    "Level": 68,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47578,
+    "Level": 68,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17779,
+    "Level": 69,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 2825,
+    "Level": 70,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17780,
+    "Level": 70,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17810,
+    "Level": 71,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 27243,
+    "Level": 72,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17811,
+    "Level": 72,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17812,
+    "Level": 73,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 34914,
+    "Level": 74,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17322,
+    "Level": 74,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 17323,
+    "Level": 75,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 48181,
+    "Level": 76,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 817323,
+    "Level": 76,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47236,
+    "Level": 77,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 6346,
+    "Level": 78,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47237,
+    "Level": 78,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 47238,
+    "Level": 79,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 48018,
+    "Level": 80,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": true,
+    "IsEmpoweringAbility": false,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  },
+  {
+    "Spell": 20101,
+    "Level": 80,
+    "Flags": 0,
+    "IsCoreAbility": false,
+    "IsOptimalAbility": false,
+    "IsEmpoweringAbility": true,
+    "IsSynergisticAbility": false,
+    "Comment": ""
+  }
+]

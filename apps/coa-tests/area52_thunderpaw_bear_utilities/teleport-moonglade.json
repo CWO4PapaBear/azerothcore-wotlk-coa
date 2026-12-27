@@ -1,0 +1,34 @@
+{
+  "columns": [
+    "ID",
+    "EffectIndex",
+    "MapID",
+    "PositionX",
+    "PositionY",
+    "PositionZ",
+    "Orientation",
+    "VerifiedBuild"
+  ],
+  "schema": [
+    "ID\tint unsigned\tNO\tPRI\t0\t",
+    "EffectIndex\ttinyint unsigned\tNO\tPRI\t0\t",
+    "MapID\tsmallint unsigned\tNO\t\t0\t",
+    "PositionX\tfloat\tNO\t\t0\t",
+    "PositionY\tfloat\tNO\t\t0\t",
+    "PositionZ\tfloat\tNO\t\t0\t",
+    "Orientation\tfloat\tNO\t\t0\t",
+    "VerifiedBuild\tint\tYES\t\tNULL\t"
+  ],
+  "rows": [
+    [
+      18960,
+      0,
+      1,
+      7991.8798828125,
+      -2679.840087890625,
+      512.0999755859375,
+      0.03418299928307533,
+      0
+    ]
+  ]
+}

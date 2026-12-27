@@ -29,9 +29,13 @@ catalog_text = runpy.run_path(str(HERE.parent / "coa_talent_catalog.py"))["catal
 NEW_GRANTS = {804729: 804834, 561069: 801662, 92097: 804019, 92114: 800157,
               92119: 806291, 92131: 520326, 680750: 567524}
 ARCHIVED_NODES = {707717: 707876}
+ARCHIVED_PARENTS = {801343: {578118, 680263}, 573365: {573364, 573310}}
 REPLACEMENT_ROOTS = {
     (14, 9, 520853, 500028): 500610,
     (17, 18, 570727, 801059): 802581,
+    (17, 17, 807587, 801059): 520292,
+    (12, 1, 707661, 804136): 504217,
+    (20, 99, 92114, 562720): 800157,
     (17, 17, 301302, 801016): 804353,
     (17, 17, 706755, 804883): 707666,
     (16, 13, 707615, 800227): 802354,
@@ -44,6 +48,7 @@ REPLACEMENT_ROOTS = {
     (20, 27, 504710, 562720): 562572,
     (22, 32, 707430, 520175): 801291,
     (22, 33, 804478, 804418): 561284,
+    (22, 31, 555737, 806299): 572378,
     (30, 56, 805708, 500376): 572382,
     (30, 56, 504269, 803985): 807234,
 }
@@ -57,11 +62,17 @@ def check_data(header, catalog, replacement_header, dbc, trainer):
     assert entries and len({entry[4] for entry in entries}) == len(entries), "Child ownership must be unique"
     assert not {entry[3] for entry in entries} & {entry[4] for entry in entries}, "Grant callbacks must not cycle"
     assert {entry[4]: entry[3] for entry in entries if entry[4] in ARCHIVED_NODES} == ARCHIVED_NODES
+    for parent, children in ARCHIVED_PARENTS.items():
+        assert {entry[4] for entry in entries if entry[3] == parent} == children
+        assert not any(len(node) == 10 and parent in node[7:] for node in nodes), parent
     for cls, spec, level, parent, child in entries if catalog else ():
+        if parent in ARCHIVED_PARENTS:
+            continue
         archived = child in ARCHIVED_NODES
-        assert not archived or not any(len(node) == 10 and child in node[7:] for node in nodes), child
+        assert not archived or all((node[1], node[2], node[6], node[4], node[5]) == (cls, spec, level, 0, 0)
+                                   for node in nodes if len(node) == 10 and child in node[7:]), child
         assert any(len(node) == 10 and node[1] == cls and node[2] == spec and
-                   (node[6] <= level if archived else node[6] == level) and parent in node[7:]
+                   (node[6] <= level if archived else (not level or node[6] == level)) and parent in node[7:]
                    for node in nodes), (cls, spec, level, parent)
     replacements = []
     replacement_roots = {}
@@ -79,7 +90,12 @@ def check_data(header, catalog, replacement_header, dbc, trainer):
     assert replacement_roots == REPLACEMENT_ROOTS, (replacement_roots, REPLACEMENT_ROOTS)
     children = {spell for _, _, _, ranks in replacements for spell, _ in ranks}
     assert not children & {value for _, parent, original, _ in replacements for value in (parent, original)}
-    assert not children & {entry[4] for entry in entries}, "Replacement and taught ownership must be disjoint"
+
+    overlaps = {(cls, spec, level, parent, child) for cls, spec, level, parent, child in entries
+                if child in children}
+    assert overlaps == {(20, 99, 10, 92114, 800157)}, overlaps
+    assert [(cls, parent, original) for cls, parent, original, ranks in replacements
+            for child, _ in ranks if child == 800157] == [(20, 92114, 562720)]
     if trainer:
         import json
         policy = json.loads(trainer.read_text(encoding="utf-8"))
@@ -116,12 +132,17 @@ def check_data(header, catalog, replacement_header, dbc, trainer):
         assert "Teaches" in description and f"@s:{child}:0@" in description, parent
         assert not rows[child][4] & 64, f"{child} is a passive, not an active taught ability"
         assert 36 not in row[71:74], f"{parent} already has native LEARN_SPELL"
-    assert "dual wield" in text(rows[92114][170])
+    assert (20, 99, 10, 92114, 674) in entries
     assert rows[674][71:74] == (40, 0, 0) and rows[674][4] & 64
     for _, parent, original, ranks in replacements:
         root = rows[ranks[0][0]]
         description = text(rows[parent][170])
-        assert f"@s:{root[0]}:0@" in description and text(rows[original][136]) in description, parent
+        assert f"@s:{root[0]}:0@" in description, parent
+        if parent == 92114:
+            assert text(rows[original][136]) == "Blood Curse"
+            assert text(root[136]) == "Eternal Curse" and "Eternal Curse" in description
+        else:
+            assert text(rows[original][136]) in description, parent
         assert rows[parent][208] == (27 if parent == 804478 else root[208]), parent
         for spell, level in ranks:
             row = rows[spell]
@@ -178,8 +199,10 @@ def main():
         ("PLAYER", "\n".join((add, remove, method(player, "void Player::learnSpell("),
             method(player, "void Player::learnSpellWithoutAnnouncement("),
             method(player, "void Player::_learnSpell("),
-            method(player, "bool Player::HasSpell("), method(player, "bool Player::HasActiveSpell("),
+            method(player, "bool Player::HasSpell("), method(player, "bool Player::HasStoredActiveSpell("),
+            method(player, "bool Player::HasActiveSpell("),
             method(storage, "void Player::_SaveSpells("), method(player, "void Player::SetTemporarySpellReplacement("),
+            method(player, "void Player::SetTemporarySpellReplacements("),
             method(player, "uint32 Player::GetTemporarySpellReplacement(")))),
     ):
         harness = harness.replace("// ACTUAL_" + marker, code)

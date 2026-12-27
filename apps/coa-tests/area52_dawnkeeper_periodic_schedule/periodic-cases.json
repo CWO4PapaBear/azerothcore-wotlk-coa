@@ -1,0 +1,303 @@
+[
+  {
+    "id": 139,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 6074,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 6075,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 6076,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 6077,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 6078,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 10927,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 10928,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 10929,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 12051,
+    "slot": 0,
+    "duration": 6000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 12051,
+    "slot": 1,
+    "duration": 6000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 14914,
+    "slot": 1,
+    "duration": 7000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 15261,
+    "slot": 1,
+    "duration": 7000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 15262,
+    "slot": 1,
+    "duration": 7000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 15263,
+    "slot": 1,
+    "duration": 7000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 15264,
+    "slot": 1,
+    "duration": 7000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 15265,
+    "slot": 1,
+    "duration": 7000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 15266,
+    "slot": 1,
+    "duration": 7000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 15267,
+    "slot": 1,
+    "duration": 7000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 25221,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 25222,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 25315,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 25384,
+    "slot": 1,
+    "duration": 7000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 48067,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 48068,
+    "slot": 0,
+    "duration": 15000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 48134,
+    "slot": 1,
+    "duration": 7000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 48135,
+    "slot": 1,
+    "duration": 7000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 51945,
+    "slot": 0,
+    "duration": 12000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 51990,
+    "slot": 0,
+    "duration": 12000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 51997,
+    "slot": 0,
+    "duration": 12000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 51998,
+    "slot": 0,
+    "duration": 12000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 51999,
+    "slot": 0,
+    "duration": 12000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 52000,
+    "slot": 0,
+    "duration": 12000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 54203,
+    "slot": 0,
+    "duration": 9000,
+    "amplitude": 3000,
+    "initial": false
+  },
+  {
+    "id": 827791,
+    "slot": 0,
+    "duration": 4000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 66922,
+    "slot": 0,
+    "duration": 12000,
+    "amplitude": 1000,
+    "initial": false
+  },
+  {
+    "id": 954847,
+    "slot": 0,
+    "duration": 10000,
+    "amplitude": 2000,
+    "initial": true
+  },
+  {
+    "id": 954915,
+    "slot": 0,
+    "duration": 10000,
+    "amplitude": 2000,
+    "initial": true
+  },
+  {
+    "id": 954916,
+    "slot": 0,
+    "duration": 10000,
+    "amplitude": 2000,
+    "initial": true
+  },
+  {
+    "id": 954917,
+    "slot": 0,
+    "duration": 10000,
+    "amplitude": 2000,
+    "initial": true
+  },
+  {
+    "id": 954918,
+    "slot": 0,
+    "duration": 10000,
+    "amplitude": 2000,
+    "initial": true
+  },
+  {
+    "id": 954919,
+    "slot": 0,
+    "duration": 10000,
+    "amplitude": 2000,
+    "initial": true
+  },
+  {
+    "id": 954920,
+    "slot": 0,
+    "duration": 10000,
+    "amplitude": 2000,
+    "initial": true
+  }
+]

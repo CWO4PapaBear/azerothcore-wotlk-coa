@@ -34,7 +34,6 @@
 
 #include "FlexHealth.h"
 
-#include <algorithm>
 #include <unordered_map>
 #include <vector>
 
@@ -93,17 +92,17 @@ namespace
         coa_flex_loot() : MiscScript("coa_flex_loot", { MISCHOOK_ON_AFTER_LOOT_TEMPLATE_PROCESS }) { }
 
         void OnAfterLootTemplateProcess(Loot* loot, LootTemplate const* /*tab*/, LootStore const& store,
-            Player* lootOwner, bool /*personal*/, bool /*noEmptyError*/, uint16 /*lootMode*/) override
+            Player* lootOwner, bool /*personal*/, bool /*noEmptyError*/, uint16 lootMode) override
         {
-            if (!loot || !lootOwner || &store != &LootTemplates_Creature || !lootOwner->GetMap() || lootOwner->GetMap()->GetId() != 409)
+            Map* map = lootOwner ? lootOwner->FindMap() : nullptr;
+            if (!loot || !map || &store != &LootTemplates_Creature || !lootMode ||
+                map->IsScriptedPrivateInstance())
                 return;
 
             auto refIt = g_tokenRefByEntry.end();
-            if (Creature const* creature = lootOwner->GetMap()->GetCreature(loot->sourceWorldObjectGUID))
+            if (Creature const* creature = map->GetCreature(loot->sourceWorldObjectGUID))
             {
-                if (creature->GetEntry() >= 400000)
-                    return;
-                uint8 const mode = uint8(lootOwner->GetMap()->GetSpawnMode());
+                uint8 const mode = uint8(map->GetSpawnMode());
                 uint32 const baseEntry = creature->GetEntry() % 100000;
                 uint32 const difficultyEntry = baseEntry + uint32(mode) * 100000;
                 refIt = g_tokenRefByEntry.find(difficultyEntry);
@@ -112,17 +111,16 @@ namespace
             if (refIt == g_tokenRefByEntry.end())
                 return;
 
+            uint32 const bonusRolls = coa_flex::BonusTokenRolls(map);
+            if (!bonusRolls)
+                return;
+
             auto itemsIt = g_tokenItemsByRef.find(refIt->second);
             if (itemsIt == g_tokenItemsByRef.end() || itemsIt->second.empty())
                 return;
 
             std::vector<uint32> const& items = itemsIt->second;
-            uint32 const targetCount = 2 + coa_flex::BonusTokenRolls(lootOwner->GetMap());
-            uint32 existing = 0;
-            for (LootItem const& item : loot->items)
-                if (std::find(items.begin(), items.end(), item.itemid) != items.end())
-                    existing += item.count;
-            for (uint32 i = existing; i < targetCount && loot->items.size() < MAX_NR_LOOT_ITEMS; ++i)
+            for (uint32 i = 0; i < bonusRolls && loot->items.size() < MAX_NR_LOOT_ITEMS; ++i)
             {
                 uint32 const itemId = items[urand(0, uint32(items.size()) - 1)];
                 loot->AddItem(LootStoreItem(itemId, 0, 100.0f, false, LOOT_MODE_DEFAULT, 0, 1, 1));

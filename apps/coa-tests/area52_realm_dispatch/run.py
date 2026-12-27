@@ -81,7 +81,7 @@ for symbol in ('ASCENSION_CLASSMASK_NPC_DAMAGE','ASCENSION_CLASSMASK_PLAYER_DAMA
 program+=r"""
 using uint8=std::uint8_t;
 enum {SPELL_EFFECT_APPLY_AURA=1,SPELL_AURA_ADD_PCT_MODIFIER=2,SPELL_AURA_OVERRIDE_CLASS_SCRIPTS=3,
-      TARGET_UNIT_CASTER=4,SPELL_AURA_MOD_DAMAGE_DONE_VERSUS=168,SPELL_AURA_MOD_DAMAGE_DONE_VERSUS_AURASTATE=303};
+      TARGET_UNIT_CASTER=4,SPELL_AURA_DUMMY=5,SPELL_AURA_MOD_DAMAGE_DONE_VERSUS=168,SPELL_AURA_MOD_DAMAGE_DONE_VERSUS_AURASTATE=303};
 struct Target{int id=0;int GetTarget(){return id;}};
 struct SpellEffectInfo {int Effect=1,ApplyAuraName=2,MiscValue=36,MiscValueB=0,SpellClassMask=1;Target TargetA{4},TargetB{};};
 struct SpellInfo{int Id=3045,SpellFamilyName=9;SpellEffectInfo Effects[3];};
@@ -89,13 +89,16 @@ struct SpellInfo{int Id=3045,SpellFamilyName=9;SpellEffectInfo Effects[3];};
 """
 conditional=(coa/'AscensionConditionalCombat.cpp').read_text()
 program+=body(conditional,'void ApplyArea52TargetDamageContracts(')
-program+=body((coa/'AscensionWitchHunterCompletion.cpp').read_text(),'void ConvertCreatureTypeDamage(')
+witch=(coa/'AscensionWitchHunterCompletion.cpp').read_text()
+program+=body(witch,'bool CreatureTypeDamageRecord(')
+program+=body(witch,'void KeepCreatureTypeDamageForScript(')
 gate=re.search(r'if \(Area52MysticRealm::UsesFreePickEngine\(\)\)\s+ApplyArea52TargetDamageContracts\(spellInfo\);',conditional).group()
 program+='void CheckTargets(bool local){SpellInfo s;auto* spellInfo=&s;'+gate+'''
 assert(s.Effects[0].ApplyAuraName==(local?303:2));
 assert(s.Effects[0].MiscValueB==(local?20014:0));
 SpellInfo w;auto& e=w.Effects[0];e.ApplyAuraName=3;e.MiscValue=20014;e.MiscValueB=4;
-ConvertCreatureTypeDamage(&w,0);assert(e.ApplyAuraName==168&&e.MiscValue==4&&e.MiscValueB==20014);}
+KeepCreatureTypeDamageForScript(&w,0);assert(e.ApplyAuraName==SPELL_AURA_DUMMY&&e.MiscValue==20014&&e.MiscValueB==4);
+e.ApplyAuraName=3;e.SpellClassMask=0;KeepCreatureTypeDamageForScript(&w,0);assert(e.ApplyAuraName==3);}
 '''
 compat=(coa/'AscensionCompat.cpp').read_text()
 table=re.search(r'constexpr std::array<uint16, \d+> QUEUED_EXTENSION_OPCODES = \{.*?};',compat,re.S).group()

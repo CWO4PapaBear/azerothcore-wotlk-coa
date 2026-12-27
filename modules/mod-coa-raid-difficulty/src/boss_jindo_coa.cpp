@@ -44,13 +44,27 @@
  *     video does not show where the totems stand. Away from the pit they stand
  *     ten yards around him. Mythic and Ascended use the Heroic totem counts and
  *     health;
+ *   - he resets once no living player near him is in combat, whatever his
+ *     ward, totems or shades still do (testers 2026-11-16: the ward kept him in
+ *     the fight after a wipe); the 250 yard reach is estimated;
+ *   - a curse is the vision 2118511 and one damage tier, as in the live logs;
+ *     the vision itself lets its target see the shades;
+ *   - a curse skips players in a healer specialization while another player
+ *     within 100 yards is free of the vision; the live logs curse anyone
+ *     (user, round 15: healers cannot kill the shades);
  *   - the Shade of Jin'do neither swings nor casts Shadow Shock: in the CoA logs
  *     of 2026-08-02 and 2026-08-24 it only casts Seeking Shadow Bolts (2118556,
  *     4s, interruptible) over and over, while every 4s each player takes a
  *     Seeking Shadow Bolt (2118551 by difficulty) until the shade dies; an
- *     interrupted cast does not stop them.
+ *     interrupted cast does not stop them. Its cast aims at a cursed player,
+ *     otherwise at a random player, never at a pet or guardian (tester,
+ *     round 13);
+ *   - the vision's damage bonus against undead also raises the damage of the
+ *     cursed player's pets and guardians (tester, round 14).
  */
 
+#include "AscensionBossControlRolesPolicy.h"
+#include "AscensionSpecialization.h"
 #include "CreatureScript.h"
 #include "GameTime.h"
 #include "PassiveAI.h"
@@ -61,8 +75,10 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "TemporarySummon.h"
+#include "UnitScript.h"
 #include "../../../src/server/scripts/EasternKingdoms/ZulGurub/zulgurub.h"
 #include "zg_coa_common.h"
+#include "zg_coa_leash.h"
 
 #include <algorithm>
 #include <array>
@@ -84,7 +100,6 @@ namespace
     enum Spells
     {
         SPELL_SUMMON_SHADE_OF_JINDO    = 24308,
-        SPELL_DELUSIONS_OF_JINDO       = 24306,
 
         SPELL_SUMMON_BRAIN_WASH        = 2118501,
         SPELL_BRAINWASH                = 2118502,
@@ -121,6 +136,7 @@ namespace
     };
 
     constexpr Milliseconds DELUSIONS_DOUBLING = 10s;
+    constexpr float JINDO_RAID_REACH = 250.0f;
     constexpr Milliseconds TOTEM_LIFETIME     = 240s;
     constexpr Milliseconds TROLL_CORPSE_DECAY = 5s;
     constexpr Milliseconds JINDO_FIERCE_BLOW  = 8s;
@@ -191,7 +207,10 @@ namespace
 
     struct boss_jindo_coa : public BossAI
     {
-        boss_jindo_coa(Creature* creature) : BossAI(creature, DATA_JINDO) { }
+        boss_jindo_coa(Creature* creature) : BossAI(creature, DATA_JINDO)
+        {
+            SetBoundary(coa_zg::LeashFor(DATA_JINDO));
+        }
 
         void Reset() override
         {
@@ -231,6 +250,25 @@ namespace
                 summon->CastSpell(me, SPELL_HEALING_STREAM, false);
             else if (summon->GetEntry() == NPC_SACRIFICED_TROLL)
                 DoZoneInCombat(summon);
+        }
+
+        static bool HealsBySpecialization(Unit const* unit)
+        {
+            Player const* player = unit->ToPlayer();
+            if (!player)
+                return false;
+            uint32 const specialization = GetAscensionActiveSpecialization(player);
+            auto const& healers = BossControlRoles::HealerSpecializations;
+            return std::find(healers.begin(), healers.end(), specialization) != healers.end();
+        }
+
+        Unit* DelusionsTarget()
+        {
+            DefaultTargetSelector uncursed(me, 100.0f, true, true, -int32(SPELL_DELUSIONS_VISION));
+            if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0,
+                [&](Unit* unit) { return uncursed(unit) && !HealsBySpecialization(unit); }))
+                return target;
+            return SelectTarget(SelectTargetMethod::Random, 0, uncursed);
         }
 
         Unit* BrainwashTarget(Creature const* totem)
@@ -422,11 +460,6 @@ namespace
                     if (Unit* target = ObjectAccessor::GetUnit(*me, _target))
                     {
                         me->AddAura(SPELL_DELUSIONS_VISION, target);
-                        // 2118511/2118512 carry the vision and the damage but not the detection the
-                        // Shade of Jin'do's own invisibility (24307, type 2) needs; vanilla's Delusions
-                        // of Jin'do (24306) already paired the curse with that detection as its third
-                        // effect, so reuse only that effect here.
-                        me->AddAura(sSpellMgr->GetSpellInfo(SPELL_DELUSIONS_OF_JINDO), 1 << EFFECT_2, target);
                         me->CastSpell(target, SPELL_DELUSIONS_DOT, true);
                         SummonShade(target);
                         _delusions[target->GetGUID()] = GameTime::GetGameTimeMS();
@@ -479,22 +512,40 @@ namespace
 
         void EnterEvadeMode(EvadeReason why) override
         {
-            if (CreatureAI::_EnterEvadeMode(why))
+            bool const reset = ResetEncounter(me, why);
+            if (!CreatureAI::_EnterEvadeMode(why) && !reset)
+                return;
+
+            DespawnShades();
+            Reset();
+            if (reset)
+                return;
+
+            me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_DANCE);
+            Creature* jindo = me;
+            me->m_Events.AddEventAtOffset([jindo]()
             {
-                DespawnShades();
-                Reset();
-                me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_DANCE);
-                Creature* jindo = me;
-                me->m_Events.AddEventAtOffset([jindo]()
-                {
-                    jindo->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_NONE);
-                    jindo->GetMotionMaster()->MoveTargetedHome();
-                }, 4s);
-            }
+                jindo->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_NONE);
+                jindo->GetMotionMaster()->MoveTargetedHome();
+            }, 4s);
+        }
+
+        bool RaidStillFights()
+        {
+            return !Players(me, [this](Player* player)
+            {
+                return player->IsInCombat() && me->IsWithinDistInMap(player, JINDO_RAID_REACH);
+            }).empty();
         }
 
         void UpdateAI(uint32 diff) override
         {
+            if (me->IsEngaged() && !RaidStillFights())
+            {
+                EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                return;
+            }
+
             if (!UpdateVictim())
                 return;
 
@@ -508,7 +559,7 @@ namespace
                 switch (eventId)
                 {
                     case EVENT_DELUSIONS:
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 100.0f, true, true, -int32(SPELL_DELUSIONS_VISION)))
+                        if (Unit* target = DelusionsTarget())
                         {
                             _target = target->GetGUID();
                             DoCast(target, SPELL_DELUSIONS);
@@ -581,8 +632,19 @@ namespace
     {
         npc_shade_of_jindo_coa(Creature* creature) : ScriptedAI(creature) { }
 
+        // The shade stays where it appears: moving would break its Seeking
+        // Shadow Bolts bar (movement is in its interrupt flags), and only a
+        // completed bar plays the bolts' missile (tester, round 12).
+        void AttackStart(Unit* who) override
+        {
+            AttackStartNoMove(who);
+        }
+
         void IsSummonedBy(WorldObject* /*summoner*/) override
         {
+            me->SetControlled(true, UNIT_STATE_ROOT);
+            me->ApplySpellImmune(0, IMMUNITY_EFFECT, SPELL_EFFECT_KNOCK_BACK, true);
+            me->ApplySpellImmune(0, IMMUNITY_EFFECT, SPELL_EFFECT_KNOCK_BACK_DEST, true);
             DoZoneInCombat();
             DoCastSelf(SPELL_SHADE_OF_JINDO_PASSIVE, true);
             DoCastSelf(SPELL_SHADE_OF_JINDO_VISUAL, true);
@@ -595,8 +657,8 @@ namespace
             }).Schedule(0ms, [this](TaskContext bar)
             {
                 if (!me->HasUnitState(UNIT_STATE_CASTING))
-                    if (Unit* target = me->GetVictim() ? me->GetVictim() : SelectTarget(SelectTargetMethod::Random, 0))
-                        DoCast(target, SPELL_SEEKING_SHADOW_BOLTS_BAR);
+                    if (Unit* target = BarTarget())
+                        me->CastSpell(target, SPELL_SEEKING_SHADOW_BOLTS_BAR, TRIGGERED_IGNORE_AURA_INTERRUPT_FLAGS);
                 bar.Repeat(500ms);
             }).Schedule(1s, [this](TaskContext aggro)
             {
@@ -605,12 +667,25 @@ namespace
             });
         }
 
+        bool CanAlwaysBeDetectable(WorldObject const* seer) override
+        {
+            Unit const* unit = seer->ToUnit();
+            return unit && unit->HasAura(SPELL_DELUSIONS_VISION);
+        }
+
         void UpdateAI(uint32 diff) override
         {
             _scheduler.Update(diff);
         }
 
     private:
+        Unit* BarTarget()
+        {
+            if (Unit* cursed = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, true, SPELL_DELUSIONS_VISION))
+                return cursed;
+            return SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true);
+        }
+
         TaskScheduler _scheduler;
     };
 
@@ -644,20 +719,62 @@ namespace
         }
     };
 
-    // The Shade detection borrowed from 24306 outlasts the vision; it ends with the vision, by expiry or dispel.
     class spell_jindo_coa_delusions_vision : public AuraScript
     {
         PrepareAuraScript(spell_jindo_coa_delusions_vision);
 
-        void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+        void RefreshShadeSight(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
         {
-            GetTarget()->RemoveAurasDueToSpell(SPELL_DELUSIONS_OF_JINDO);
+            GetTarget()->UpdateObjectVisibility();
         }
 
         void Register() override
         {
-            AfterEffectRemove += AuraEffectRemoveFn(spell_jindo_coa_delusions_vision::HandleRemove, EFFECT_0,
+            AfterEffectApply += AuraEffectApplyFn(spell_jindo_coa_delusions_vision::RefreshShadeSight, EFFECT_0,
                 SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+            AfterEffectRemove += AuraEffectRemoveFn(spell_jindo_coa_delusions_vision::RefreshShadeSight, EFFECT_0,
+                SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        }
+    };
+
+    class JindoVisionEmpowersCompanions final : public UnitScript
+    {
+    public:
+        JindoVisionEmpowersCompanions()
+            : UnitScript("JindoVisionEmpowersCompanions", true, { UNITHOOK_MODIFY_MELEE_DAMAGE,
+                UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN, UNITHOOK_MODIFY_PERIODIC_DAMAGE_AURAS_TICK }) { }
+
+        void ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage) override
+        {
+            damage = uint32(std::max(0, Empowered(target, attacker, int32(damage))));
+        }
+
+        void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage,
+            SpellInfo const* /*spellInfo*/) override
+        {
+            damage = Empowered(target, attacker, damage);
+        }
+
+        void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& damage,
+            SpellInfo const* spellInfo) override
+        {
+            if (spellInfo && spellInfo->IsPositive())
+                return;
+            damage = uint32(std::max(0, Empowered(target, attacker, int32(damage))));
+        }
+
+    private:
+        static int32 Empowered(Unit const* target, Unit* attacker, int32 damage)
+        {
+            if (!target || !attacker || damage <= 0)
+                return damage;
+            Player* owner = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+            if (!owner || owner == attacker)
+                return damage;
+            AuraEffect const* vision = owner->GetAuraEffect(SPELL_DELUSIONS_VISION, EFFECT_1);
+            if (!vision || !(target->GetCreatureTypeMask() & uint32(vision->GetMiscValue())))
+                return damage;
+            return AddPct(damage, vision->GetAmount());
         }
     };
 }
@@ -669,4 +786,5 @@ void AddCoaJindoScripts()
     RegisterZulGurubCreatureAI(npc_shade_of_jindo_coa);
     RegisterSpellScript(spell_jindo_coa_healing_stream);
     RegisterSpellScript(spell_jindo_coa_delusions_vision);
+    new JindoVisionEmpowersCompanions();
 }

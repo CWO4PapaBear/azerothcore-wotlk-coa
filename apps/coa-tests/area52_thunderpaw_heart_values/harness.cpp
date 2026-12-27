@@ -1,0 +1,10 @@
+#include <cassert>
+#include <vector>
+using uint32=unsigned;using int32=int;constexpr unsigned EFFECT_1=1,EFFECT_2=2,FORM_CAT=1,SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE=137,STAT_INTELLECT=3;
+struct Unit;struct SpellInfo{unsigned Id=17003,SpellIconID=240;struct Effect{int value=0;int CalcValue(Unit*)const{return value;}}Effects[3];};
+struct AuraEffect{unsigned id=17003,misc=3;int amount=3;SpellInfo const*info=nullptr;unsigned GetId()const{return id;}unsigned GetMiscValue()const{return misc;}int GetAmount()const{return amount;}SpellInfo const*GetSpellInfo()const{return info;}void Apply(Unit*,unsigned)const;};
+struct Unit{bool area=true,player=true;unsigned casts=0,id=0;int amount=0;using AuraEffectList=std::vector<AuraEffect const*>;AuraEffectList effects;Unit*ToPlayer(){return player?this:nullptr;}unsigned GetGUID()const{return 7;}AuraEffectList const&GetAuraEffectsByType(unsigned type){assert(type==137);return effects;}void CastCustomSpell(Unit*target,unsigned helper,int const*value,void*,void*,bool triggered,void*,AuraEffect const*,unsigned guid){assert(target==this&&triggered&&guid==7&&value);++casts;id=helper;amount=*value;}};
+namespace AscensionFreePick{bool Applies(Unit*u){return u&&u->area;}}
+void AuraEffect::Apply(Unit*target,unsigned form)const{auto*player=target->ToPlayer();if(!player)return;(void)player;unsigned HotWSpellId=form==1?24900:(form==5||form==8)?24899:0;@NATIVE@}
+void Run(unsigned id,int intellect,int bonus){for(bool area:{false,true})for(unsigned form:{0u,1u,3u,5u,8u}){SpellInfo info;info.Id=id;info.Effects[1].value=bonus;info.Effects[2].value=bonus;AuraEffect talent{id,3,intellect,&info},shape{0,form,0,nullptr};Unit owner;owner.area=area;owner.effects={&talent};shape.Apply(&owner,form);bool active=form==1||form==5||form==8;assert(owner.casts==unsigned(active));if(active){assert(owner.amount==(area?bonus:intellect/2));assert(owner.id==(form==1?24900u:24899u));}owner.casts=0;info.SpellIconID=1;shape.Apply(&owner,form);assert(!owner.casts);info.SpellIconID=240;talent.misc=2;shape.Apply(&owner,form);assert(!owner.casts);talent.misc=3;owner.player=false;shape.Apply(&owner,form);assert(!owner.casts);}}
+int main(){@CASES@}

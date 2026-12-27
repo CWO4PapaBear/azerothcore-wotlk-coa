@@ -86,7 +86,7 @@ public:
 class area52_unrelenting_cleanup final : public UnitScript
 {
 public:
-    area52_unrelenting_cleanup() : UnitScript("area52_unrelenting_cleanup", {UNITHOOK_ON_AURA_REMOVE}) { }
+    area52_unrelenting_cleanup() : UnitScript("area52_unrelenting_cleanup", true, {UNITHOOK_ON_AURA_REMOVE}) { }
 
     void OnAuraRemove(Unit* unit, AuraApplication* application, AuraRemoveMode) override
     {

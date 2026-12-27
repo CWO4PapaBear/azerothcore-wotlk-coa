@@ -174,6 +174,8 @@ void RefreshArea52MarksmanTalentHelpers(Player* player)
 {
     if (!AscensionFreePick::Applies(player) || !player->IsInWorld())
         return;
+    AscensionFreePick::SynchronizeImprovedTrueshot(player);
+    AscensionFreePick::SynchronizeTalentProcHelpers(player);
     for (uint32 id : {5171u, 6774u})
         if (Aura* slice = player->GetAura(id, player->GetGUID()))
             for (SpellEffIndex index : {EFFECT_1, EFFECT_2})

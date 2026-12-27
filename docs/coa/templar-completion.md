@@ -22,18 +22,29 @@ the Scourgebane identity for Eonar. These temporary bonuses do not join the main
 ## Oaths and selected casts
 
 Completed player casts of Lunge, Cleave, Condemn and Vindication/Divine Fury grant the corresponding
-Oath. The chain lasts 15 seconds without refresh from subsequent generators and stops at ten grants.
-Every Oath kind is held alongside the others until the chain ends, and each kind's stacks can accumulate
-to ten (#4152). The earlier one-kind limit, raised to two by legacy passive 707755, is gone: no player can
-acquire 707755, so everyone was capped at one kind and Condemn removed Lunge's Oath. The current texts treat
-Oaths as a set — Breakers consume "your Oaths" and Flaming Blade gains the Oaths of each Follow Up in the
-chain — and only Graceful Fighter's stale aura tooltip still reads "up to 2 Oaths".
+Oath. The chain (`704576`) caps at ten stacks and keeps its fixed duration window (15-second base, +5 s
+from Deep Meditation `300522`, +20% from Oath Flow `705283`, and +3 s per Titanstrike `806521`/`806834`/`806835`
+cast below 35% health); subsequent Follow Up grants preserve `Oath Chain`'s remaining duration and keep held Oaths aligned via `SyncOaths` ([ADR 1537](../adr/1537-templar-oath-chain-fixed-duration-without-grant-refresh.md), superseding the refresh-on-grant clause of [ADR 1536](../adr/1536-templar-oath-breaker-additive-modifiers-and-independent-oath-stacking.md)).
+Every Oath kind stacks independently up to its own `Spell.dbc` `StackAmount` (10 for Lunge, Cleave,
+Condemn and Retribution; 11 for Vindication) even when total combined Oaths exceed ten (#4152). The earlier
+one-kind limit, raised to two by legacy passive 707755, is gone: no player can acquire 707755, so everyone
+was capped at one kind and Condemn removed Lunge's Oath. The current texts treat Oaths as a set — Breakers
+consume "your Oaths" and Flaming Blade gains the Oaths of each Follow Up in the chain — and only Graceful
+Fighter's stale aura tooltip still reads "up to 2 Oaths".
+
+Damage-bearing Oath effects (`804904` e0+e2, `804922`/`804924`/`805332` e2) and Righteous Upheaval's Zealotry
+stacks (`807764`) sum additively inside Templar's aggregated Oath Breaker `SPELLMOD_DAMAGE` modifiers
+([ADR 1536](../adr/1536-templar-oath-breaker-additive-modifiers-and-independent-oath-stacking.md)), instead of
+multiplying across distinct Oaths and `807764` in stock `Player::ApplySpellMod`.
 
 Breakers consume the chain unless Keeping the Oath is active. Chain expiry clears the Oaths and the
 Zealotry contribution to Upheaval. Aggramar refreshes owned Blade of Faith at ten chain stacks.
 Tempest snapshots the four damage-bearing Oath types before consumption, including 30% per stack;
-Cleave's utility Oath retains its additional-target effect. Fervent Castigation and Scarlet Secrets
-produce Retribution according to their separate next-chain/every-second-Argent rules.
+Cleave's utility Oath retains its additional-target effect. Blade of Faith's ticks gain each held Lunge and
+Retribution Oath's own 30% per stack, additive; Condemn and Vindication reach them through aura 271 and Holy
+Cleave's Oath through its flat periodic modifier
+([ADR 1010](../adr/1010-blade-of-faith-ticks-gain-the-oaths-own-thirty-percent-per-stack.md)). Fervent Castigation
+and Scarlet Secrets produce Retribution according to their separate next-chain/every-second-Argent rules.
 
 The existing three-icon client artwork is retained as distinct Oath icons. Each icon displays its
 current stack count, with a separate chain count out of ten. Replaced/removed Oaths are cleared on
@@ -58,6 +69,9 @@ the selected Tome Barrier removes the full debt. The debt amount is stored in th
 Actual damage/healing events drive Deliverance, Retribution, Uther, Sacred Defense, Zealotry, Scourgebane,
 Chakras, Libram helpers, Scarlet Champion, Parry Dance and the other explicitly routed talents. Misses,
 zero effective healing and foreign ownership are filtered as appropriate. Helper recursion is bounded.
+Libram of Consecration adds its Holy damage to every damaging, non-periodic ability hit and to every Zealotry hit,
+including Zealotry cast from another Templar event, with no internal cooldown; auto attacks never trigger it
+([ADR 1011](../adr/1011-zealotry-hits-proc-libram-of-consecration.md)).
 Downfall/Redemption explicitly leech actual helper damage as well as primary damage, preserving any outer
 proc guard; self damage cannot leech. Redemption begins only when Downfall expires naturally.
 

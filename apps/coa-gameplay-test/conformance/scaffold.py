@@ -6,14 +6,14 @@ import sys
 import tempfile
 
 from classes import CHARACTER_LEVEL, PROGRESSION_HEADER, class_skill_lines, class_spells
-from profile import (EQUIPMENT_SLOT_MAIN_HAND, SPELL_POWER_SCHOOLS, STATS, base_steps, player_fixture, skill_label,
-                     spell_power_label, stat_label)
+from profile import (EQUIPMENT_SLOT_MAIN_HAND, SPELL_POWER_SCHOOLS, STATS, base_steps, bonus_healing_label,
+                     player_fixture, reader_healing_power_steps, skill_label, spell_power_label, stat_label)
 
 ROOT = Path(__file__).resolve().parents[3]
 SHARED_DEFINES = ROOT / 'src/server/shared/SharedDefines.h'
 LIVE_BASELINE_HEADER = ROOT / 'src/server/coa/AscensionLiveBaselineData.h'
 
-CLASS_TITLE_LINE = re.compile(r'^\s*CLASS_\w+\s*=\s*(\d+),\s*//\s*TITLE\s+(.+?)\s*$', re.MULTILINE)
+CLASS_TITLE_LINE = re.compile(r'^\s*CLASS_\w+\s*=\s*(\d+),?\s*//\s*TITLE\s+(.+?)\s*$', re.MULTILINE)
 PROFICIENCIES_ARRAY = re.compile(r'\bProficiencies\s*=\s*\{\{(.*?)\}\};', re.S)
 PROFICIENCY_ROW = re.compile(r'\{\s*(\d+),\s*(\d+),\s*(\d+)\s*\}')
 
@@ -109,6 +109,14 @@ def item_candidate_sql(subclass: int) -> str:
             f"AND ItemLevel > 0 AND {stat_clause} AND {spell_clause} ORDER BY ItemLevel, entry LIMIT 1;")
 
 
+def login_path_options(mysql) -> list[str]:
+    try:
+        result = subprocess.run([str(mysql), '--help'], capture_output=True, text=True, errors='replace', timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return ['--no-login-paths']
+    return ['--no-login-paths'] if '--no-login-paths' in result.stdout else []
+
+
 def local_select(config: Path, mysql, sql: str) -> list:
     sys.path.insert(0, str(ROOT / 'apps/coa-gameplay-test'))
     import run
@@ -122,7 +130,7 @@ def local_select(config: Path, mysql, sql: str) -> list:
             stream.write('[client]\n' + '\n'.join(f'{key}={run.cnf_quote(str(value))}' for key, value in
                 [('host', connection.host), ('port', connection.port), ('user', connection.user),
                  ('password', connection.password)]))
-        command = [str(mysql), '--defaults-extra-file=' + str(defaults), '--no-login-paths',
+        command = [str(mysql), '--defaults-extra-file=' + str(defaults), *login_path_options(mysql),
                    '--batch', '--raw', '--skip-column-names', '--default-character-set=utf8mb4',
                    '--connect-timeout=10', '--database=' + connection.database]
         result = subprocess.run(command, input=sql, text=True, capture_output=True, timeout=30)
@@ -155,9 +163,10 @@ def naked_scenario(class_file: dict) -> dict:
         'name': f'Conformance naked reference character of {class_file["name"]}',
         'contract': 'No-combat measurement of the base_steps fixture for a freshly scaffolded class file: equips '
                    'the reference weapon, sets each skill line to its cap, and reads attack power, ranged attack '
-                   'power, spell power per school, the five stats and weapon_damage_min with no judgement bounds.',
+                   'power, spell power per school, the five stats, weapon_damage_min and the healing power of a '
+                   'listed $BH tooltip reader with no judgement bounds.',
         'players': [player_fixture(class_file)],
-        'steps': base_steps(class_file),
+        'steps': base_steps(class_file) + reader_healing_power_steps(class_file),
     }
     return run.validate(scenario)
 
@@ -174,6 +183,9 @@ def reference_stats_from_result(result: dict, class_file: dict) -> dict:
         label = skill_label(line)
         if label in measured:
             stats[label] = measured[label]
+    healing_power = bonus_healing_label(class_file)
+    if healing_power in measured:
+        stats[healing_power] = measured[healing_power]
     return stats
 
 

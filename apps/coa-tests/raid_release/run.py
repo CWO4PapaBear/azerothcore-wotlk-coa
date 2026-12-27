@@ -9,9 +9,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 method = runpy.run_path(str(HERE.parent / 'client_compat/run.py'))['method']
 
-EXPECTED_STAGES = {309: 3, 880: 3, 881: 3, 409: 4, 889: 4, 890: 4, 249: 5, 469: 6, 509: 7, 531: 7}
+EXPECTED_STAGES = {
+    309: 3, 880: 3, 881: 3, 409: 4, 882: 4, 883: 4, 884: 4, 889: 4, 890: 4, 249: 5, 469: 6, 509: 7, 531: 7,
+}
 DIFFICULTY_STAGES = {0: 0, 1: 1, 2: 2}
-UNGATED_MAPS = (0, 1, 36, 229, 230, 532, 533, 535, 603, 883, 951)
+UNGATED_MAPS = (0, 1, 36, 229, 230, 532, 533, 535, 603, 951)
 UNGATED_RAIDS = (532, 533, 535, 603)
 DUNGEONS = (36, 229, 230)
 
@@ -29,6 +31,8 @@ def command(source, exe):
 
 def harness(source):
     hook = method(source, 'bool OnPlayerCanEnterMap(').replace(' override', '')
+    refresh = method(source, 'void RefreshDungeonFinderLocks(')
+    reentry = method(source, 'void OnPlayerMapChanged(').replace(' override', '')
     expected = ','.join(f'{{{map_id},{stage}}}' for map_id, stage in EXPECTED_STAGES.items())
     difficulties = ','.join(f'{{{difficulty},{stage}}}' for difficulty, stage in DIFFICULTY_STAGES.items())
     ungated = ','.join(str(map_id) for map_id in UNGATED_MAPS)
@@ -39,6 +43,9 @@ def harness(source):
 #include <cassert>
 #include <cstdint>
 #include <utility>
+#include <shared_mutex>
+#include <mutex>
+#include <unordered_map>
 using uint32 = std::uint32_t;
 constexpr uint32 LANG_INSTANCE_CLOSED = 2010;
 enum Difficulty : uint32 {{ DUNGEON_DIFFICULTY_NORMAL, DUNGEON_DIFFICULTY_HEROIC, DUNGEON_DIFFICULTY_EPIC }};
@@ -69,16 +76,46 @@ struct WorldSession
     uint32 messages = 0;
     void SendAreaTriggerMessage(uint32 text) {{ assert(text == LANG_INSTANCE_CLOSED); ++messages; }}
 }};
+struct Group {{ }};
 struct Player
 {{
+    bool inWorld = true;
+    Group* group = nullptr;
+    uint32 refreshes = 0;
+    uint32 lockedStage = 0;
+    bool IsInWorld() const {{ return inWorld; }}
+    Group* GetGroup() const {{ return group; }}
     WorldSession session;
     Difficulty dungeonDifficulty = DUNGEON_DIFFICULTY_NORMAL;
     WorldSession* GetSession() {{ return &session; }}
     Difficulty GetDifficulty(bool isRaid) const {{ return isRaid ? DUNGEON_DIFFICULTY_NORMAL : dungeonDifficulty; }}
 }};
 uint32 g_raidReleaseStage = RaidRelease::AllReleased;
+struct LFGMgr
+{{
+    void InitializeLockedDungeons(Player* player, Group const* group)
+    {{
+        assert(player->IsInWorld());
+        assert(group == player->GetGroup());
+        ++player->refreshes;
+        player->lockedStage = g_raidReleaseStage;
+    }}
+}} lfgMgr;
+#define sLFGMgr (&lfgMgr)
+std::shared_mutex playersLock;
+namespace ObjectAccessor
+{{
+    std::unordered_map<uint32, Player*> players;
+    auto const& GetPlayers() {{ return players; }}
+}}
+template<class T> struct HashMapHolder
+{{
+    static std::shared_mutex* GetLock() {{ return &playersLock; }}
+}};
+{refresh}
 struct Hook
 {{
+{reentry}
 {hook}
 }};
 
@@ -100,6 +137,26 @@ int main()
     uint32 const ungatedRaids[] = {{{ungated_raids}}};
     uint32 const dungeons[] = {{{dungeons}}};
     Hook hook;
+    Player online, transferring;
+    Group group;
+    transferring.group = &group;
+    transferring.inWorld = false;
+    ObjectAccessor::players = {{{{1, &online}}, {{2, &transferring}}}};
+    for (uint32 stage : {{ RaidRelease::StageMythicDungeons, uint32(0) }})
+    {{
+        g_raidReleaseStage = stage;
+        uint32 const previousRefreshes = transferring.refreshes;
+        RefreshDungeonFinderLocks();
+        assert(online.lockedStage == stage);
+        assert(transferring.refreshes == previousRefreshes);
+        transferring.inWorld = true;
+        hook.OnPlayerMapChanged(&transferring);
+        assert(transferring.refreshes == previousRefreshes + 1);
+        assert(transferring.lockedStage == stage);
+        transferring.inWorld = false;
+    }}
+    assert(online.refreshes == 2);
+    ObjectAccessor::players.clear();
     static_assert(RaidRelease::AllReleased == 8);
     static_assert(RaidRelease::RaidLootStage(309) == RaidRelease::StageZulGurub);
     static_assert(RaidRelease::RaidLootStage(533) == RaidRelease::StageNaxxramas);
@@ -145,6 +202,68 @@ int main()
     g_raidReleaseStage = 0;
     g_mapTopDifficulty = DUNGEON_DIFFICULTY_NORMAL;
     assert(Enter(hook, 36, DUNGEON_DIFFICULTY_EPIC));
+
+    static_assert(RaidRelease::MaxClassicLootItemLevel(0) == 65);
+    static_assert(RaidRelease::MaxClassicLootItemLevel(RaidRelease::StageHeroicDungeons) == 65);
+    static_assert(RaidRelease::MaxClassicLootItemLevel(RaidRelease::StageMythicDungeons) == 70);
+    static_assert(RaidRelease::MaxClassicLootItemLevel(RaidRelease::StageZulGurub) == 78);
+    static_assert(RaidRelease::MaxClassicLootItemLevel(RaidRelease::StageMoltenCore) == 83);
+    static_assert(RaidRelease::MaxClassicLootItemLevel(RaidRelease::StageOnyxiasLair) == 83);
+    static_assert(RaidRelease::MaxClassicLootItemLevel(RaidRelease::StageBlackwingLair) == 91);
+    static_assert(RaidRelease::MaxClassicLootItemLevel(RaidRelease::StageAhnQiraj) == 98);
+    static_assert(RaidRelease::MaxClassicLootItemLevel(RaidRelease::StageNaxxramas) == 0xFFFFFFFFu);
+
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("") == 0);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Worldforged@") == 0);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Heroic@") == RaidRelease::StageHeroicDungeons);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Heroic Dungeon@") == RaidRelease::StageHeroicDungeons);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Mythic@") == RaidRelease::StageMythicDungeons);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Mythic Dungeon@") == RaidRelease::StageMythicDungeons);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Mythic 1@") == RaidRelease::StageMythicDungeons);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Mythic 40@") == RaidRelease::StageMythicDungeons);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Heroic Zul'Gurub@") == RaidRelease::StageZulGurub);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Ascended Zul'Gurub@") == RaidRelease::StageZulGurub);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Heroic Raid@") == RaidRelease::StageZulGurub);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Heroic Molten Core@") == RaidRelease::StageMoltenCore);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Ascended Onyxia@\\nflavor") == RaidRelease::StageOnyxiasLair);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Mythic Blackwing Lair@") == RaidRelease::StageBlackwingLair);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Heroic Ruins of Ahn'Qiraj@") == RaidRelease::StageAhnQiraj);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Ascended Temple of Ahn'Qiraj@") == RaidRelease::StageAhnQiraj);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("@Heroic Naxxramas@") == RaidRelease::StageNaxxramas);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("This Token is a Global Token for Tier 1 Chest Slot items.") == RaidRelease::StageMoltenCore);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("This Token is a Global Token for Tier 2 Leg Slot items.") == RaidRelease::StageMoltenCore);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("This Token is a Global Token for Tier 2 Head Slot items.") == RaidRelease::StageOnyxiasLair);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("This Token is a Global Token for Tier 2 Chest Slot items.") == RaidRelease::StageBlackwingLair);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("This Token is a Global Token for Tier 2.5 Boots Slot items.") == RaidRelease::StageAhnQiraj);
+    static_assert(RaidRelease::ItemRequiredStageFromDescription("This Token is a Global Token for Tier 3 Chest Slot items.") == RaidRelease::StageNaxxramas);
+
+    static_assert(RaidRelease::SpecialRaidItemStage(2400040) == RaidRelease::StageMoltenCore);
+    static_assert(RaidRelease::SpecialRaidItemStage(17204) == RaidRelease::StageMoltenCore);
+    static_assert(RaidRelease::SpecialRaidItemStage(18563) == RaidRelease::StageMoltenCore);
+    static_assert(RaidRelease::SpecialRaidItemStage(18564) == RaidRelease::StageMoltenCore);
+    static_assert(RaidRelease::SpecialRaidItemStage(217204) == RaidRelease::StageMoltenCore);
+    static_assert(RaidRelease::SpecialRaidItemStage(318564) == RaidRelease::StageMoltenCore);
+    static_assert(RaidRelease::SpecialRaidItemStage(1317204) == RaidRelease::StageMoltenCore);
+    static_assert(RaidRelease::SpecialRaidItemStage(21232) == RaidRelease::StageAhnQiraj);
+    static_assert(RaidRelease::SpecialRaidItemStage(21237) == RaidRelease::StageAhnQiraj);
+    static_assert(RaidRelease::SpecialRaidItemStage(11885) == 0);
+
+    static_assert(RaidRelease::IsClassicCombatGear(2, 13, 4, 60));
+    static_assert(!RaidRelease::IsClassicCombatGear(2, 13, 4, 70));
+    static_assert(!RaidRelease::IsClassicCombatGear(12, 0, 1, 0));
+    static_assert(!RaidRelease::IsClassicCombatGear(4, 19, 4, 60));
+
+    static_assert(RaidRelease::IsItemAllowedForReleaseStage(RaidRelease::StageHeroicDungeons, 61, true, RaidRelease::StageHeroicDungeons));
+    static_assert(RaidRelease::IsItemAllowedForReleaseStage(0, 64, true, RaidRelease::StageHeroicDungeons));
+    static_assert(RaidRelease::IsItemAllowedForReleaseStage(0, 65, true, RaidRelease::StageHeroicDungeons));
+    static_assert(RaidRelease::IsItemAllowedForReleaseStage(0, 66, false, RaidRelease::StageHeroicDungeons));
+    static_assert(!RaidRelease::IsItemAllowedForReleaseStage(0, 66, true, RaidRelease::StageHeroicDungeons));
+    static_assert(!RaidRelease::IsItemAllowedForReleaseStage(RaidRelease::StageMoltenCore, 60, false, RaidRelease::StageHeroicDungeons));
+    static_assert(!RaidRelease::IsItemAllowedForReleaseStage(RaidRelease::StageMoltenCore, 65, true, RaidRelease::StageHeroicDungeons));
+    static_assert(RaidRelease::IsItemAllowedForReleaseStage(RaidRelease::StageMoltenCore, 83, true, RaidRelease::StageMoltenCore));
+    static_assert(!RaidRelease::IsItemAllowedForReleaseStage(RaidRelease::StageBlackwingLair, 87, true, RaidRelease::StageMoltenCore));
+    static_assert(!RaidRelease::IsItemAllowedForReleaseStage(0, 84, true, RaidRelease::StageMoltenCore));
+    static_assert(RaidRelease::IsItemAllowedForReleaseStage(RaidRelease::StageNaxxramas, 104, true, RaidRelease::AllReleased));
     return 0;
 }}
 '''
@@ -154,7 +273,7 @@ def main():
     source = (ROOT / 'src/server/coa/AscensionRaidRelease.cpp').read_text(encoding='utf-8')
     loader = (ROOT / 'src/server/coa/CoAScriptLoader.cpp').read_text(encoding='utf-8')
     config = (ROOT / 'src/server/coa/conf/coa.conf.dist').read_text(encoding='utf-8')
-    assert '{ PLAYERHOOK_CAN_ENTER_MAP })' in source
+    assert '{ PLAYERHOOK_CAN_ENTER_MAP, PLAYERHOOK_ON_MAP_CHANGED })' in source
     assert '"Ascension.CallboardCache.ReleaseStage"' in source
     assert 'WORLDHOOK_ON_STARTUP, WORLDHOOK_ON_AFTER_CONFIG_LOAD' in source
     assert loader.count('AddSC_AscensionRaidRelease()') == 2
@@ -175,8 +294,9 @@ def main():
         subprocess.run(command(cpp, exe), cwd=out, check=True, timeout=60)
         subprocess.run([str(exe)], cwd=out, check=True, timeout=15)
     print('PASS: Heroic and Mythic dungeon difficulties and the Classic raids open in release-stage order (Zul\'Gurub '
-          'before Molten Core, Setis with Zul\'Gurub and Korrim Snowgrave and Atal\'zul with Molten Core), each stage keeps the earlier ones open, closed content refuses entry and login with '
-          '"Instance is closed", normal dungeons, Wrath Naxxramas and other maps stay open, the default opens up to '
+          'before Molten Core, Setis with Zul\'Gurub and Lord Kazzak, The Will of Soggoth, Korrim Snowgrave and '
+          'Atal\'zul with Molten Core), each stage keeps the earlier ones open, closed content refuses entry and '
+          'login with "Instance is closed", normal dungeons, Wrath Naxxramas and other maps stay open, the default opens up to '
           'Molten Core, and the stage comes only from the config or .raidphase, never from raid kills')
 
 

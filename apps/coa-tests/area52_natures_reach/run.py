@@ -23,7 +23,7 @@ def main():
         exe = Path(tmp) / 'test'
         subprocess.run(['c++', '-std=c++20', str(cpp), '-o', str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
-    data = Path('/data/dbc/Spell.dbc').read_bytes()
+    data = (Path(__import__('os').environ.get('COA_DBC_DIR', '/data/dbc')) / 'Spell.dbc').read_bytes()
     _, count, fields, size, _ = struct.unpack_from('<4s4I', data)
     rows = {struct.unpack_from('<I', data, 20+i*size)[0]: struct.unpack_from('<234I', data, 20+i*size) for i in range(count)}
     for spell, amount in ((16819, 2), (16820, 4), (816819, 6)):

@@ -1,0 +1,227 @@
+[
+  {
+    "spell": 5185,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.23100000619888306,
+    "bonus": [
+      0.231,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 5185
+  },
+  {
+    "spell": 5186,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 0.5899999737739563,
+    "bonus": [
+      0.59,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 5186
+  },
+  {
+    "spell": 5187,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.0420000553131104,
+    "bonus": [
+      1.042,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 5187
+  },
+  {
+    "spell": 5188,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6109999418258667,
+    "bonus": [
+      1.611,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 5188
+  },
+  {
+    "spell": 5189,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6100000143051147,
+    "bonus": [
+      1.61,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 5189
+  },
+  {
+    "spell": 6778,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6100000143051147,
+    "bonus": [
+      1.61,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 6778
+  },
+  {
+    "spell": 8903,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6100000143051147,
+    "bonus": [
+      1.61,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 8903
+  },
+  {
+    "spell": 9758,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6100000143051147,
+    "bonus": [
+      1.61,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 9758
+  },
+  {
+    "spell": 9888,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6100000143051147,
+    "bonus": [
+      1.61,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 9888
+  },
+  {
+    "spell": 9889,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6100000143051147,
+    "bonus": [
+      1.61,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 9889
+  },
+  {
+    "spell": 25297,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6100000143051147,
+    "bonus": [
+      1.61,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 25297
+  },
+  {
+    "spell": 26978,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6100000143051147,
+    "bonus": [
+      1.61,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 26978
+  },
+  {
+    "spell": 26979,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6100000143051147,
+    "bonus": [
+      1.61,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 26979
+  },
+  {
+    "spell": 48377,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6100000143051147,
+    "bonus": [
+      1.61,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 48377
+  },
+  {
+    "spell": 48378,
+    "slot": 0,
+    "heal": true,
+    "dot": false,
+    "dmgclass": 1,
+    "dbc": 1.6100000143051147,
+    "bonus": [
+      1.61,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "resolved_sql_spell": 48378
+  }
+]

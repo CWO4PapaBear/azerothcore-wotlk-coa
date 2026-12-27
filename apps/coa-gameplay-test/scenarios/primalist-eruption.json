@@ -53,9 +53,9 @@
   ],
   "steps": [
     {
-      "action": "command",
+      "action": "specialization",
       "actor": "one",
-      "command": ".localspec 95"
+      "id": 95
     },
     {
       "action": "learn",
@@ -343,7 +343,7 @@
     {
       "action": "assert",
       "actor": "one",
-      "metric": "spell_damage_total",
+      "metric": "spell_damage_with_resist_total",
       "spell": 803140,
       "target": "one_target",
       "label": "one_damage",
@@ -393,9 +393,9 @@
       "equals": 0
     },
     {
-      "action": "command",
+      "action": "specialization",
       "actor": "five",
-      "command": ".localspec 95"
+      "id": 95
     },
     {
       "action": "learn",
@@ -466,7 +466,7 @@
     {
       "action": "assert",
       "actor": "five",
-      "metric": "spell_damage_total",
+      "metric": "spell_damage_with_resist_total",
       "spell": 803140,
       "target": "five_target",
       "label": "five_damage",
@@ -516,9 +516,9 @@
       "equals": 0
     },
     {
-      "action": "command",
+      "action": "specialization",
       "actor": "fifteen",
-      "command": ".localspec 95"
+      "id": 95
     },
     {
       "action": "learn",
@@ -589,7 +589,7 @@
     {
       "action": "assert",
       "actor": "fifteen",
-      "metric": "spell_damage_total",
+      "metric": "spell_damage_with_resist_total",
       "spell": 803140,
       "target": "fifteen_target",
       "label": "fifteen_damage",

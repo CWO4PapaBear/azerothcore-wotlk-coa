@@ -95,7 +95,7 @@ def check_wiring():
             problems.append(f"missing {signature}")
         elif "getClass() ==" in code or "getClass() !=" in code or "CLASS_" in code:
             problems.append(f"{signature.split('(')[0]} gates on a class instead of the category's class mask")
-    apply = body(compat, "void HandleApplyAppearances(Player *player, WorldPacket &packet)")
+    apply = body(compat, "void HandleApplyAppearances(Player *player, WorldPacket &packet, uint32 abandon = 0)")
     problems += [] if "RefreshIncarnations(player);" in apply else ["applying appearances does not refresh incarnations"]
     for hook in ("PLAYERHOOK_ON_GET_SHAPESHIFT_MODEL", "PLAYERHOOK_ON_AFTER_GUARDIAN_INIT_STATS_FOR_LEVEL"):
         problems += [] if hook in compat else [f"the compat player script does not enable {hook}"]

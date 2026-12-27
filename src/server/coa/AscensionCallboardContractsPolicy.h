@@ -3,6 +3,7 @@
 #ifndef COA_ASCENSION_CALLBOARD_CONTRACTS_POLICY_H
 #define COA_ASCENSION_CALLBOARD_CONTRACTS_POLICY_H
 
+#include "AscensionRaidReleasePolicy.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -82,6 +83,12 @@ inline std::uint32_t Spare(std::uint32_t remaining, std::uint32_t inLog)
     return remaining > inLog ? remaining - inLog : 0;
 }
 
+inline bool CanRepeatDaily(std::uint32_t remaining, std::uint32_t inLog, bool heldInLog)
+{
+    std::uint32_t const others = heldInLog && inLog ? inLog - 1 : inLog;
+    return Spare(remaining, others) > 0;
+}
+
 inline std::uint32_t ScaledCost(std::uint32_t reward, double multiplier, std::uint32_t minimum, std::uint32_t maximum)
 {
     if (!std::isfinite(multiplier)) multiplier = 2.0;
@@ -134,6 +141,30 @@ inline bool IsValidTypeName(std::string_view name)
 {
     return !name.empty() && name.size() <= MaxTypeNameLength && std::all_of(name.begin(), name.end(),
         [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; });
+}
+
+struct StagedContract
+{
+    std::string_view type;
+    std::uint32_t stage;
+};
+
+constexpr std::array<StagedContract, 2> StagedContracts = {{
+    { "VanillaHeroicDungeonCrawling", RaidRelease::StageHeroicDungeons },
+    { "VanillaMythicDungeonCrawling", RaidRelease::StageMythicDungeons },
+}};
+
+[[nodiscard]] constexpr std::uint32_t RequiredReleaseStage(std::string_view type)
+{
+    for (StagedContract const& staged : StagedContracts)
+        if (staged.type == type)
+            return staged.stage;
+    return 0;
+}
+
+[[nodiscard]] constexpr bool IsContractReleased(std::string_view type, std::uint32_t releasedStage)
+{
+    return RequiredReleaseStage(type) <= releasedStage;
 }
 
 [[nodiscard]] constexpr int RequiredDungeonDifficulty(std::string_view type)

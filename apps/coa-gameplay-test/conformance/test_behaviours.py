@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -23,14 +24,16 @@ from behaviours import (AFTER, AGGRO_REDIRECT_REACTION, BEFORE, BEHAVIOUR_ABSORB
                         BEHAVIOUR_PARTY_STAT_RATIO, BEHAVIOUR_RATIO, BEHAVIOUR_SINGLE_TARGET,
                         BEHAVIOUR_EVENT_DELAY, BEHAVIOUR_THREAT_SLOPE, BEHAVIOUR_TRIGGER, IMMUNITY_CASTS,
                         MECHANIC_LAND_ATTEMPTS,
-                        NO_CAST_FAILURE, SPELL_FAILED_ONLY_MOUNTED,
+                        NO_CAST_FAILURE, RESURRECT_EFFECTS, SPELL_FAILED_AFFECTING_COMBAT,
+                        SPELL_FAILED_NOT_IN_ARENA, SPELL_FAILED_ONLY_MOUNTED,
                         SPELL_FAILED_ONLY_OUTDOORS, SPELL_FAILED_TARGET_AURASTATE, STRIKER, TAKEN_HIT_PVP_LOCATION,
-                        BEHAVIOUR_HIT_RATIO, NotModelled, sized_behaviour,
+                        BEHAVIOUR_HIT_RATIO, CAST_CONDITION_NOT_IN_ARENA, CAST_CONDITION_OUT_OF_COMBAT,
+                        NotModelled, sized_behaviour,
                         AuraGrantSpec, CritGuaranteeSpec, HealingRatioTarget, IcdGateSpec, OathConsumptionSpec,
                         OathConsumptionRemovalSpec,
                         absorb_pierce_ratio_scenario, absorb_pierce_ratio_spec,
                         aggro_redirect_label, aggro_redirect_scenario, aggro_redirect_spec,
-                        ally_heal_breadth_scenario, ally_heal_breadth_spec,
+                        ally_heal_breadth_scenario, ally_heal_breadth_spec, settled_health_gates,
                         amount_delta_scenario, amount_delta_spec, aura_grant_scenario, aura_grant_spec,
                         aura_metric_delta_scenario, aura_metric_delta_spec,
                         aura_presence_scenario, aura_presence_spec,
@@ -66,14 +69,22 @@ from behaviours import (AFTER, AGGRO_REDIRECT_REACTION, BEFORE, BEHAVIOUR_ABSORB
                         target_count_scenario, target_count_spec, threat_tick_ratio_scenario,
                         threat_tick_ratio_spec)
 from bonus import bonus_band
-from behaviours import hit_arm, metric_delta_strike, cast_combat_spec
+from behaviours import (COST_GATE_DUMMY_ROOT, RUN_DEFAULT_TIMEOUT_MS, hit_arm, hit_ratio_entry_label,
+                        metric_delta_strike, cast_combat_spec, waited_ms)
 from compare import STACKED_SAME, Verdict, judge_behaviour
-from hits import MAX_SCENARIO_MS, aura_modifiers
+from hits import MAX_SCENARIO_MS, TIMEOUT_MARGIN_MS, aura_modifiers, creature_fixture, records_of
+import hit_ratio_versus
+from mitigation import armor_reduction
+from passives import BEHAVIOUR_LABELS
 from procs import cast_interval
 from behaviours import forced_chance_of
-from profile import CASTER, DBC_DIR, base_steps, control_entries, load_fixture_class_file
+from behaviours import require_scripted_crit_probe
+from behaviours import reagent_steps
+from profile import (CASTER, DBC_DIR, base_steps, control_entries, for_entry, load_class_file,
+                     load_fixture_class_file)
 from tooltip import Records
-from values import ALLY, Expectation, FORCED_CRIT_RATING, dataset
+from values import (ALLY, CAST_MARGIN_MS, DUMMY_DISTANCE, TARGET, Expectation, FORCED_CRIT_RATING, cast_distance,
+                    dataset, TARGET_HEALTH_WAIT_MS)
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 import run
@@ -153,6 +164,7 @@ MARTIAL_TRAINING = 806525
 LIBRAM_OF_TENACITY = 801461
 TENACIOUS_DEFENDER = 707385
 TEMPLE_GUARDIAN = 803792
+ALKAHEST = 578310
 
 
 HOLY_CLEAVE = 573049
@@ -185,6 +197,7 @@ TOME_OF_LIGHT = 805422
 RIGHTEOUS_CUSTODIAN = 572808
 NORGANNONS_WRATH = 524739
 NORGANNONS_WRATH_DAMAGE = 524740
+SPELL_PENETRATION = 823764
 
 
 def scarlet_judicator_entry() -> dict:
@@ -456,6 +469,10 @@ def binding_scripture_entry() -> dict:
 def testament_of_strength_entry() -> dict:
     return next(entry for entry in CLASS_FILE['behaviours'] if entry['spell'] == TESTAMENT_OF_STRENGTH
                 and entry['kind'] == 'cast_applies_aura' and 'variant' not in entry)
+
+
+OFF_HAND_STRIKE = 803502
+ARGENT_BLADE_TRIGGERED = 801832
 
 
 def argent_blade_entry() -> dict:
@@ -932,6 +949,27 @@ class FixedTargetCountScenarioTests(unittest.TestCase):
         self.assertEqual(spec.cast_spell, 1)
         self.assertEqual(spec.target_rank, 2)
 
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_dummy_distance_stands_the_primary_away_and_keeps_the_others_beyond_it(self):
+        entry = holy_cleave_entry()
+        plain, _ = behaviour_scenario(CLASS_FILE, entry)
+        distant, _ = behaviour_scenario(CLASS_FILE, {**entry, 'dummy_distance': 15})
+        run.validate(distant)
+        near = [creature['distance'] for creature in plain['creatures']]
+        far = [creature['distance'] for creature in distant['creatures']]
+        self.assertEqual(far[0], 15.0)
+        self.assertEqual([round(distance - 12.0, 6) for distance in far], [round(distance, 6) for distance in near])
+        self.assertIn('The primary dummy stands 15 yd from the caster', distant['contract'])
+        self.assertNotIn('The primary dummy stands', plain['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_dummy_distance_conflicting_with_the_layout_is_refused(self):
+        entry = holy_cleave_entry()
+        for change in ({'cast_target': 'caster'}, {'layout': 'caster'}, {'behind_yd': 2.0}, {'dummy_distance': 0},
+                       {'dummy_distance': 1000}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, {**entry, 'dummy_distance': 15, **change})
+
 
 @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
 class PartyStatRatioScenarioTests(unittest.TestCase):
@@ -963,6 +1001,30 @@ class PartyStatRatioScenarioTests(unittest.TestCase):
         expectation = expectations[0]
         self.assertIsNotNone(expectation.model['far_before_label'])
         self.assertIsNotNone(expectation.model['far_after_label'])
+
+    def test_a_label_suffix_names_a_second_entry_of_the_spell(self):
+        entry = {**fortified_body_entry(), 'label_suffix': 'ranged'}
+        _, [expectation] = party_stat_ratio_scenario(CLASS_FILE, party_stat_ratio_spec(entry))
+        self.assertEqual(expectation.label, f'{entry["spell"]} behaviour_party_stat_ratio ranged')
+        self.assertEqual(BEHAVIOUR_LABELS['party_stat_ratio'](entry), [expectation.label])
+        _, [plain] = party_stat_ratio_scenario(CLASS_FILE, party_stat_ratio_spec(fortified_body_entry()))
+        self.assertEqual(plain.label, f'{entry["spell"]} behaviour_party_stat_ratio')
+        self.assertEqual(BEHAVIOUR_LABELS['party_stat_ratio'](fortified_body_entry()), [plain.label])
+
+    def test_a_raid_fills_the_party_before_the_measured_ally_joins(self):
+        entry = {**fortified_body_entry(), 'raid': True}
+        scenario, _ = party_stat_ratio_scenario(CLASS_FILE, party_stat_ratio_spec(entry))
+        run.validate(scenario)
+        joins = [step['target'] for step in scenario['steps'] if step.get('action') == 'group']
+        self.assertEqual(joins, ['ally2', 'ally3', 'ally4', 'ally5', party_ally_id(0), party_ally_id(1)])
+        self.assertEqual({player['id'] for player in scenario['players']},
+                         {'caster', party_ally_id(0), party_ally_id(1), 'ally2', 'ally3', 'ally4', 'ally5'})
+        self.assertIn('converts it to a raid', scenario['contract'])
+
+    def test_without_raid_no_filler_joins(self):
+        scenario, _ = party_stat_ratio_scenario(CLASS_FILE, party_stat_ratio_spec(fortified_body_entry()))
+        self.assertFalse(any(player['id'].startswith('ally') and player['id'][-1].isdigit()
+                             for player in scenario['players']))
 
     def test_needs_dummy_target_adds_a_creature_and_target_field(self):
         spec = party_stat_ratio_spec(serendipity_entry())
@@ -1111,6 +1173,48 @@ class AuraSpreadScenarioTests(unittest.TestCase):
         self.assertEqual(len(expectation.model['dummy_labels']), 2)
         self.assertEqual(expectation.model['expected'], 1)
         self.assertEqual(expectation.model['headroom'], 1)
+
+    def crit_spread_entry(self, **changes) -> dict:
+        return {**holy_tempest_entry(), 'first_tick': False, 'force_crit': 'ranged', **changes}
+
+    def test_a_forced_crit_spread_casts_at_the_primary_with_the_crit_fixture(self):
+        scenario, [expectation] = aura_spread_scenario(CLASS_FILE, aura_spread_spec(self.crit_spread_entry()))
+        run.validate(scenario)
+        self.assertEqual(scenario['players'][0]['ranged_crit_rating'], FORCED_CRIT_RATING)
+        casts = [step for step in scenario['steps']
+                 if step.get('action') == 'cast' and step.get('spell') == RIGHTEOUS_TEMPEST_RANK]
+        self.assertTrue(casts)
+        self.assertTrue(all(step['target'] == 'primary' for step in casts))
+        self.assertIn('ranged_crit_rating fixture', scenario['contract'])
+
+    def test_a_forced_crit_spread_places_the_primary_at_the_cast_distance_of_its_hit(self):
+        scenario, _ = aura_spread_scenario(CLASS_FILE, aura_spread_spec(self.crit_spread_entry()))
+        primary = cast_distance(RECORDS, RIGHTEOUS_TEMPEST_RANK)
+        for creature, distance in zip(scenario['creatures'], (primary, primary + 10.0 / 3, primary + 20.0 / 3),
+                                      strict=True):
+            self.assertAlmostEqual(creature['distance'], distance)
+
+    def test_without_force_crit_the_spread_player_and_casts_are_unchanged(self):
+        entry = {**holy_tempest_entry(), 'first_tick': False}
+        scenario, _ = aura_spread_scenario(CLASS_FILE, aura_spread_spec(entry))
+        self.assertNotIn('ranged_crit_rating', scenario['players'][0])
+        self.assertFalse(any('target' in step for step in scenario['steps']
+                             if step.get('action') == 'cast' and step.get('spell') == RIGHTEOUS_TEMPEST_RANK))
+
+    def test_force_crit_is_refused_with_first_tick_or_an_unknown_rating(self):
+        for changes in ({'first_tick': True}, {'force_crit': 'wand'}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                aura_spread_spec(self.crit_spread_entry(**changes))
+
+    def test_a_forced_crit_spread_that_reaches_no_dummy_alerts(self):
+        _, [expectation] = aura_spread_scenario(CLASS_FILE, aura_spread_spec(self.crit_spread_entry()))
+        before, after = zip(*expectation.model['dummy_labels'])
+        self.assertEqual(expectation.model['headroom'], 1)
+        spread = {**{label: 0.0 for label in before}, **{label: 0.0 for label in after}, after[0]: 1.0}
+        judged = lambda values: judge_behaviour(base_verdict(expectation), FakeRun(values), expectation).status
+        self.assertEqual(judged(spread), 'ok')
+        self.assertEqual(judged({**spread, after[0]: 0.0}), 'alert')
+        self.assertEqual(judged({**spread, after[1]: 1.0}), 'alert')
 
     def test_first_tick_extras_sit_beyond_the_tick_reach_and_within_the_spread_radius(self):
         spec = aura_spread_spec(holy_tempest_entry())
@@ -1515,6 +1619,27 @@ class MechanicDurationScenarioTests(unittest.TestCase):
         for step in cast_steps:
             self.assertEqual(step['actor'], 'striker')
             self.assertEqual(step['target'], 'caster')
+
+    def test_a_single_landing_casts_once_per_phase_and_carries_its_margin(self):
+        spec = mechanic_duration_spec({**finesse_rank_1_entry(), 'attempts': 1, 'margin_ms': 50})
+        scenario, [expectation] = mechanic_duration_scenario(CLASS_FILE, spec)
+        run.validate(scenario)
+        actions = [step.get('action') for step in scenario['steps'] if step.get('action') in ('cast', 'learn')]
+        self.assertEqual(actions, ['cast', 'learn', 'cast'])
+        self.assertEqual(expectation.model['margin_ms'], 50)
+        self.assertGreater(expectation.model['full_duration_ms'], 0)
+        labels = [step.get('label') for step in scenario['steps']]
+        for moment in ('before', 'after'):
+            cast, read = expectation.model['times'][moment]
+            self.assertLess(labels.index(cast), labels.index(expectation.model[f'{moment}_label']))
+            self.assertLess(labels.index(expectation.model[f'{moment}_label']), labels.index(read))
+        self.assertIn('up to 1 times', scenario['contract'])
+        self.assertIn('unmeasured unless that margin stays below 10%', scenario['contract'])
+        default = mechanic_duration_scenario(CLASS_FILE, mechanic_duration_spec(finesse_rank_1_entry()))
+        self.assertNotIn('margin_ms', default[1][0].model)
+        for change in ({'attempts': 0}, {'attempts': 4}, {'attempts': True}, {'margin_ms': -1}, {'margin_ms': 1.5}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'duration_ratio'):
+                mechanic_duration_spec({**finesse_rank_1_entry(), **change})
 
     def test_learn_happens_between_the_two_phases(self):
         spec = mechanic_duration_spec(finesse_rank_1_entry())
@@ -2002,6 +2127,97 @@ class MetricDeltaScenarioTests(unittest.TestCase):
         self.assertEqual(judge_behaviour(base_verdict(expectation), FakeRun(seeded_wrong), expectation).status,
                          'alert')
 
+    def hunt_charge_entry(self, **changes) -> dict:
+        return {'spell': 802006, 'name': 'Hunt (charges and recharge)', 'kind': 'charge_recharge',
+                'quote': '2 Charges, 25 sec recharge', 'max_charges': 2, 'recharge_ms': 25000, 'target': 'dummy',
+                **changes}
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_charge_recharge_waiting_past_the_run_default_timeout_carries_its_own_timeout(self):
+        scenario, _ = behaviour_scenario(CLASS_FILE, self.hunt_charge_entry(recharge_ms=90000))
+        run.validate(scenario)
+        waited = waited_ms(scenario['steps'])
+        self.assertGreaterEqual(waited, RUN_DEFAULT_TIMEOUT_MS)
+        self.assertEqual(scenario['timeout_ms'], waited + TIMEOUT_MARGIN_MS)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_charge_recharge_inside_the_run_default_timeout_keeps_no_timeout_key(self):
+        scenario, _ = behaviour_scenario(CLASS_FILE, self.hunt_charge_entry())
+        self.assertLess(waited_ms(scenario['steps']), RUN_DEFAULT_TIMEOUT_MS)
+        self.assertNotIn('timeout_ms', scenario)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_charge_with_a_dummy_distance_steps_back_before_every_cast_after_the_first(self):
+        scenario, [expectation] = behaviour_scenario(CLASS_FILE, self.hunt_charge_entry(dummy_distance=15))
+        run.validate(scenario)
+        steps = scenario['steps']
+        self.assertEqual(scenario['creatures'][0]['distance'], 15.0)
+        casts = [index for index, step in enumerate(steps) if step['action'] == 'cast' and step['spell'] == 802006]
+        self.assertEqual(len(casts), 3)
+        self.assertNotEqual(steps[casts[0] - 1]['action'], 'relocate')
+        for index in casts[1:]:
+            self.assertEqual(steps[index - 1], {'action': 'relocate', 'actor': 'caster', 'dx': -15.0})
+        self.assertEqual(sum(step['action'] == 'relocate' for step in steps), 2)
+        self.assertIn('steps 15 yd back', scenario['contract'])
+        self.assertEqual(expectation.model['max_charges'], 2)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_charge_without_a_dummy_distance_keeps_the_melee_dummy_and_never_relocates(self):
+        scenario, _ = behaviour_scenario(CLASS_FILE, self.hunt_charge_entry())
+        self.assertEqual(scenario['creatures'][0]['distance'], DUMMY_DISTANCE)
+        self.assertFalse(any(step['action'] == 'relocate' for step in scenario['steps']))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_charge_dummy_distance_needs_a_dummy_target_and_a_return_one_step_can_make(self):
+        for changes in ({'dummy_distance': 15, 'target': 'caster'}, {'dummy_distance': 25}, {'dummy_distance': 0}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, self.hunt_charge_entry(**changes))
+
+    def alkahest_charge_entry(self, **changes) -> dict:
+        return {'spell': ALKAHEST, 'name': 'Alkahest (charges and recharge)', 'kind': 'charge_recharge',
+                'quote': '2 Charges, 12 sec recharge', 'max_charges': 2, 'recharge_ms': 12000, 'target': 'caster',
+                **changes}
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_charge_spent_at_cast_end_times_the_recharge_window_from_the_end_of_the_first_cast(self):
+        plain, [plain_expectation] = behaviour_scenario(CLASS_FILE, self.alkahest_charge_entry())
+        shifted, [expectation] = behaviour_scenario(CLASS_FILE, self.alkahest_charge_entry(charge_at_cast_end=True))
+        run.validate(shifted)
+        labels = ('up to the recharge window', 'through the recharge window')
+        interval = cast_interval(CLASS_FILE, ALKAHEST)
+        waits = [step['ms'] for step in shifted['steps'] if step.get('label') in labels]
+        self.assertEqual(waits, [round(12000 * 0.95) - (3 * interval - 2000),
+                                 round(12000 * 1.05) - round(12000 * 0.95)])
+        self.assertEqual(sum(waits) - sum(step['ms'] for step in plain['steps'] if step.get('label') in labels), 2000)
+        self.assertEqual(expectation.model['consumed_after_ms'], 2000)
+        self.assertNotIn('consumed_after_ms', plain_expectation.model)
+        self.assertIn('spent when the cast ends', shifted['contract'])
+        self.assertNotIn('spent when the cast ends', plain['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_charge_unlearn_forgets_the_spells_right_after_the_learn_and_keeps_the_timing(self):
+        plain, [plain_expectation] = behaviour_scenario(CLASS_FILE, self.alkahest_charge_entry())
+        bare, [expectation] = behaviour_scenario(CLASS_FILE, self.alkahest_charge_entry(unlearn=[75]))
+        run.validate(bare)
+        learn = bare['steps'].index({'action': 'learn', 'actor': 'caster', 'spell': ALKAHEST})
+        self.assertEqual(bare['steps'][learn + 1], {'action': 'unlearn', 'actor': 'caster', 'spell': 75})
+        self.assertEqual(bare['steps'][:learn + 1] + bare['steps'][learn + 2:], plain['steps'])
+        self.assertEqual(expectation.model, plain_expectation.model)
+        self.assertIn('unlearns [75]', bare['contract'])
+        self.assertNotIn('unlearns', plain['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_charge_unlearn_holds_distinct_ids_other_than_the_charged_spell(self):
+        for unlearn in ([75, 75], [ALKAHEST], [0]):
+            with self.subTest(unlearn=unlearn), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, self.alkahest_charge_entry(unlearn=unlearn))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_charge_at_cast_end_is_a_boolean_on_a_cast_time_spell(self):
+        for entry in (self.alkahest_charge_entry(charge_at_cast_end=1), self.hunt_charge_entry(charge_at_cast_end=True)):
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, entry)
+
     @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
     def test_patience_casts_interdict_at_the_dummy_fixture_for_both_clauses(self):
         for entry in (patience_duration_entry(), patience_cooldown_entry()):
@@ -2318,6 +2534,19 @@ class CastAppliesAuraScenarioTests(unittest.TestCase):
         entry['setup_casts'] = []
         with self.assertRaises(ValueError):
             metric_delta_scenario(CLASS_FILE, metric_delta_spec(entry))
+
+    def test_metric_delta_setup_only_after_with_an_expiry_read_is_rejected(self):
+        entry = {**transcending_strikes_target_gate_entry(), 'gate_timing': 'start', 'expiry_wait_ms': 600,
+                 'after_expiry_expected': 0}
+        with self.assertRaisesRegex(ValueError, 'setup_only_after with expiry_wait_ms'):
+            metric_delta_scenario(CLASS_FILE, metric_delta_spec(entry))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_metric_delta_setup_only_after_keeps_the_before_cast_when_cast_in_before_is_false(self):
+        entry = transcending_strikes_target_gate_entry()
+        default, _ = metric_delta_scenario(CLASS_FILE, metric_delta_spec(entry))
+        uncast, _ = metric_delta_scenario(CLASS_FILE, metric_delta_spec({**entry, 'cast_in_before': False}))
+        self.assertEqual(uncast, default)
 
     @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
     def test_dispatch_chakra_of_power_through_behaviour_scenario(self):
@@ -2740,6 +2969,172 @@ class CastLeechRatioScenarioTests(unittest.TestCase):
         right_run = FakeRun({expectation.model['damage_label']: 1000.0, expectation.model['heal_label']: 1000.0})
         verdict = judge_behaviour(base_verdict(expectation), right_run, expectation)
         self.assertEqual(verdict.status, 'ok')
+
+    def test_without_damage_also_spell_no_extra_read_or_model_key(self):
+        scenario, expectations = cast_leech_ratio_scenario(CLASS_FILE, cast_leech_ratio_spec(argent_blade_entry()))
+        self.assertNotIn('damage_also_label', expectations[0].model)
+        self.assertFalse(any(step.get('label', '').endswith('damage also') for step in scenario['steps']))
+
+    def both_strike_expectation(self):
+        entry = {**argent_blade_entry(), 'expected': 0.25, 'damage_also_spell': OFF_HAND_STRIKE}
+        scenario, expectations = cast_leech_ratio_scenario(CLASS_FILE, cast_leech_ratio_spec(entry))
+        return scenario, expectations[0]
+
+    def test_damage_also_spell_reads_the_second_strike_after_the_cast(self):
+        scenario, expectation = self.both_strike_expectation()
+        run.validate(scenario)
+        steps = scenario['steps']
+        also = [index for index, step in enumerate(steps)
+                if step.get('metric') == 'spell_damage_total' and step.get('spell') == OFF_HAND_STRIKE]
+        cast = [index for index, step in enumerate(steps) if step.get('action') == 'cast']
+        self.assertEqual(len(also), 1)
+        self.assertLess(cast[-1], also[0])
+        self.assertEqual(steps[also[0]]['label'], expectation.model['damage_also_label'])
+        self.assertEqual(steps[also[0]]['target'], 'dummy')
+
+    def test_damage_also_spell_judges_the_heal_against_both_strikes(self):
+        _, expectation = self.both_strike_expectation()
+        model = expectation.model
+        both = FakeRun({model['damage_label']: 1000.0, model['damage_also_label']: 600.0, model['heal_label']: 400.0})
+        verdict = judge_behaviour(base_verdict(expectation), both, expectation)
+        self.assertEqual(verdict.status, 'ok')
+        self.assertAlmostEqual(verdict.measured, 0.25)
+        self.assertIn('plus', verdict.explanation)
+
+    def test_damage_also_spell_mutant_healing_only_the_main_strike_alerts(self):
+        _, expectation = self.both_strike_expectation()
+        model = expectation.model
+        main_only = FakeRun({model['damage_label']: 1000.0, model['damage_also_label']: 600.0,
+                             model['heal_label']: 250.0})
+        self.assertEqual(judge_behaviour(base_verdict(expectation), main_only, expectation).status, 'alert')
+
+    def test_damage_also_spell_missing_read_is_reported_as_missing(self):
+        _, expectation = self.both_strike_expectation()
+        model = expectation.model
+        partial = FakeRun({model['damage_label']: 1000.0, model['heal_label']: 400.0})
+        verdict = judge_behaviour(base_verdict(expectation), partial, expectation)
+        self.assertNotEqual(verdict.status, 'ok')
+        self.assertIn(f"no measurement {model['damage_also_label']!r}", verdict.explanation)
+
+    def test_damage_also_spell_with_a_control_arm_is_refused(self):
+        with self.assertRaises(ValueError):
+            cast_leech_ratio_spec({**argent_blade_entry(), 'damage_also_spell': OFF_HAND_STRIKE, 'auras': [[1, 1]]})
+
+    def test_prelude_casts_cast_the_buff_for_real_after_the_control_cast(self):
+        spec = cast_leech_ratio_spec({**argent_blade_entry(), 'expected': 0.4, 'prelude_casts': [802276]})
+        scenario, expectations = cast_leech_ratio_scenario(CLASS_FILE, spec)
+        run.validate(scenario)
+        steps = scenario['steps']
+        casts = [index for index, step in enumerate(steps) if step.get('action') == 'cast']
+        buff = [index for index in casts if steps[index]['spell'] == 802276]
+        strikes = [index for index in casts if steps[index]['spell'] == ARGENT_BLADE_CAST]
+        self.assertEqual(len(buff), 1)
+        self.assertEqual(len(strikes), 2)
+        self.assertLess(strikes[0], buff[0])
+        self.assertLess(buff[0], strikes[1])
+        self.assertEqual(steps[buff[0]]['target'], 'caster')
+        self.assertFalse([step for step in steps if step.get('action') == 'set_aura'])
+        model = expectations[0].model
+        self.assertIn('control damage', model['damage_baseline_label'])
+        self.assertIn('control heal', model['control_heal_label'])
+
+    def test_without_prelude_casts_no_control_arm_or_buff_cast(self):
+        scenario, expectations = cast_leech_ratio_scenario(CLASS_FILE, cast_leech_ratio_spec(argent_blade_entry()))
+        self.assertNotIn('damage_baseline_label', expectations[0].model)
+        self.assertEqual(len([step for step in scenario['steps'] if step.get('action') == 'cast']), 1)
+
+    def test_prelude_casts_mutant_healing_during_the_control_alerts(self):
+        spec = cast_leech_ratio_spec({**argent_blade_entry(), 'expected': 0.4, 'prelude_casts': [802276]})
+        _, expectations = cast_leech_ratio_scenario(CLASS_FILE, spec)
+        model = expectations[0].model
+        leaking = FakeRun({model['damage_baseline_label']: 1000.0, model['control_heal_label']: 400.0,
+                           model['damage_label']: 2000.0, model['heal_label']: 800.0})
+        self.assertEqual(judge_behaviour(base_verdict(expectations[0]), leaking, expectations[0]).status, 'alert')
+
+    def test_prelude_casts_heal_of_forty_percent_of_the_treatment_damage_is_ok(self):
+        spec = cast_leech_ratio_spec({**argent_blade_entry(), 'expected': 0.4, 'prelude_casts': [802276]})
+        _, expectations = cast_leech_ratio_scenario(CLASS_FILE, spec)
+        model = expectations[0].model
+        ok = FakeRun({model['damage_baseline_label']: 1000.0, model['control_heal_label']: 0.0,
+                      model['damage_label']: 2000.0, model['heal_label']: 400.0})
+        verdict = judge_behaviour(base_verdict(expectations[0]), ok, expectations[0])
+        self.assertEqual(verdict.status, 'ok')
+        mutant = FakeRun({model['damage_baseline_label']: 1000.0, model['control_heal_label']: 0.0,
+                          model['damage_label']: 2000.0, model['heal_label']: 200.0})
+        self.assertEqual(judge_behaviour(base_verdict(expectations[0]), mutant, expectations[0]).status, 'alert')
+
+    def test_dummy_distance_places_the_dummy_and_is_absent_by_default(self):
+        default, _ = cast_leech_ratio_scenario(CLASS_FILE, cast_leech_ratio_spec(argent_blade_entry()))
+        placed, _ = cast_leech_ratio_scenario(
+            CLASS_FILE, cast_leech_ratio_spec({**argent_blade_entry(), 'dummy_distance': 17.5}))
+        self.assertEqual(placed['creatures'][0]['distance'], 17.5)
+        self.assertNotEqual(default['creatures'][0].get('distance'), 17.5)
+
+    def test_dummy_distance_outside_the_limit_is_refused(self):
+        with self.assertRaises(ValueError):
+            cast_leech_ratio_scenario(CLASS_FILE, cast_leech_ratio_spec({**argent_blade_entry(), 'dummy_distance': 500}))
+
+    def test_prelude_casts_with_damage_also_spell_is_refused(self):
+        with self.assertRaises(ValueError):
+            cast_leech_ratio_spec({**argent_blade_entry(), 'damage_also_spell': OFF_HAND_STRIKE,
+                                   'prelude_casts': [802276]})
+
+    def test_damage_spell_reads_another_spell_than_the_cast_in_both_arms_of_a_prelude(self):
+        entry = {**argent_blade_entry(), 'expected': 0.4, 'prelude_casts': [802276],
+                 'damage_spell': ARGENT_BLADE_TRIGGERED}
+        scenario, expectations = cast_leech_ratio_scenario(CLASS_FILE, cast_leech_ratio_spec(entry))
+        run.validate(scenario)
+        steps = scenario['steps']
+        damage = [step for step in steps if step.get('metric') == 'spell_damage_total']
+        self.assertEqual([step['spell'] for step in damage], [ARGENT_BLADE_TRIGGERED, ARGENT_BLADE_TRIGGERED])
+        self.assertEqual([step['label'] for step in damage],
+                         [expectations[0].model['damage_baseline_label'], expectations[0].model['damage_label']])
+        self.assertEqual([step['spell'] for step in steps if step.get('action') == 'cast'],
+                         [ARGENT_BLADE_CAST, 802276, ARGENT_BLADE_CAST])
+        self.assertIn(f'spell_damage_total of {ARGENT_BLADE_TRIGGERED}', scenario['contract'])
+        self.assertIn(f'(Spell.dbc {ARGENT_BLADE_CAST} Effect[2] 64 -> {ARGENT_BLADE_TRIGGERED})', scenario['contract'])
+
+    def test_a_damage_spell_the_cast_spell_does_not_trigger_in_the_dbc_is_refused(self):
+        entry = {**argent_blade_entry(), 'expected': 0.4, 'prelude_casts': [802276], 'damage_spell': OFF_HAND_STRIKE}
+        with self.assertRaises(ValueError) as raised:
+            cast_leech_ratio_scenario(CLASS_FILE, cast_leech_ratio_spec(entry))
+        self.assertIn('EffectTriggerSpell', str(raised.exception))
+
+    def test_a_zero_damage_read_in_either_arm_is_unmeasured(self):
+        entry = {**argent_blade_entry(), 'expected': 0.4, 'prelude_casts': [802276],
+                 'damage_spell': ARGENT_BLADE_TRIGGERED}
+        _, [expectation] = cast_leech_ratio_scenario(CLASS_FILE, cast_leech_ratio_spec(entry))
+        model = expectation.model
+        judge = lambda control, total: judge_behaviour(base_verdict(expectation), FakeRun({
+            model['damage_baseline_label']: control, model['heal_baseline_label']: 0.0,
+            model['damage_label']: total, model['heal_label']: 0.0}), expectation).status
+        self.assertEqual(judge(0.0, 500.0), 'unmeasured')
+        self.assertEqual(judge(500.0, 500.0), 'unmeasured')
+
+    def test_without_damage_spell_or_wait_the_scenario_is_unchanged(self):
+        plain, plain_expectations = cast_leech_ratio_scenario(CLASS_FILE, cast_leech_ratio_spec(argent_blade_entry()))
+        named, named_expectations = cast_leech_ratio_scenario(CLASS_FILE, cast_leech_ratio_spec(
+            {**argent_blade_entry(), 'damage_spell': ARGENT_BLADE_CAST, 'wait_ms': 0}))
+        self.assertEqual(plain, named)
+        self.assertEqual(plain_expectations, named_expectations)
+
+    def test_wait_ms_waits_over_the_ticks_after_every_cast_before_its_reads(self):
+        entry = {**argent_blade_entry(), 'expected': 0.4, 'prelude_casts': [802276], 'wait_ms': 10500}
+        scenario, _ = cast_leech_ratio_scenario(CLASS_FILE, cast_leech_ratio_spec(entry))
+        run.validate(scenario)
+        steps = scenario['steps']
+        strikes = [index for index, step in enumerate(steps)
+                   if step.get('action') == 'cast' and step['spell'] == ARGENT_BLADE_CAST]
+        ticks = [index for index, step in enumerate(steps) if step.get('label', '').endswith(' ticks')]
+        reads = [index for index, step in enumerate(steps) if step.get('metric') == 'spell_damage_total']
+        self.assertEqual([steps[index]['ms'] for index in ticks], [10500, 10500])
+        for strike, tick, read in zip(strikes, ticks, reads):
+            self.assertLess(strike, tick)
+            self.assertLess(tick, read)
+        self.assertIn('10500 ms over its periodic ticks', scenario['contract'])
+        for wait in (-1, 1.5, True):
+            with self.subTest(wait=wait), self.assertRaises(ValueError):
+                cast_leech_ratio_spec({**argent_blade_entry(), 'wait_ms': wait})
 
     def test_ignores_caster_heal_modifiers_reads_the_dbc_attribute(self):
         self.assertTrue(ignores_caster_heal_modifiers(RECORDS, ARGENT_BLADE_HEAL))
@@ -3195,6 +3590,98 @@ class SingleTargetScenarioTests(unittest.TestCase):
         self.assertLess(casts[0], gcd_waits[0])
         self.assertLess(gcd_waits[0], casts[1])
 
+    def test_hostile_target_entry_spawns_two_dummies_with_cast_power(self):
+        entry = {'spell': 560963, 'name': 'Shackle The Unrepentant', 'kind': 'single_target',
+                 'quote': 'Only 1 target can be shackled at a time.', 'target_entry': 201,
+                 'cast_power': 100, 'wait_ms': 1600}
+        spec = single_target_spec(entry)
+        scenario, expectations = single_target_scenario(CLASS_FILE, spec)
+        run.validate(scenario)
+        self.assertEqual([player['id'] for player in scenario['players']], ['caster'])
+        self.assertEqual([(c['id'], c['entry'], c['distance']) for c in scenario['creatures']],
+                         [('dummy', 201, 5), ('dummy2', 201, 5)])
+        self.assertFalse([step for step in scenario['steps'] if step.get('action') == 'group'])
+        casts = [step for step in scenario['steps'] if step.get('action') == 'cast']
+        self.assertEqual([step['target'] for step in casts], ['dummy', 'dummy2'])
+        powers = [step for step in scenario['steps'] if step.get('action') == 'set_power']
+        self.assertEqual([(step['power'], step['value']) for step in powers], [(3, 100), (3, 100)])
+        asserts = {step['label']: step['actor'] for step in scenario['steps'] if step.get('action') == 'assert'}
+        model = expectations[0].model
+        self.assertEqual(asserts[model['first_label']], 'dummy')
+        self.assertEqual(asserts[model['removed_label']], 'dummy')
+        self.assertEqual(asserts[model['second_label']], 'dummy2')
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class CastAppliesAuraReadAfterTests(unittest.TestCase):
+    def entry(self, **extra) -> dict:
+        return {'spell': 680521, 'name': 'Chains of Darkness (taunt duration)', 'kind': 'cast_applies_aura',
+                'quote': 'and taunting them for $680522d.', 'expected_ms': 3000, 'applied_aura': 680522,
+                'target': 'dummy', **extra}
+
+    def test_the_after_read_waits_read_after_ms_after_the_cast(self):
+        scenario, expectations = cast_applies_aura_scenario(CLASS_FILE, cast_applies_aura_spec(self.entry(
+            read_after_ms=150)))
+        run.validate(scenario)
+        steps = scenario['steps']
+        after = expectations[0].model['after_label']
+        index = next(index for index, step in enumerate(steps) if step.get('label') == after)
+        self.assertEqual(steps[index - 1], {'action': 'wait', 'label': '680521 680522 read after wait', 'ms': 150})
+        self.assertEqual(steps[index - 2]['action'], 'cast')
+        self.assertEqual(expectations[0].model['expected_ms'], 3000)
+
+    def test_without_read_after_ms_the_after_read_follows_the_cast(self):
+        scenario, expectations = cast_applies_aura_scenario(CLASS_FILE, cast_applies_aura_spec(self.entry()))
+        steps = scenario['steps']
+        after = expectations[0].model['after_label']
+        index = next(index for index, step in enumerate(steps) if step.get('label') == after)
+        self.assertEqual(steps[index - 1]['action'], 'cast')
+
+    def test_a_read_after_ms_outside_the_band_is_refused(self):
+        for raw in (0, True, '150', 150.5):
+            with self.assertRaises(ValueError):
+                cast_applies_aura_spec(self.entry(read_after_ms=raw))
+        with self.assertRaises(ValueError):
+            cast_applies_aura_scenario(CLASS_FILE, cast_applies_aura_spec(self.entry(read_after_ms=500)))
+
+    def bolt_entry(self, **extra) -> dict:
+        return {'spell': 807284, 'name': 'Heartseeking Bolt (healing debuff duration)', 'kind': 'cast_applies_aura',
+                'quote': 'for $807316d.', 'expected_ms': 10000, 'applied_aura': 807316, 'target': 'dummy',
+                'cast_spell': 807284, 'cast_target': 'dummy', **extra}
+
+    def test_a_cast_time_spell_reads_up_to_its_cast_time_plus_the_band(self):
+        scenario, expectations = cast_applies_aura_scenario(CLASS_FILE, cast_applies_aura_spec(self.bolt_entry(
+            read_after_ms=3499)))
+        run.validate(scenario)
+        after = expectations[0].model['after_label']
+        steps = scenario['steps']
+        index = next(index for index, step in enumerate(steps) if step.get('label') == after)
+        self.assertEqual(steps[index - 1], {'action': 'wait', 'label': '807284 807316 read after wait', 'ms': 3499})
+        self.assertIn('takes 3000 ms', scenario['contract'])
+        self.assertEqual(expectations[0].model['expected_ms'], 10000)
+        for raw in (3500, 4000):
+            with self.assertRaises(ValueError):
+                cast_applies_aura_scenario(CLASS_FILE, cast_applies_aura_spec(self.bolt_entry(read_after_ms=raw)))
+
+    def test_a_debuff_absent_or_short_after_the_cast_time_wait_alerts(self):
+        _, expectations = cast_applies_aura_scenario(CLASS_FILE, cast_applies_aura_spec(self.bolt_entry(
+            read_after_ms=3400)))
+        expectation = expectations[0]
+        for after, status in ((0.0, 'alert'), (9000.0, 'alert'), (9400.0, 'alert'), (9800.0, 'ok'),
+                              (11000.0, 'alert')):
+            verdict = judge_behaviour(base_verdict(expectation), FakeRun(
+                {expectation.model['before_label']: 0.0, expectation.model['after_label']: after}), expectation)
+            self.assertEqual(verdict.status, status, after)
+
+    def test_a_taunt_absent_after_the_landing_wait_alerts(self):
+        _, expectations = cast_applies_aura_scenario(CLASS_FILE, cast_applies_aura_spec(self.entry(
+            read_after_ms=150)))
+        expectation = expectations[0]
+        for after, status in ((0.0, 'alert'), (2400.0, 'alert'), (2930.0, 'ok')):
+            verdict = judge_behaviour(base_verdict(expectation), FakeRun(
+                {expectation.model['before_label']: 0.0, expectation.model['after_label']: after}), expectation)
+            self.assertEqual(verdict.status, status, after)
+
 
 class FakeRun:
     def __init__(self, values, max_step_ms=None):
@@ -3495,6 +3982,232 @@ def pious_sweep_hit_ratio_entry():
                 and entry['spell'] == PIOUS_SWEEP)
 
 
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class RangedForcedCritTests(unittest.TestCase):
+    CRIT_FIELDS = ('melee_crit_rating', 'spell_crit_rating', 'ranged_crit_rating')
+
+    def crit_fields(self, scenario: dict) -> dict:
+        return {field: scenario['players'][0][field] for field in self.CRIT_FIELDS if field in scenario['players'][0]}
+
+    def test_a_ranged_forced_crit_sets_only_the_ranged_rating_of_a_hit_ratio(self):
+        entry = {**pious_sweep_hit_ratio_entry(), 'critical': True, 'force_crit': 'ranged'}
+        scenario, _ = behaviour_scenario(CLASS_FILE, entry)
+        run.validate(scenario)
+        self.assertEqual(self.crit_fields(scenario), {'ranged_crit_rating': FORCED_CRIT_RATING})
+
+    def test_a_ranged_forced_crit_sets_only_the_ranged_rating_of_a_metric_delta(self):
+        entry = next(entry for entry in CLASS_FILE['behaviours'] if entry['kind'] == 'metric_delta'
+                     and not entry.get('attack_swings') and not entry.get('force_crit'))
+        scenario, _ = metric_delta_scenario(CLASS_FILE, metric_delta_spec({**entry, 'force_crit': 'ranged'}))
+        run.validate(scenario)
+        self.assertEqual(self.crit_fields(scenario), {'ranged_crit_rating': FORCED_CRIT_RATING})
+
+    def test_an_unknown_forced_crit_is_still_refused(self):
+        for entry in ({**pious_sweep_hit_ratio_entry(), 'critical': True, 'force_crit': 'wand'},):
+            with self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, entry)
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class HitRatioTargetAuraAmountTests(unittest.TestCase):
+    ARMOR_AURA = 673
+
+    def armored_entry(self, **arms) -> dict:
+        entry = pious_sweep_hit_ratio_entry()
+        return {**entry, **{name: {**entry.get(name, {}), 'target_aura_amounts': amounts}
+                            for name, amounts in arms.items()}}
+
+    def test_the_treatment_arm_alone_sets_the_target_aura_with_its_amount(self):
+        entry = self.armored_entry(treatment=[[self.ARMOR_AURA, 0, 5000]])
+        scenario, (expectation,) = behaviour_scenario(CLASS_FILE, entry)
+        steps = run.validate(scenario)['steps']
+        label = hit_ratio_entry_label(entry)
+        treatment = first_index(steps, label=f'{label} treatment start total')
+        armored = [index for index, step in enumerate(steps)
+                   if step['action'] == 'set_aura' and step['spell'] == self.ARMOR_AURA and step['stacks'] == 1]
+        self.assertEqual(len(armored), entry['trials'])
+        self.assertTrue(all(index > treatment for index in armored))
+        self.assertTrue(all(steps[index]['target'] == 'dummy' and steps[index]['caster'] == 'caster'
+                            and steps[index]['effect'] == 0 and steps[index]['amount'] == 5000 for index in armored))
+        removed = [index for index, step in enumerate(steps)
+                   if step['action'] == 'set_aura' and step['spell'] == self.ARMOR_AURA and step['stacks'] == 0]
+        self.assertEqual(len(removed), 1)
+        self.assertGreater(removed[0], armored[-1])
+        reads = {name: first_index(steps, label=f'{label} {name} target armor') for name in ('control', 'treatment')}
+        self.assertLess(reads['control'], treatment)
+        self.assertTrue(armored[-1] < reads['treatment'] < removed[0])
+        self.assertEqual({steps[index]['actor'] for index in reads.values()}, {'dummy'})
+        self.assertEqual({steps[index]['metric'] for index in reads.values()}, {'armor'})
+        self.assertEqual(expectation.model['target_armor_reads'],
+                         {name: f'{label} {name} target armor' for name in ('control', 'treatment')})
+
+    def test_an_entry_without_target_aura_amounts_reads_no_target_armor(self):
+        scenario, (expectation,) = behaviour_scenario(CLASS_FILE, pious_sweep_hit_ratio_entry())
+        self.assertFalse([step for step in scenario['steps'] if str(step.get('label', '')).endswith('target armor')])
+        self.assertNotIn('target_armor_reads', expectation.model)
+
+    def test_bad_target_aura_amounts_are_refused(self):
+        for amounts in ([[self.ARMOR_AURA, 3, 5000]], [[self.ARMOR_AURA, 0, 5000], [self.ARMOR_AURA, 1, 10]]):
+            with self.subTest(amounts=amounts), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, self.armored_entry(treatment=amounts))
+        with self.assertRaises(ValueError):
+            behaviour_scenario(CLASS_FILE, {**self.armored_entry(treatment=[[self.ARMOR_AURA, 0, 5000]]),
+                                            'target': 'caster'})
+
+
+MARIONETTE = 704497
+MALEFIC_WRATH = 807037
+SPIRIT_ECLIPSE = 811117
+ECLIPSE_HIT = 802717
+SPIRIT = 561136
+SOUL_FEEDER = 705894
+
+
+def marionette_lead_entry(kind: str = 'hit_ratio') -> dict:
+    entry = {'spell': MARIONETTE, 'kind': kind, 'name': 'Soul Marionette (lead)', 'label_suffix': 'lead',
+             'quote': 'applying a stack of', 'observe_spell': MALEFIC_WRATH, 'cast_power': 1000,
+             'control': {'auras': [[823764, 1]]},
+             'treatment': {'auras': [[823764, 1]], 'casts': [MARIONETTE], 'casts_wait_ms': 7400}}
+    if kind == 'crit_rate':
+        return {**entry, 'expected': 100, 'treatment_share': 100, 'trials': 10}
+    return {**entry, 'expected': 1.3, 'force_crit': 'spell', 'critical': True, 'trials': 4,
+            'fixture': {'spell_power': 20000}, 'cast_wait_ms': 2500}
+
+
+def eclipse_after_required_entry() -> dict:
+    arm = {'auras': [[823764, 1]], 'auras_after_required': [[SPIRIT, 5]]}
+    return {'spell': SOUL_FEEDER, 'kind': 'hit_ratio', 'name': 'Soul Feeder (Eclipse)', 'label_suffix': 'eclipse',
+            'quote': 'Increases the damage dealt by Malefic Arrow and Spirit Eclipse by $s2% for each active Spirit '
+                     'on you.',
+            'expected': 1.25, 'observe_spell': ECLIPSE_HIT, 'cast_spell': SPIRIT_ECLIPSE, 'critical': False,
+            'trials': 3, 'fixture': {'ranged_attack_power': 20000}, 'cast_power': 1000, 'cast_wait_ms': 500,
+            'control': arm, 'treatment': {**arm, 'learn': [SOUL_FEEDER]}}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class HitRatioArmLeadTests(unittest.TestCase):
+    def test_the_lead_wait_follows_the_arm_casts_of_every_treatment_trial(self):
+        entry = marionette_lead_entry()
+        scenario, (expectation,) = behaviour_scenario(CLASS_FILE, entry)
+        steps = run.validate(scenario)['steps']
+        leads = [index for index, step in enumerate(steps) if step['action'] == 'wait'
+                 and str(step.get('label', '')).endswith(' lead')]
+        self.assertEqual([steps[index]['label'] for index in leads],
+                         [f'treatment trial {trial} lead' for trial in range(1, entry['trials'] + 1)])
+        self.assertTrue(all(steps[index]['ms'] == 7400 for index in leads))
+        for index in leads:
+            before = max(at for at in range(index) if steps[at]['action'] == 'cast')
+            after = min(at for at in range(index + 1, len(steps)) if steps[at]['action'] == 'cast')
+            self.assertEqual(steps[before]['spell'], MARIONETTE)
+            self.assertEqual(steps[after]['spell'], MALEFIC_WRATH)
+        self.assertIn('the treatment arm waits 7400 ms after its casts [704497]', scenario['contract'])
+        plain = {**entry, 'treatment': {key: value for key, value in entry['treatment'].items()
+                                        if key != 'casts_wait_ms'}}
+        _, (without,) = behaviour_scenario(CLASS_FILE, plain)
+        self.assertLess(expectation.model['trial_limit'], without.model['trial_limit'])
+
+    def test_a_lead_wait_without_arm_casts_follows_the_auras_of_every_trial(self):
+        entry = {**marionette_lead_entry(), 'treatment': {'auras': [[823764, 1]], 'casts_wait_ms': 1100}}
+        scenario, _ = behaviour_scenario(CLASS_FILE, entry)
+        steps = run.validate(scenario)['steps']
+        leads = [index for index, step in enumerate(steps) if step['action'] == 'wait'
+                 and str(step.get('label', '')).endswith(' lead')]
+        self.assertEqual([steps[index]['label'] for index in leads],
+                         [f'treatment trial {trial} lead' for trial in range(1, entry['trials'] + 1)])
+        for index in leads:
+            self.assertEqual(steps[index]['ms'], 1100)
+            self.assertEqual(steps[index - 1]['action'], 'set_aura')
+            after = min(at for at in range(index + 1, len(steps)) if steps[at]['action'] == 'cast')
+            self.assertEqual(steps[after]['spell'], MALEFIC_WRATH)
+        self.assertIn('the treatment arm waits 1100 ms after its auras before the observed cast', scenario['contract'])
+
+    def test_the_lead_wait_precedes_every_treatment_cast_of_a_crit_rate(self):
+        entry = marionette_lead_entry('crit_rate')
+        scenario, _ = behaviour_scenario(CLASS_FILE, entry)
+        steps = run.validate(scenario, clock='simulated')['steps']
+        leads = [index for index, step in enumerate(steps) if step.get('label') == 'treatment lead']
+        self.assertEqual(len(leads), entry['trials'])
+        self.assertTrue(all(steps[index + 1:][0]['action'] != 'cast' for index in leads))
+        self.assertFalse([step for step in steps if step.get('label') == 'control lead'])
+        self.assertIn('the treatment arm waits 7400 ms', scenario['contract'])
+
+    def test_auras_after_required_follow_the_required_aura_step_of_the_observed_cast(self):
+        entry = eclipse_after_required_entry()
+        scenario, _ = behaviour_scenario(CLASS_FILE, entry)
+        steps = run.validate(scenario)['steps']
+        casts = [index for index, step in enumerate(steps) if step['action'] == 'cast'
+                 and step['spell'] == SPIRIT_ECLIPSE]
+        self.assertEqual(len(casts), 2 * entry['trials'])
+        for index in casts:
+            self.assertEqual([(steps[at]['spell'], steps[at]['stacks']) for at in (index - 2, index - 1)],
+                             [(SPIRIT, 1), (SPIRIT, 5)])
+        self.assertIn('sets the auras [[561136, 5]] after the required-aura step of [811117]', scenario['contract'])
+
+    def test_an_entry_without_leads_keeps_its_steps_and_contract(self):
+        scenario, _ = behaviour_scenario(CLASS_FILE, pious_sweep_hit_ratio_entry())
+        self.assertFalse([step for step in scenario['steps'] if str(step.get('label', '')).endswith(' lead')])
+        self.assertNotIn('required-aura step', scenario['contract'])
+
+    def test_bad_leads_are_refused(self):
+        entry = marionette_lead_entry()
+        for treatment in ({'casts': [MARIONETTE], 'casts_wait_ms': -1},
+                          {'casts': [MARIONETTE], 'casts_wait_ms': 30001},
+                          {'casts': [MARIONETTE], 'casts_wait_ms': 1.5},
+                          {'casts': [MARIONETTE], 'auras_after_required': [[SPIRIT, 5]]},
+                          {'casts': [MARIONETTE], 'auras_after_required': [[SPIRIT, 5], [SPIRIT, 1]]}):
+            with self.subTest(treatment=treatment), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, {**entry, 'treatment': treatment})
+
+    def test_leads_before_a_swing_are_refused(self):
+        entry = next(entry for entry in CLASS_FILE['behaviours'] if entry['kind'] == 'hit_ratio'
+                     and entry.get('swing_hand') is not None)
+        treatment = {**entry.get('treatment', {}), 'casts': [MARIONETTE], 'casts_wait_ms': 500}
+        with self.assertRaises(ValueError):
+            behaviour_scenario(CLASS_FILE, {**entry, 'treatment': treatment})
+
+
+def jinx_rate_entry(**changes) -> dict:
+    return {'spell': 300663, 'kind': 'hit_ratio', 'name': 'Will of the Serpent (streams)', 'label_suffix': 'jinx',
+            'quote': 'now increases your critical strike chance against the target by $s1%', 'expected': 1.0,
+            'observe_spell': 573026, 'control': {'casts': [802065]},
+            'treatment': {'casts': [802065], 'learn': [300663]}, 'rate': 'critical', 'expected_points': 10,
+            'trials': 10, 'parts': 4, 'cast_power': 1400, **changes}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class HitRatioStreamTests(unittest.TestCase):
+    ISOLATION = {'reach_yd': 0, 'source': 'seeded: single-target casts at the own dummy'}
+
+    def test_streams_split_the_trials_and_every_read_carries_its_stream(self):
+        scenario, (expectation,) = behaviour_scenario(CLASS_FILE, jinx_rate_entry(streams=4, isolation=self.ISOLATION))
+        run.validate(scenario)
+        model = expectation.model
+        self.assertEqual([player['id'] for player in scenario['players']], ['caster', 'caster1', 'caster2', 'caster3'])
+        self.assertEqual(model['trials'], 12)
+        self.assertEqual(model['stream_suffixes'], [' s0', ' s1', ' s2', ' s3'])
+        labels = {step['label'] for step in scenario['steps'] if step['action'] == 'assert'}
+        for arm in model['reads'].values():
+            for pair in arm:
+                for label in pair:
+                    self.assertNotIn(label, labels)
+                    self.assertTrue(all(f'{label}{suffix}' in labels for suffix in model['stream_suffixes']))
+        casts = [step['actor'] for step in scenario['steps'] if step['action'] == 'cast' and step['spell'] == 573026]
+        self.assertEqual(sorted(set(casts)), ['caster', 'caster1', 'caster2', 'caster3'])
+        self.assertEqual(len(casts), 2 * 3 * 4)
+        self.assertTrue([item for item in model['isolation'] if item['status'] == 'alert'])
+
+    def test_a_single_stream_rate_entry_is_unchanged(self):
+        plain, _ = behaviour_scenario(CLASS_FILE, jinx_rate_entry())
+        self.assertEqual([player['id'] for player in plain['players']], ['caster'])
+        self.assertNotIn('location', plain)
+
+    def test_streams_need_a_rate_and_an_isolation(self):
+        for entry in (jinx_rate_entry(streams=4), jinx_rate_entry(streams=4, isolation=self.ISOLATION, rate='',
+                                                                  expected_points=None, expected=1.1)):
+            with self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, entry)
+
+
 class HitRatioScenarioTests(unittest.TestCase):
     @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
     def test_pious_sweep_entry_reads_both_arms_after_every_trial(self):
@@ -3537,7 +4250,55 @@ class HitRatioScenarioTests(unittest.TestCase):
         self.assertEqual(sized_behaviour(justice_entry(), {label: 37}), justice_entry())
 
 
-def hit_ratio_run(expected, control_hits, treatment_hits, minimum=1):
+HARVESTERS_SCYTHE = 805188
+SOUL_STRIKE = 500646
+SOUL_STRIKE_HEAL = 500522
+
+
+def harvesters_scythe_entry(**changes) -> dict:
+    return {'spell': HARVESTERS_SCYTHE, 'name': "Harvester's Scythe (Soul Strike heal x1.25)", 'kind': 'hit_ratio',
+            'label_suffix': 'leech', 'quote': 'Increases the amount leeched by Soul Strike by $s1%.',
+            'metric': 'spell_heal_total', 'expected': 1.25, 'observe_spell': SOUL_STRIKE_HEAL,
+            'cast_spell': SOUL_STRIKE, 'cast_power': 1000, 'cast_wait_ms': 1600, 'fixture': {'attack_power': 20000},
+            'control': {'auras': []}, 'treatment': {'auras': [], 'learn': [HARVESTERS_SCYTHE]}, 'critical': False,
+            'trials': 20, **changes}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class HitRatioReadTargetTests(unittest.TestCase):
+    def heal_reads(self, scenario: dict) -> list[dict]:
+        return [step for step in scenario['steps']
+                if step.get('metric') in ('spell_heal_total', 'spell_heal_count')]
+
+    def test_the_heal_reads_select_the_caster_while_the_casts_go_to_the_dummy(self):
+        scenario, _ = behaviour_scenario(load_class_file(30), harvesters_scythe_entry(read_target=CASTER))
+        run.validate(scenario)
+        reads = self.heal_reads(scenario)
+        self.assertEqual(len(reads), 2 * 2 * (20 + 1))
+        self.assertTrue(all(step['target'] == CASTER and step['spell'] == SOUL_STRIKE_HEAL for step in reads))
+        casts = [step for step in scenario['steps'] if step['action'] == 'cast' and step['spell'] == SOUL_STRIKE]
+        self.assertEqual(len(casts), 2 * 20)
+        self.assertTrue(all(step['target'] == TARGET for step in casts))
+        self.assertIn(f'{SOUL_STRIKE_HEAL} heals read are those landing on the caster', scenario['contract'])
+
+    def test_without_the_field_only_the_read_target_differs(self):
+        plain, plain_expectations = behaviour_scenario(load_class_file(30), harvesters_scythe_entry())
+        moved, moved_expectations = behaviour_scenario(load_class_file(30),
+                                                       harvesters_scythe_entry(read_target=CASTER))
+        self.assertTrue(all(step['target'] == TARGET for step in self.heal_reads(plain)))
+        self.assertNotIn('heals read are those landing on', plain['contract'])
+        self.assertEqual(plain_expectations, moved_expectations)
+        self.assertEqual([{**step, 'target': TARGET} if step in self.heal_reads(moved) else step
+                          for step in moved['steps']], plain['steps'])
+
+    def test_read_target_is_the_caster_on_a_heal_read_of_the_casters_own_casts(self):
+        for changes in ({'read_target': TARGET}, {'read_target': CASTER, 'metric': 'spell_damage_total'},
+                        {'read_target': CASTER, 'target': CASTER}, {'read_target': CASTER, 'caster': ALLY}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(load_class_file(30), harvesters_scythe_entry(**changes))
+
+
+def hit_ratio_run(expected, control_hits, treatment_hits, minimum=1, band_points=None):
     trials = len(control_hits)
     reads = {arm: [(f'{arm} {mark} total', f'{arm} {mark} count') for mark in ('start', *range(1, trials + 1))]
              for arm in ('control', 'treatment')}
@@ -3550,6 +4311,8 @@ def hit_ratio_run(expected, control_hits, treatment_hits, minimum=1):
             values[total_label], values[count_label] = total, count
     model = {'kind': 'hit_ratio', 'reads': reads, 'expected': expected, 'expected_bonus': (expected - 1) * 100,
              'trials': trials, 'trial_limit': 111, 'minimum_hits': minimum, 'metric': 'spell_damage_total'}
+    if band_points is not None:
+        model['band_points'] = band_points
     expectation = Expectation('label', BEHAVIOUR_HIT_RATIO, PIOUS_SWEEP, CHASTISE, None, str(expected),
                               'prose: "affected by Tranquil Circle"', model)
     return judge_behaviour(base_verdict(expectation), FakeRun(values), expectation)
@@ -3575,6 +4338,29 @@ class JudgeHitRatioTests(unittest.TestCase):
         verdict = hit_ratio_run(1.20, control, [hit * 1.14 for hit in control])
         self.assertEqual(verdict.status, 'alert')
         self.assertAlmostEqual(verdict.measured, 14.0)
+
+    def test_band_points_narrow_the_band_to_the_stated_value(self):
+        control = control_hits(800)
+        wide = hit_ratio_run(1.20, control, [hit * 1.185 for hit in control])
+        narrow = hit_ratio_run(1.20, control, [hit * 1.185 for hit in control], band_points=1.0)
+        self.assertEqual(wide.status, 'ok')
+        self.assertEqual(narrow.status, 'alert')
+        self.assertEqual(narrow.detail['bonus']['band'], 1.0)
+        self.assertAlmostEqual(narrow.detail['bonus']['excluded_below'], 20.0 - 1.0 - narrow.detail['bonus']['half'])
+        self.assertIn('the band of the stated value', narrow.explanation)
+
+    def test_band_points_pass_a_reading_inside_the_narrowed_band(self):
+        control = control_hits(800)
+        verdict = hit_ratio_run(1.20, control, [hit * 1.195 for hit in control], band_points=1.0)
+        self.assertEqual(verdict.status, 'ok')
+
+    def test_band_points_must_narrow_the_two_point_band(self):
+        from behaviours import hit_ratio_band_points
+        self.assertIsNone(hit_ratio_band_points({'spell': 1}))
+        self.assertEqual(hit_ratio_band_points({'spell': 1, 'band_points': 1.1}), 1.1)
+        for points in (0, -1, 2, 2.5, '1', True):
+            with self.assertRaises(ValueError):
+                hit_ratio_band_points({'spell': 1, 'band_points': points})
 
     def test_the_old_five_percent_ratio_band_would_have_passed_the_seeded_server(self):
         self.assertLessEqual(abs(1.14 - 1.20), 0.05 * 1.20 + 1e-9)
@@ -4127,6 +4913,84 @@ class JudgeDurationRatioTests(unittest.TestCase):
                                   expectation)
         self.assertEqual(verdict.status, 'alert')
 
+    def margined(self, margin_ms: int):
+        expectation = self.expectation()
+        times = {moment: [f'{moment} cast time', f'{moment} read time'] for moment in ('before', 'after')}
+        return replace(expectation, model={**expectation.model, 'expected': 0.8, 'margin_ms': margin_ms,
+                                           'full_duration_ms': 10000, 'times': times})
+
+    def timed_run(self, before: float, after: float, elapsed=(506.0, 506.0)):
+        return FakeRun({'before': before, 'after': after, 'before cast time': 1000.0,
+                        'before read time': 1000.0 + elapsed[0], 'after cast time': 30000.0,
+                        'after read time': 30000.0 + elapsed[1]}, max_step_ms=25.0)
+
+    def test_a_stated_margin_judges_the_delta_of_the_full_dbc_duration(self):
+        expectation = self.margined(50)
+        for after, status in ((7494.0, 'ok'), (7494.0 + 60.0, 'ok'), (7494.0 + 100.0, 'alert')):
+            with self.subTest(after=after):
+                verdict = judge_behaviour(base_verdict(expectation), self.timed_run(9494.0, after), expectation)
+                self.assertEqual(verdict.status, status)
+        verdict = judge_behaviour(base_verdict(expectation), self.timed_run(9494.0, 7494.0), expectation)
+        self.assertIn('expected delta -2000 ms = the full 10000 ms DBC duration x (0.8 - 1)', verdict.explanation)
+
+    def test_mutant_a_stated_margin_still_alerts_ten_percent_off_or_an_absent_reduction(self):
+        expectation = self.margined(50)
+        for after in (9494.0 - 1800.0, 9494.0 - 2200.0, 9494.0):
+            with self.subTest(after=after):
+                verdict = judge_behaviour(base_verdict(expectation), self.timed_run(9494.0, after), expectation)
+                self.assertEqual(verdict.status, 'alert')
+
+    def test_a_trial_off_the_full_duration_or_with_uneven_landing_offsets_is_void(self):
+        expectation = self.margined(50)
+        for before, elapsed in ((9000.0, (506.0, 506.0)), (9494.0, (506.0, 606.0))):
+            with self.subTest(before=before, elapsed=elapsed):
+                verdict = judge_behaviour(base_verdict(expectation),
+                                          self.timed_run(before, before - 2000.0, elapsed), expectation)
+                self.assertEqual(verdict.status, 'unmeasured')
+                self.assertIn('void trial', verdict.explanation)
+
+    def test_a_stated_margin_not_below_ten_percent_of_the_delta_is_unmeasured(self):
+        expectation = self.margined(180)
+        verdict = judge_behaviour(base_verdict(expectation), self.timed_run(9494.0, 7494.0), expectation)
+        self.assertEqual(verdict.status, 'unmeasured')
+        self.assertIn('cannot exclude a 10% deviation', verdict.explanation)
+
+    def test_a_margin_of_exactly_ten_percent_of_the_delta_is_refused_even_on_a_perfect_read(self):
+        expectation = self.margined(175)
+        verdict = judge_behaviour(base_verdict(expectation), self.timed_run(9494.0, 7494.0), expectation)
+        self.assertEqual(verdict.status, 'unmeasured')
+        self.assertIn('cannot exclude a 10% deviation', verdict.explanation)
+
+    def test_mutant_uneven_landing_offsets_within_the_margin_cannot_pass_a_ten_percent_deviation(self):
+        expectation = self.margined(125)
+        verdict = judge_behaviour(base_verdict(expectation), self.timed_run(9500.0, 7550.0, (500.0, 650.0)),
+                                  expectation)
+        self.assertEqual(verdict.status, 'alert')
+        self.assertAlmostEqual(verdict.measured, 0.82)
+
+    def test_an_ok_margined_verdict_always_reads_inside_its_own_band(self):
+        expectation = self.margined(50)
+        oks = 0
+        for after in range(7394, 7600, 7):
+            for offsets in ((506.0, 506.0), (506.0, 540.0), (480.0, 506.0), (520.0, 470.0)):
+                before = 10000.0 - offsets[0]
+                verdict = judge_behaviour(base_verdict(expectation),
+                                          self.timed_run(before, float(after), offsets), expectation)
+                if verdict.status == 'ok':
+                    oks += 1
+                    with self.subTest(after=after, offsets=offsets):
+                        self.assertLessEqual(verdict.low - 1e-9, verdict.measured)
+                        self.assertLessEqual(verdict.measured, verdict.high + 1e-9)
+        self.assertGreater(oks, 0)
+
+    def test_the_margined_verdict_measures_the_landing_corrected_ratio(self):
+        expectation = self.margined(50)
+        verdict = judge_behaviour(base_verdict(expectation), self.timed_run(9494.0, 7494.0, (509.0, 509.0)),
+                                  expectation)
+        self.assertEqual(verdict.status, 'ok')
+        self.assertAlmostEqual(verdict.measured, 8003.0 / 10003.0)
+        self.assertIn('landing-corrected durations 10003 and 8003 ms', verdict.explanation)
+
     def test_tick_overshoot_widens_the_margin_enough_to_cover_that_same_diff(self):
         expectation = self.expectation()
         verdict = judge_behaviour(base_verdict(expectation), FakeRun({'before': 6000.0, 'after': 4590.0},
@@ -4419,6 +5283,10 @@ class OathConsumptionScenarioTests(unittest.TestCase):
         with self.assertRaises(NotModelled):
             oath_consumption_scenario(CLASS_FILE, replace(self.ratio_spec(), relation='nonsense'))
 
+    def test_a_bad_oath_consumption_combine_mode_is_not_modelled(self):
+        with self.assertRaises(NotModelled):
+            oath_consumption_scenario(CLASS_FILE, replace(self.ratio_spec(), combine='bogus'))
+
     @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
     def test_scenario_reads_the_metric_before_and_after_fixturing_the_oath_then_casts_and_confirms_consumption(self):
         scenario, [expectation] = oath_consumption_scenario(CLASS_FILE, self.ratio_spec())
@@ -4626,6 +5494,17 @@ class JudgeOathConsumptionTests(unittest.TestCase):
         verdict = judge_behaviour(base_verdict(expectation), FakeRun(values), expectation)
         self.assertEqual(verdict.status, 'alert')
         self.assertIn('both', verdict.explanation)
+
+    def test_additive_combine_accepts_summed_deltas_and_alerts_multiplicative_product(self):
+        base = replace(self.ratio_expectation(), displayed='1.35',
+                       model={**self.ratio_expectation().model, 'expected': 1.35, 'combine': 'additive',
+                              'other_oath_spell': OATH_CONDEMN, 'other_alone_label': 'other_alone',
+                              'both_label': 'both', 'other_stacks_label': 'other_stacks'})
+        additive_values = {'before': 1000.0, 'after': 1350.0, 'stacks': 0.0, 'other_alone': 1300.0, 'both': 1650.0,
+                           'other_stacks': 0.0}
+        self.assertEqual(judge_behaviour(base_verdict(base), FakeRun(additive_values), base).status, 'ok')
+        mult_values = {**additive_values, 'both': 1755.0}
+        self.assertEqual(judge_behaviour(base_verdict(base), FakeRun(mult_values), base).status, 'alert')
 
 
 RIGHTEOUS_LUNGE = 570233
@@ -4884,6 +5763,15 @@ class IcdGateScenarioTests(unittest.TestCase):
         self.assertEqual(scenario['players'][0]['melee_crit_rating'], FORCED_CRIT_RATING)
 
     @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_ranged_force_crit_scenario_sets_the_ranged_rating(self):
+        spec = IcdGateSpec(806627, 'Scrapshielding', 'Can occur only once every 10 seconds.', 500549, 806628, 10000,
+                           target='dummy', force_crit='ranged', dummy_distance=20.0)
+        scenario, _ = icd_gate_scenario(load_class_file(28), spec)
+        run.validate(scenario)
+        self.assertEqual(scenario['players'][0]['ranged_crit_rating'], FORCED_CRIT_RATING)
+        self.assertNotIn('spell_crit_rating', scenario['players'][0])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
     def test_entries_from_the_class_file_round_trip_through_the_spec_parser(self):
         entries = [entry for entry in CLASS_FILE['behaviours'] if entry['kind'] == 'internal_cooldown_gate']
         self.assertEqual(len(entries), 5)
@@ -4916,6 +5804,68 @@ class IcdGateScenarioTests(unittest.TestCase):
         self.assertEqual(scenario['creatures'][0]['entry'], 36)
         self.assertEqual(scenario['creatures'][0]['reaction'], 0)
         self.assertTrue(scenario['creatures'][0]['stationary'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_striker_trigger_sets_the_caster_health_before_each_strike(self):
+        spec = IcdGateSpec(705810, 'Backup Fuel', 'Can occur only once every 3 min.', KARAZHAN_CHESS_FOOTMAN_MELEE,
+                           570189, 180000, target=None, trigger_actor=STRIKER, striker_entry=36, caster_health_pct=36)
+        scenario, _ = icd_gate_scenario(load_class_file(28), spec)
+        steps = run.validate(scenario)['steps']
+        strikes = [index for index, step in enumerate(steps) if step.get('actor') == STRIKER]
+        self.assertEqual(len(strikes), 3)
+        for index in strikes:
+            self.assertEqual(steps[index - 1], {'action': 'set_health', 'actor': 'caster', 'value': 3600,
+                                                'maximum': 10000})
+
+    def test_a_striker_trigger_refuses_the_caster_side_fixtures(self):
+        spec = IcdGateSpec(705810, 'Backup Fuel', 'Can occur only once every 3 min.', KARAZHAN_CHESS_FOOTMAN_MELEE,
+                           570189, 180000, target=None, trigger_actor=STRIKER, striker_entry=36)
+        for changes in ({'restore_charges': True}, {'force_crit': 'melee'}, {'forced_roll': 1},
+                        {'dummy_distance': 20.0}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                icd_gate_scenario(CLASS_FILE, replace(spec, **changes))
+
+
+class IcdGateForcedRollTests(unittest.TestCase):
+    def spec(self, forced_roll=DISCIPLINED_BLOWS):
+        return IcdGateSpec(DISCIPLINED_BLOWS, 'Disciplined Blows', 'Only occurs once every 0.5 sec.', BENEDICTION,
+                           DISCIPLINED_BLOWS_TICK, 500, target='self', caster_health_pct=50, forced_roll=forced_roll)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_roll_is_forced_after_the_settle_and_released_at_the_end(self):
+        scenario, [expectation] = icd_gate_scenario(CLASS_FILE, self.spec())
+        run.validate(scenario)
+        steps = scenario['steps']
+        mutant = steps[len(base_steps(CLASS_FILE))]
+        self.assertEqual((mutant['action'], mutant['spell']), ('spell_mod_mutant', DISCIPLINED_BLOWS))
+        self.assertEqual(steps[-1]['label'], expectation.model['forced_roll']['released_label'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_stated_dummy_distance_places_the_dummy(self):
+        spec = replace(self.spec(), target=TARGET, caster_health_pct=None, dummy_distance=17.5)
+        scenario, _ = icd_gate_scenario(CLASS_FILE, spec)
+        self.assertEqual(scenario['creatures'][0]['distance'], 17.5)
+        self.assertIn('The dummy stands 17.5 yd from the caster.', scenario['contract'])
+        plain, _ = icd_gate_scenario(CLASS_FILE, replace(spec, dummy_distance=None))
+        self.assertEqual(plain['creatures'], [creature_fixture(CLASS_FILE)])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_without_the_field_nothing_is_forced(self):
+        scenario, [expectation] = icd_gate_scenario(CLASS_FILE, self.spec(None))
+        self.assertFalse(any(step['action'] == 'spell_mod_mutant' for step in scenario['steps']))
+        self.assertNotIn('forced_roll', expectation.model)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_missed_first_fire_or_a_kept_mutant_alerts(self):
+        _, [expectation] = icd_gate_scenario(CLASS_FILE, self.spec())
+        model = expectation.model
+        gated = {model['after1_label']: 1.0, model['after2_label']: 1.0, model['after3_label']: 2.0,
+                 model['forced_roll']['released_label']: 0.0}
+        judged = lambda values: judge_behaviour(base_verdict(expectation), FakeRun(values), expectation).status
+        self.assertEqual(judged(gated), 'ok')
+        self.assertEqual(judged({**gated, model['after1_label']: 0.0, model['after2_label']: 0.0,
+                                 model['after3_label']: 1.0}), 'alert')
+        self.assertEqual(judged({**gated, model['forced_roll']['released_label']: 1.0}), 'alert')
 
 
 class JudgeIcdGateTests(unittest.TestCase):
@@ -4958,6 +5908,86 @@ class JudgeIcdGateTests(unittest.TestCase):
         expectation = self.expectation()
         verdict = judge_behaviour(base_verdict(expectation), None, expectation)
         self.assertIn('no scenario', verdict.explanation)
+
+
+FALCON_DIVING = 520783
+FALCON_DIVING_SUMMON = 807119
+
+
+class IcdGateKillTests(unittest.TestCase):
+    def spec(self, **changes):
+        spec = IcdGateSpec(FALCON_DIVING, 'Falcon Diving', 'Can only occur once every 4 sec.', 0,
+                           FALCON_DIVING_SUMMON, 4000, target=None, reopen_margin_ms=100, trigger_actor='kill',
+                           closed_gap_ms=3900)
+        return replace(spec, **changes)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_three_killing_blows_on_three_dummies_with_a_game_time_read_after_each(self):
+        scenario, [expectation] = icd_gate_scenario(CLASS_FILE, self.spec())
+        validated = run.validate(scenario)
+        kills = [step for step in validated['steps'] if step.get('action') == 'attack_nearby']
+        self.assertEqual(len(kills), 3)
+        self.assertTrue(all(step['kill'] and step['entry'] == 36 and step['actor'] == 'caster' for step in kills))
+        self.assertEqual([creature['id'] for creature in scenario['creatures']], ['dummy', 'dummy2', 'dummy3'])
+        self.assertEqual(len({creature['distance'] for creature in scenario['creatures']}), 3)
+        model = expectation.model
+        self.assertEqual((model['short_gap_ms'], model['reopen_gap_ms'], model['band']), (3900, 200, 0.05))
+        steps = validated['steps']
+        kill_positions = [index for index, step in enumerate(steps) if step.get('action') == 'attack_nearby']
+        for position, label in zip(kill_positions, model['time_labels']):
+            following = steps[position + 1]
+            self.assertEqual((following['label'], following['metric']), (label, 'game_time_ms'))
+        self.assertFalse(any(step.get('action') == 'cast' for step in steps))
+        self.assertEqual(expectation.rank_id, FALCON_DIVING)
+        self.assertIn('killing blows', scenario['contract'])
+
+    def test_a_kill_trigger_needs_a_closed_gap_and_takes_no_cast_fields(self):
+        for changes in ({'closed_gap_ms': None}, {'trigger_spell': 75}, {'target': 'dummy'},
+                        {'forced_roll': FALCON_DIVING}, {'dummy_distance': 10.0}, {'closed_gap_ms': 4000}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                icd_gate_scenario(CLASS_FILE, self.spec(**changes))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_spec_parser_reads_a_kill_entry_without_a_trigger_spell(self):
+        entry = {'spell': FALCON_DIVING, 'name': 'Falcon Diving', 'kind': 'internal_cooldown_gate',
+                 'quote': 'Can only occur once every 4 sec.', 'trigger_actor': 'kill',
+                 'observe_spell': FALCON_DIVING_SUMMON, 'internal_cooldown_ms': 4000, 'closed_gap_ms': 3900,
+                 'reopen_margin_ms': 100}
+        self.assertEqual(icd_gate_spec(entry), self.spec())
+        behaviour_scenario(CLASS_FILE, entry)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_cast_trigger_keeps_its_half_gap_and_reads_no_game_time(self):
+        spec = IcdGateSpec(DISCIPLINED_BLOWS, 'Disciplined Blows', 'Only occurs once every 0.5 sec.', BENEDICTION,
+                           DISCIPLINED_BLOWS_TICK, 500, target='self', caster_health_pct=50)
+        scenario, [expectation] = icd_gate_scenario(CLASS_FILE, spec)
+        self.assertNotIn('time_labels', expectation.model)
+        self.assertEqual(expectation.model['short_gap_ms'], 250)
+        self.assertFalse(any(step.get('metric') == 'game_time_ms' for step in scenario['steps']))
+        _, [narrowed] = icd_gate_scenario(CLASS_FILE, replace(spec, closed_gap_ms=450))
+        self.assertEqual((narrowed.model['short_gap_ms'], narrowed.model['reopen_gap_ms']), (450, 550))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_timed_judge_brackets_the_gate_inside_the_band(self):
+        _, [expectation] = icd_gate_scenario(CLASS_FILE, self.spec())
+        model = expectation.model
+        counts = [model['after1_label'], model['after2_label'], model['after3_label']]
+
+        def judged(fires, times):
+            values = dict(zip(counts, fires)) | dict(zip(model['time_labels'], times))
+            return judge_behaviour(base_verdict(expectation), FakeRun(values), expectation).status
+
+        self.assertEqual(judged((1, 1, 2), (1000, 4925, 5150)), 'ok')
+        self.assertEqual(judged((1, 1, 2), (1000, 4700, 5150)), 'unmeasured')
+        self.assertEqual(judged((1, 1, 2), (1000, 4925, 5300)), 'unmeasured')
+        self.assertEqual(judged((1, 2, 3), (1000, 4700, 5150)), 'alert')
+        self.assertEqual(judged((1, 2, 3), (1000, 4925, 5150)), 'unmeasured')
+        self.assertEqual(judged((1, 1, 1), (1000, 4925, 5300)), 'alert')
+        self.assertEqual(judged((1, 1, 1), (1000, 4925, 5150)), 'unmeasured')
+        self.assertEqual(judged((0, 0, 1), (1000, 4925, 5150)), 'alert')
+        missing = dict(zip(counts, (1, 1, 2))) | dict(zip(model['time_labels'][:2], (1000, 4925)))
+        verdict = judge_behaviour(base_verdict(expectation), FakeRun(missing), expectation)
+        self.assertIn(model['time_labels'][2], verdict.explanation)
 
 
 class JudgeGroupStackCapTests(unittest.TestCase):
@@ -5186,6 +6216,61 @@ class CastGateScenarioTests(unittest.TestCase):
             self.assertTrue(any(step.get('action') == 'reset_cooldown' and step.get('spell') == TITANSTRIKE
                                 for step in preceding))
 
+    def unbypassed_entry(self) -> dict:
+        return {key: value for key, value in titanstrike_cast_gate_entry().items()
+                if key not in ('bypass_spell', 'bypass_name', 'bypass_quote')}
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_without_a_bypass_only_the_refused_and_allowed_attempts_run(self):
+        scenario, expectations = cast_gate_scenario(CLASS_FILE, cast_gate_spec(self.unbypassed_entry()))
+        run.validate(scenario)
+        self.assertEqual([expectation.label for expectation in expectations],
+                         [f'{TITANSTRIKE} cast_gate blocked', f'{TITANSTRIKE} cast_gate allowed'])
+        self.assertFalse(any(step.get('spell') == TESTAMENT_OF_STRENGTH for step in scenario['steps']))
+        casts = [index for index, step in enumerate(scenario['steps'])
+                 if step.get('action') == 'cast' and step.get('spell') == TITANSTRIKE]
+        health = next(index for index, step in enumerate(scenario['steps']) if step.get('action') == 'set_health_pct')
+        self.assertEqual(len(casts), 2)
+        self.assertLess(casts[0], health)
+        self.assertLess(health, casts[1])
+        self.assertIn('no bypass is declared', scenario['contract'])
+        measured = {step.get('label') for step in scenario['steps'] if step.get('metric') == 'cast_failure'}
+        self.assertEqual(measured, {expectation.label for expectation in expectations})
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_without_a_bypass_an_unenforced_or_a_stuck_gate_alerts(self):
+        _, (blocked, allowed) = cast_gate_scenario(CLASS_FILE, cast_gate_spec(self.unbypassed_entry()))
+        gated = {blocked.label: float(SPELL_FAILED_TARGET_AURASTATE), allowed.label: float(NO_CAST_FAILURE)}
+        statuses = lambda values: [judge_behaviour(base_verdict(item), FakeRun(values), item).status
+                                   for item in (blocked, allowed)]
+        self.assertEqual(statuses(gated), ['ok', 'ok'])
+        self.assertEqual(statuses({**gated, blocked.label: float(NO_CAST_FAILURE)}), ['alert', 'ok'])
+        self.assertEqual(statuses({**gated, allowed.label: float(SPELL_FAILED_TARGET_AURASTATE)}), ['ok', 'alert'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_stated_dummy_distance_places_the_dummy_and_names_it_in_the_contract(self):
+        entry = {**titanstrike_cast_gate_entry(), 'dummy_distance': 20}
+        scenario, _ = cast_gate_scenario(CLASS_FILE, cast_gate_spec(entry))
+        run.validate(scenario)
+        self.assertEqual(scenario['creatures'][0]['distance'], 20.0)
+        self.assertIn('The dummy stands 20 yd from the caster.', scenario['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_without_a_dummy_distance_the_dummy_keeps_the_melee_placement(self):
+        scenario, _ = cast_gate_scenario(CLASS_FILE, cast_gate_spec(titanstrike_cast_gate_entry()))
+        self.assertEqual(scenario['creatures'], [creature_fixture(CLASS_FILE)])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_dummy_distance_outside_the_range_is_refused(self):
+        entry = {**titanstrike_cast_gate_entry(), 'dummy_distance': 0}
+        with self.assertRaises(ValueError):
+            cast_gate_scenario(CLASS_FILE, cast_gate_spec(entry))
+
+    def test_a_partial_bypass_is_refused(self):
+        entry = {**self.unbypassed_entry(), 'bypass_spell': TESTAMENT_OF_STRENGTH}
+        with self.assertRaises(ValueError):
+            cast_gate_spec(entry)
+
     def test_rejects_a_spell_without_a_target_aura_state(self):
         entry = dict(titanstrike_cast_gate_entry())
         entry['spell'] = TESTAMENT_OF_STRENGTH
@@ -5353,6 +6438,158 @@ class CastConditionScenarioTests(unittest.TestCase):
         for expectation in expectations:
             self.assertIn(expectation.label, measured_labels)
 
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_out_of_combat_runs_allowed_before_attack_and_verifies_combat_preconditions(self):
+        entry = {'spell': 562723, 'name': 'Moon Gaze', 'kind': 'cast_condition', 'quote': 'Cannot be used in combat.',
+                 'condition': CAST_CONDITION_OUT_OF_COMBAT, 'blocked_result': SPELL_FAILED_AFFECTING_COMBAT}
+        scenario, expectations = cast_condition_scenario(load_class_file(20), cast_condition_spec(entry))
+        steps = run.validate(scenario)['steps']
+        casts = [index for index, step in enumerate(steps) if step['action'] == 'cast' and step['spell'] == 562723]
+        cancel = next(index for index, step in enumerate(steps)
+                      if step['action'] == 'cancel_aura' and step['spell'] == 562723)
+        attack = next(index for index, step in enumerate(steps) if step['action'] == 'attack')
+        stop = next(index for index, step in enumerate(steps) if step['action'] == 'stop_attack')
+        self.assertEqual(len(casts), 2)
+        self.assertLess(casts[0], cancel)
+        self.assertLess(cancel, attack)
+        self.assertLess(attack, casts[1])
+        self.assertLess(casts[1], stop)
+        blocked, allowed = expectations
+        self.assertEqual(blocked.displayed, str(SPELL_FAILED_AFFECTING_COMBAT))
+        self.assertEqual(allowed.displayed, str(NO_CAST_FAILURE))
+        self.assertEqual(blocked.model['priming_void'], {'562723 cast_condition combat_blocked': 1})
+        self.assertEqual(allowed.model['priming_void'], {'562723 cast_condition combat_allowed': 0})
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_out_of_combat_corpse_fixture_spawns_and_kills_corpse_before_allowed_arm(self):
+        entry = {'spell': 706605, 'name': 'Blood Feast', 'kind': 'cast_condition',
+                 'quote': 'Cannot be used in combat.', 'condition': CAST_CONDITION_OUT_OF_COMBAT,
+                 'blocked_result': SPELL_FAILED_AFFECTING_COMBAT,
+                 'corpse': {'entry': 6, 'health': 100, 'distance': 5, 'kill_spell': 92559}}
+        scenario, _ = cast_condition_scenario(load_class_file(20), cast_condition_spec(entry))
+        steps = run.validate(scenario)['steps']
+        self.assertTrue(any(creature['id'] == 'corpse' and creature['entry'] == 6
+                            for creature in scenario['creatures']))
+        kill_cast = next(index for index, step in enumerate(steps)
+                         if step['action'] == 'cast' and step['spell'] == 92559 and step['target'] == 'corpse')
+        first_attempt = next(index for index, step in enumerate(steps)
+                             if step['action'] == 'cast' and step['spell'] == 706605)
+        self.assertLess(kill_cast, first_attempt)
+        cancel = next(index for index, step in enumerate(steps)
+                      if step['action'] == 'cancel_aura' and step['spell'] == 706605)
+        self.assertEqual(steps[cancel + 1], {'action': 'wait', 'ms': 5500})
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_out_of_combat_rejects_non_peaceful_spell_and_bad_options(self):
+        entry = {'spell': DIVINE_CHARGE, 'name': 'Divine Charge', 'kind': 'cast_condition',
+                 'quote': 'Can only be used outdoors.', 'condition': CAST_CONDITION_OUT_OF_COMBAT,
+                 'blocked_result': SPELL_FAILED_AFFECTING_COMBAT}
+        with self.assertRaisesRegex(ValueError, 'SPELL_ATTR0_NOT_IN_COMBAT_ONLY_PEACEFUL'):
+            cast_condition_scenario(CLASS_FILE, cast_condition_spec(entry))
+        for bad in (
+            {**entry, 'blocked_result': SPELL_FAILED_ONLY_OUTDOORS},
+            {**entry, 'target': 'ally'},
+            {**entry, 'corpse': {'entry': 6, 'health': 0, 'distance': 5, 'kill_spell': 92559}},
+            {**divine_charge_cast_condition_entry(), 'target': 'dummy'},
+            {**divine_charge_cast_condition_entry(),
+             'corpse': {'entry': 6, 'health': 100, 'distance': 5, 'kill_spell': 92559}},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                cast_condition_spec(bad)
+        self.assertEqual(RESURRECT_EFFECTS, frozenset({18, 113}))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_not_in_arena_enters_private_wargame_and_checks_dead_ally_preconditions(self):
+        entry = {'spell': 807675, 'name': 'Spawn', 'kind': 'cast_condition', 'quote': 'Not usable in arena.',
+                 'condition': CAST_CONDITION_NOT_IN_ARENA, 'target': 'ally', 'dead_target': True}
+        scenario, expectations = cast_condition_scenario(load_class_file(29), cast_condition_spec(entry))
+        validated = run.validate(scenario)
+        self.assertEqual([player['id'] for player in validated['players']], ['caster', 'ally', 'rival'])
+        self.assertEqual([creature['entry'] for creature in validated['creatures']], [36, 9990001])
+        steps = validated['steps']
+        casts = [index for index, step in enumerate(steps) if step['action'] == 'cast' and step['spell'] == 807675]
+        self.assertEqual(len(casts), 2)
+        group_step = next(index for index, step in enumerate(steps) if step['action'] == 'group')
+        self.assertLess(casts[0], group_step)
+        self.assertLess(group_step, casts[1])
+        blocked, allowed = expectations
+        self.assertEqual(blocked.displayed, str(SPELL_FAILED_NOT_IN_ARENA))
+        self.assertEqual(allowed.displayed, str(NO_CAST_FAILURE))
+        self.assertEqual(allowed.model['priming_void'],
+                         {'807675 cast_condition arena_allowed': 0,
+                          '807675 cast_condition target_alive_allowed': 0})
+        self.assertEqual(blocked.model['priming_void'],
+                         {'807675 cast_condition arena_blocked': 1,
+                          '807675 cast_condition ally_arena_blocked': 1,
+                          '807675 cast_condition target_alive_blocked': 0})
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_not_in_arena_rejects_unrestricted_spell_and_bad_options(self):
+        entry = {'spell': DIVINE_CHARGE, 'name': 'Divine Charge', 'kind': 'cast_condition',
+                 'quote': 'Can only be used outdoors.', 'condition': CAST_CONDITION_NOT_IN_ARENA}
+        with self.assertRaisesRegex(ValueError, 'SPELL_ATTR4_NOT_IN_ARENA_OR_RATED_BATTLEGROUND'):
+            cast_condition_scenario(CLASS_FILE, cast_condition_spec(entry))
+        for bad in (
+            {**entry, 'blocked_result': SPELL_FAILED_ONLY_OUTDOORS},
+            {**entry, 'target': 'dummy'},
+            {**entry, 'dead_target': True},
+            {**entry, 'target': 'ally', 'dead_target': 1},
+            {**divine_charge_cast_condition_entry(), 'dead_target': True},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                cast_condition_spec(bad)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_peaceful_gate_cast_attack_swings_runs_treatment_before_cancel_and_control(self):
+        entry = {'spell': 562723, 'name': 'Moon Gaze', 'kind': 'metric_delta', 'variant': 'no_attack',
+                 'label_suffix': 'no_attack',
+                 'quote': 'While active, you are unable to move, attack, or cast spells or abilities.',
+                 'trigger_spell': 562723, 'gate_spell': 562723, 'gate_cast': True, 'target': 'dummy',
+                 'attack_swings': 1, 'metric': 'melee_attack_count', 'fields': {}, 'before_expected': 2,
+                 'expected': 0, 'tolerance': 0, 'wait_ms': 500, 'expire_ms': 500, 'void_on_cast_failure': True}
+        scenario, _ = metric_delta_scenario(load_class_file(20), metric_delta_spec(entry))
+        steps = run.validate(scenario)['steps']
+        gate_cast = next(index for index, step in enumerate(steps)
+                         if step['action'] == 'cast' and step['spell'] == 562723)
+        after_read = next(index for index, step in enumerate(steps)
+                          if step.get('label') == '562723 melee_attack_count after')
+        cancel = next(index for index, step in enumerate(steps)
+                      if step['action'] == 'cancel_aura' and step['spell'] == 562723)
+        before_read = next(index for index, step in enumerate(steps)
+                           if step.get('label') == '562723 melee_attack_count before')
+        attacks = [index for index, step in enumerate(steps) if step['action'] == 'attack']
+        self.assertEqual(len(attacks), 2)
+        self.assertLess(gate_cast, attacks[0])
+        self.assertLess(attacks[0], after_read)
+        self.assertLess(after_read, cancel)
+        self.assertLess(cancel, attacks[1])
+        self.assertLess(attacks[1], before_read)
+        swing_waits = [step['ms'] for step in steps if step.get('action') == 'wait' and step.get('label') == 'swings']
+        self.assertEqual(swing_waits, [3300 + CAST_MARGIN_MS, 3300 + CAST_MARGIN_MS])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_peaceful_gate_cast_attack_swings_refuses_incompatible_options_and_preserves_contract(self):
+        base = {'spell': 562723, 'name': 'Moon Gaze', 'kind': 'metric_delta', 'variant': 'no_attack',
+                'label_suffix': 'no_attack',
+                'quote': 'While active, you are unable to move, attack, or cast spells or abilities.',
+                'trigger_spell': 562723, 'gate_spell': 562723, 'gate_cast': True, 'target': 'dummy',
+                'attack_swings': 1, 'metric': 'melee_attack_count', 'fields': {}, 'before_expected': 1,
+                'expected': 0, 'tolerance': 0, 'wait_ms': 500, 'expire_ms': 500, 'void_on_cast_failure': True}
+        bloodmage = load_class_file(20)
+        for bad in (
+            {**base, 'forced_chance': {'talent': 562723, 'aura': 562723, 'entry': 6}},
+            {**base, 'expected_gain': -1},
+            {**base, 'before_expected': 2, 'expected': 1, 'expected_ratio': 0.5, 'tolerance': 0.05},
+        ):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'peaceful gate-cast attack_swings'):
+                metric_delta_scenario(bloodmage, metric_delta_spec(bad))
+        rich = {**base, 'setup_casts': [800157], 'phase_auras': [[803393, 1, 'caster', 'caster']]}
+        scenario, _ = metric_delta_scenario(bloodmage, metric_delta_spec(rich))
+        run.validate(scenario)
+        self.assertIn('setup casts [800157]', scenario['contract'])
+        self.assertIn("[[803393, 1, 'caster', 'caster']]", scenario['contract'])
+        self.assertIn(f'plus {CAST_MARGIN_MS} ms', scenario['contract'])
+
 
 class JudgeCastConditionTests(unittest.TestCase):
     def blocked_expectation(self):
@@ -5389,6 +6626,64 @@ class JudgeCastConditionTests(unittest.TestCase):
         run = FakeRun({expectation.label: float(SPELL_FAILED_ONLY_OUTDOORS)})
         verdict = judge_behaviour(base_verdict(expectation), run, expectation)
         self.assertEqual(verdict.status, 'alert')
+
+    def test_out_of_combat_checks_combat_precondition_and_alerts_on_mutants(self):
+        blocked = Expectation('562723 cast_condition blocked', BEHAVIOUR_CAST_CONDITION, 562723, 562723, None,
+                              str(SPELL_FAILED_AFFECTING_COMBAT), 'prose: "Cannot be used in combat." (562723)',
+                              {'kind': 'cast_condition', 'quote': 'Cannot be used in combat.',
+                               'priming_void': {'562723 cast_condition combat_blocked': 1}})
+        allowed = Expectation('562723 cast_condition allowed', BEHAVIOUR_CAST_CONDITION, 562723, 562723, None,
+                              str(NO_CAST_FAILURE), 'prose: "Cannot be used in combat." (562723)',
+                              {'kind': 'cast_condition', 'quote': 'Cannot be used in combat.',
+                               'priming_void': {'562723 cast_condition combat_allowed': 0}})
+        ok_values = {'562723 cast_condition combat_allowed': 0.0, '562723 cast_condition allowed': 0.0,
+                     '562723 cast_condition combat_blocked': 1.0, '562723 cast_condition blocked': 1.0}
+        self.assertEqual(judge_behaviour(base_verdict(allowed), FakeRun(ok_values), allowed).status, 'ok')
+        self.assertEqual(judge_behaviour(base_verdict(blocked), FakeRun(ok_values), blocked).status, 'ok')
+        self.assertEqual(judge_behaviour(base_verdict(allowed),
+                                         FakeRun({**ok_values, '562723 cast_condition combat_allowed': 1.0}),
+                                         allowed).status, 'unmeasured')
+        self.assertEqual(judge_behaviour(base_verdict(blocked),
+                                         FakeRun({**ok_values, '562723 cast_condition combat_blocked': 0.0}),
+                                         blocked).status, 'unmeasured')
+        self.assertEqual(judge_behaviour(base_verdict(blocked),
+                                         FakeRun({**ok_values, '562723 cast_condition blocked': 0.0}),
+                                         blocked).status, 'alert')
+        self.assertEqual(judge_behaviour(base_verdict(allowed),
+                                         FakeRun({**ok_values, '562723 cast_condition allowed': 1.0}),
+                                         allowed).status, 'alert')
+
+    def test_not_in_arena_checks_arena_and_dead_target_preconditions(self):
+        blocked = Expectation('807675 cast_condition blocked', BEHAVIOUR_CAST_CONDITION, 807675, 807675, None,
+                              str(SPELL_FAILED_NOT_IN_ARENA), 'prose: "Not usable in arena." (807675)',
+                              {'kind': 'cast_condition', 'quote': 'Not usable in arena.',
+                               'priming_void': {'807675 cast_condition arena_blocked': 1,
+                                                '807675 cast_condition ally_arena_blocked': 1,
+                                                '807675 cast_condition target_alive_blocked': 0}})
+        allowed = Expectation('807675 cast_condition allowed', BEHAVIOUR_CAST_CONDITION, 807675, 807675, None,
+                              str(NO_CAST_FAILURE), 'prose: "Not usable in arena." (807675)',
+                              {'kind': 'cast_condition', 'quote': 'Not usable in arena.',
+                               'priming_void': {'807675 cast_condition arena_allowed': 0,
+                                                '807675 cast_condition target_alive_allowed': 0}})
+        ok_values = {'807675 cast_condition arena_allowed': 0.0, '807675 cast_condition target_alive_allowed': 0.0,
+                     '807675 cast_condition allowed': 0.0, '807675 cast_condition arena_blocked': 1.0,
+                     '807675 cast_condition ally_arena_blocked': 1.0, '807675 cast_condition target_alive_blocked': 0.0,
+                     '807675 cast_condition blocked': float(SPELL_FAILED_NOT_IN_ARENA)}
+        self.assertEqual(judge_behaviour(base_verdict(allowed), FakeRun(ok_values), allowed).status, 'ok')
+        self.assertEqual(judge_behaviour(base_verdict(blocked), FakeRun(ok_values), blocked).status, 'ok')
+        self.assertEqual(judge_behaviour(base_verdict(blocked),
+                                         FakeRun({**ok_values, '807675 cast_condition arena_blocked': 0.0}),
+                                         blocked).status, 'unmeasured')
+        self.assertEqual(judge_behaviour(base_verdict(blocked),
+                                         FakeRun({**ok_values, '807675 cast_condition target_alive_blocked': 1.0}),
+                                         blocked).status, 'unmeasured')
+        self.assertEqual(judge_behaviour(base_verdict(blocked),
+                                         FakeRun({**ok_values, '807675 cast_condition blocked': 0.0}),
+                                         blocked).status, 'alert')
+        self.assertEqual(judge_behaviour(base_verdict(allowed),
+                                         FakeRun({**ok_values,
+                                                  '807675 cast_condition allowed': float(SPELL_FAILED_NOT_IN_ARENA)}),
+                                         allowed).status, 'alert')
 
 
 @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
@@ -6104,6 +7399,21 @@ class CastStateScenarioTests(unittest.TestCase):
         verdict = judge_behaviour(base_verdict(allowed), FakeRun({allowed.label: 0.0}), allowed)
         self.assertEqual(verdict.status, 'ok')
 
+    def test_precondition_learn_spells_are_learned_first_and_omitted_keeps_default(self):
+        entry = {**class_entry(TESTAMENT_OF_RESOLVE, 'cast_state'), 'learn': [FAITH]}
+        learned, _ = behaviour_scenario(CLASS_FILE, entry)
+        run.validate(learned)
+        learns = [step['spell'] for step in learned['steps'] if step['action'] == 'learn']
+        self.assertEqual(learns, [FAITH, TESTAMENT_OF_RESOLVE, TESTAMENT_OF_STRENGTH])
+        self.assertIn(f'Precondition spells [{FAITH}] are learned first.', learned['contract'])
+        self.assertNotIn('Precondition spells', self.scenario['contract'])
+
+    def test_invalid_cast_state_learn_is_refused(self):
+        base = class_entry(TESTAMENT_OF_RESOLVE, 'cast_state')
+        for bad in ([], [0], [-1], [FAITH, FAITH], str(FAITH), [True]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, {**base, 'learn': bad})
+
 
 @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
 class ImmunityScenarioTests(unittest.TestCase):
@@ -6159,6 +7469,69 @@ class ImmunityScenarioTests(unittest.TestCase):
     def test_an_effect_word_missing_from_the_quote_is_refused(self):
         entry = dict(class_entry(TESTAMENT_OF_RESOLVE, 'immunity'))
         entry['effects'] = [{'spell': CREATURE_FEAR, 'words': 'stun'}]
+        with self.assertRaises(ValueError):
+            behaviour_scenario(CLASS_FILE, entry)
+
+    def test_a_caster_aura_is_set_before_the_cast_attempt_only_when_named(self):
+        window = 805771
+        entry = dict(class_entry(TESTAMENT_OF_RESOLVE, 'immunity'))
+        plain = [step for step in self.steps if step.get('spell') == window]
+        self.assertEqual(plain, [])
+        entry['caster_auras'] = [window]
+        steps = behaviour_scenario(CLASS_FILE, entry)[0]['steps']
+        fixture = first_index(steps, action='set_aura', spell=window)
+        attempt = first_index(steps, action='cast', actor='caster', spell=TESTAMENT_OF_RESOLVE)
+        self.assertEqual(steps[fixture]['stacks'], 1)
+        self.assertLess(fixture, attempt)
+        self.assertEqual([step for step in steps if step.get('spell') == window], [steps[fixture]])
+
+    def test_a_dummy_distance_places_the_dummy_only_when_named(self):
+        entry = dict(class_entry(TESTAMENT_OF_RESOLVE, 'immunity'))
+        plain = behaviour_scenario(CLASS_FILE, entry)[0]
+        entry['dummy_distance'] = 1.0
+        placed = behaviour_scenario(CLASS_FILE, entry)[0]
+        self.assertNotEqual(plain['creatures'][0]['distance'], 1.0)
+        self.assertEqual(placed['creatures'][0]['distance'], 1.0)
+        self.assertIn('1 yd from the caster', placed['contract'])
+        self.assertNotIn('yd from the caster', plain['contract'])
+
+    def landing_entry(self):
+        entry = dict(class_entry(TESTAMENT_OF_RESOLVE, 'immunity'))
+        entry['effects'] = [dict(entry['effects'][0]), {'spell': PSYCHIC_HORROR, 'words': 'outside', 'lands': True}]
+        entry['variant'] = 'landing'
+        return entry
+
+    def test_a_landing_effect_is_expected_present_under_the_immunity_and_has_no_control_arm(self):
+        scenario, expectations = behaviour_scenario(CLASS_FILE, self.landing_entry())
+        run.validate(scenario)
+        labels = {e.label: e for e in expectations}
+        self.assertEqual(labels[f'804228 immunity landing {PSYCHIC_HORROR} with'].displayed, '1')
+        self.assertNotIn(f'804228 immunity landing {PSYCHIC_HORROR} control', labels)
+        self.assertEqual(labels[f'804228 immunity landing {CREATURE_FEAR} with'].displayed, '0')
+        self.assertEqual(labels[f'804228 immunity landing {CREATURE_FEAR} control'].displayed, '1')
+        steps = scenario['steps']
+        casts = [i for i, step in enumerate(steps)
+                 if step.get('action') == 'cast' and step.get('spell') == PSYCHIC_HORROR]
+        self.assertEqual(len(casts), IMMUNITY_CASTS)
+        read = first_index(steps, label=f'804228 immunity landing {PSYCHIC_HORROR} with')
+        self.assertEqual(steps[read + 1]['action'], 'set_aura')
+        self.assertEqual((steps[read + 1]['spell'], steps[read + 1]['stacks']), (PSYCHIC_HORROR, 0))
+        self.assertIn('landing control', scenario['contract'])
+
+    def test_a_landing_effect_missing_under_the_immunity_is_alert(self):
+        expectations = behaviour_scenario(CLASS_FILE, self.landing_entry())[1]
+        expectation = next(e for e in expectations if e.label == f'804228 immunity landing {PSYCHIC_HORROR} with')
+        verdict = judge_behaviour(base_verdict(expectation), FakeRun({expectation.label: 0.0}), expectation)
+        self.assertEqual(verdict.status, 'alert')
+
+    def test_a_variant_keeps_the_labels_apart_and_the_default_labels_unchanged(self):
+        variant = behaviour_scenario(CLASS_FILE, self.landing_entry())[1]
+        self.assertTrue(all(' immunity landing ' in e.label for e in variant))
+        self.assertTrue(all(' immunity landing ' not in e.label for e in self.expectations))
+
+    def test_a_non_landing_effect_word_missing_from_the_quote_is_still_refused(self):
+        entry = self.landing_entry()
+        entry['effects'][0]['words'] = 'outside'
         with self.assertRaises(ValueError):
             behaviour_scenario(CLASS_FILE, entry)
 
@@ -6399,6 +7772,108 @@ class CostGateScenarioTests(unittest.TestCase):
         self.assertEqual(verdict.status, 'alert')
         verdict = judge_behaviour(base_verdict(allowed), FakeRun({allowed.label: 0.0}), allowed)
         self.assertEqual(verdict.status, 'ok')
+
+    def launcher_entry(self, **changes) -> dict:
+        return {'spell': 681180, 'name': 'Trapper (launcher shadow cooldown)', 'kind': 'cost_gate',
+                'label_suffix': 'launcher_shadow', 'quote': 'Reduces the cooldown of your Trap spells by $s1%.',
+                'gated_spell': 680376, 'resource': 'cooldown', 'reduction': 15000, 'target': 'dummy',
+                'cast_auras': [{'spell': 680376, 'auras': [802272], 'reason': 'server CasterAuraSpell'}], **changes}
+
+    def test_entry_cast_auras_set_the_server_caster_aura_before_every_cast_of_the_gated_spell(self):
+        steps = run.validate(behaviour_scenario(CLASS_FILE, self.launcher_entry())[0])['steps']
+        casts = [index for index, step in enumerate(steps) if step['action'] == 'cast' and step['spell'] == 680376]
+        self.assertEqual(len(casts), 6)
+        for index in casts:
+            self.assertEqual((steps[index - 1]['action'], steps[index - 1]['spell']), ('set_aura', 802272))
+
+    def test_without_entry_cast_auras_no_caster_aura_is_set(self):
+        entry = {key: value for key, value in self.launcher_entry().items() if key != 'cast_auras'}
+        steps = run.validate(behaviour_scenario(CLASS_FILE, entry)[0])['steps']
+        self.assertFalse([step for step in steps if step['action'] == 'set_aura' and step['spell'] == 802272])
+
+    def test_entry_cast_auras_need_a_spell_auras_and_a_reason(self):
+        for item in ({'spell': 680376, 'auras': [802272]}, {'spell': 680376, 'auras': [], 'reason': 'r'},
+                     {'spell': '680376', 'auras': [802272], 'reason': 'r'}):
+            with self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, self.launcher_entry(cast_auras=[item]))
+
+    def test_entry_cast_auras_stacks_set_that_many_stacks_and_default_to_one(self):
+        item = {'spell': 680376, 'auras': [802272], 'stacks': 20, 'reason': 'r'}
+        steps = run.validate(behaviour_scenario(CLASS_FILE, self.launcher_entry(cast_auras=[item]))[0])['steps']
+        sets = [step for step in steps if step['action'] == 'set_aura' and step['spell'] == 802272]
+        self.assertEqual({step['stacks'] for step in sets}, {20})
+        steps = run.validate(behaviour_scenario(CLASS_FILE, self.launcher_entry())[0])['steps']
+        sets = [step for step in steps if step['action'] == 'set_aura' and step['spell'] == 802272]
+        self.assertEqual({step['stacks'] for step in sets}, {1})
+
+    def test_entry_cast_auras_stacks_must_be_a_positive_integer(self):
+        for stacks in (0, -1, '20', 2.5, True):
+            item = {'spell': 680376, 'auras': [802272], 'stacks': stacks, 'reason': 'r'}
+            with self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, self.launcher_entry(cast_auras=[item]))
+
+    def vault_entry(self) -> dict:
+        return {'spell': 500101, 'name': 'Bringer of Darkness (next Vault free of cost)', 'kind': 'cost_gate',
+                'label_suffix': 'vault_free', 'quote': 'free of cost.', 'gated_spell': 500085, 'resource': 'power',
+                'reduction': 150, 'target': 'dummy', 'setup_casts': [[680236, 'dummy']], 'next_arm': True}
+
+    def test_the_next_arm_of_a_power_gate_clears_the_cooldown_the_with_arm_started(self):
+        steps = run.validate(behaviour_scenario(CLASS_FILE, self.vault_entry())[0])['steps']
+        with_attempt = first_index(steps, label='500101 cost_gate 500085 vault_free with')
+        next_attempt = first_index(steps, label='500101 cost_gate 500085 vault_free next')
+        resets = [index for index, step in enumerate(steps)
+                  if step['action'] == 'reset_cooldown' and step['spell'] == 500085]
+        self.assertTrue([index for index in resets if with_attempt < index < next_attempt])
+        repulses = [index for index, step in enumerate(steps) if step['action'] == 'cast' and step['spell'] == 680236]
+        self.assertFalse([index for index in repulses if with_attempt < index < next_attempt])
+
+    def test_the_next_arm_of_a_gated_spell_without_a_cooldown_keeps_its_steps(self):
+        steps = run.validate(behaviour_scenario(CLASS_FILE, cost_gate_entry(707364))[0])['steps']
+        with_attempt = first_index(steps, label='707364 cost_gate 803792 with')
+        next_attempt = first_index(steps, label='707364 cost_gate 803792 next')
+        self.assertFalse([index for index in range(with_attempt, next_attempt)
+                          if steps[index]['action'] == 'reset_cooldown' and steps[index]['spell'] == 803792])
+
+    def test_seeded_next_arm_refused_by_the_cooldown_is_alert(self):
+        _, expectations = behaviour_scenario(CLASS_FILE, self.vault_entry())
+        following = next(e for e in expectations if e.model['arm'] == 'next')
+        self.assertEqual(judge_behaviour(base_verdict(following), FakeRun({following.label: 67.0}),
+                                         following).status, 'alert')
+        self.assertEqual(judge_behaviour(base_verdict(following), FakeRun({following.label: 85.0}),
+                                         following).status, 'ok')
+
+    def dawn_entry(self, **changes) -> dict:
+        return {'spell': 680497, 'name': 'Dawn Knight (Dawn Blade free of cost)', 'kind': 'cost_gate',
+                'label_suffix': 'dawn_free', 'quote': 'chance to grant you Dawn Knight', 'gated_spell': 802024,
+                'resource': 'power', 'reduction': 300, 'target': 'dummy', 'next_arm': True, 'talent_aura': 681390,
+                'talent_cast': True, **changes}
+
+    def test_talent_cast_grants_the_talent_aura_by_a_real_cast_at_the_caster(self):
+        steps = run.validate(behaviour_scenario(CLASS_FILE, self.dawn_entry())[0])['steps']
+        self.assertFalse([step for step in steps if step['action'] == 'set_aura' and step['spell'] == 681390])
+        cast = first_index(steps, action='cast', spell=681390)
+        self.assertEqual(steps[cast]['target'], CASTER)
+        self.assertLess(first_index(steps, action='learn', spell=681390), cast)
+        self.assertLess(cast, first_index(steps, label='680497 cost_gate 802024 dawn_free with'))
+        plain = {key: value for key, value in self.dawn_entry().items() if key != 'talent_cast'}
+        plain_steps = run.validate(behaviour_scenario(CLASS_FILE, plain)[0])['steps']
+        self.assertTrue([step for step in plain_steps if step['action'] == 'set_aura' and step['spell'] == 681390])
+        self.assertFalse([step for step in plain_steps if step['action'] == 'cast' and step['spell'] == 681390])
+
+    def test_the_next_arm_reads_the_consumed_talent_aura_absent(self):
+        _, expectations = behaviour_scenario(CLASS_FILE, self.dawn_entry())
+        auras = {e.model['arm']: e for e in expectations if e.model.get('reading') == 'aura'}
+        self.assertEqual({arm: e.displayed for arm, e in auras.items()}, {'with': '1', 'next': '0'})
+        consumed = auras['next']
+        self.assertEqual(judge_behaviour(base_verdict(consumed), FakeRun({consumed.label: 1.0}), consumed).status,
+                         'alert')
+        self.assertEqual(judge_behaviour(base_verdict(consumed), FakeRun({consumed.label: 0.0}), consumed).status,
+                         'ok')
+
+    def test_talent_cast_needs_a_talent_aura_set_once(self):
+        for changes in ({'talent_aura': None}, {'talent_aura_each_arm': True}):
+            with self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, self.dawn_entry(**changes))
 
     def test_a_reduction_that_leaves_no_separating_level_is_not_modelled(self):
         with self.assertRaises(NotModelled):
@@ -6645,7 +8120,7 @@ class CastAppliesAuraCastSpellTests(unittest.TestCase):
     def test_a_forced_crit_needs_a_known_rating_and_a_cast_spell(self):
         entry = class_entry(705295, 'cast_applies_aura')
         without_cast = {key: value for key, value in entry.items() if key not in ('cast_spell', 'cast_target')}
-        for bad in ({**entry, 'force_crit': 'ranged'}, {**without_cast, 'force_crit': 'melee'}):
+        for bad in ({**entry, 'force_crit': 'wand'}, {**without_cast, 'force_crit': 'melee'}):
             with self.subTest(force_crit=bad['force_crit']), self.assertRaises(ValueError):
                 behaviour_scenario(CLASS_FILE, bad)
 
@@ -7049,6 +8524,18 @@ class OffHandHitRatioTests(unittest.TestCase):
         self.assertEqual(expectation.label, f'{BLADE_SERMON} behaviour_hit_ratio off_hand')
         self.assertIn(f'off-hand item {ANCIENT_BONE_MACE} equipped', scenario['contract'])
 
+    def test_an_off_hand_grant_is_learned_before_the_off_hand_equip(self):
+        class_file = {**CLASS_FILE, 'off_hand_weapons': [
+            {**weapon, 'grants': [674]} if weapon['item'] == ANCIENT_BONE_MACE else weapon
+            for weapon in CLASS_FILE['off_hand_weapons']]}
+        scenario, _ = behaviour_scenario(class_file, variant_entry(BLADE_SERMON, 'hit_ratio', 'off_hand'))
+        steps = run.validate(scenario)['steps']
+        grant = next(index for index, step in enumerate(steps) if step['action'] == 'learn' and step['spell'] == 674)
+        off = next(index for index, step in enumerate(steps) if step['action'] == 'equip' and step['slot'] == 16)
+        self.assertLess(grant, off)
+        plain, _ = behaviour_scenario(CLASS_FILE, variant_entry(BLADE_SERMON, 'hit_ratio', 'off_hand'))
+        self.assertNotIn(674, [step.get('spell') for step in plain['steps'] if step['action'] == 'learn'])
+
     def test_a_swing_hit_ratio_reads_plain_off_hand_hits_of_one_stopped_swing_interval_per_trial(self):
         entry = variant_entry(BURSTING_IMPACT, 'hit_ratio', 'swing')
         scenario, [expectation] = behaviour_scenario(CLASS_FILE, entry)
@@ -7125,6 +8612,41 @@ class EventDelayScenarioTests(unittest.TestCase):
     def test_a_delay_on_its_own_cast_is_refused(self):
         with self.assertRaises(ValueError):
             behaviour_scenario(CLASS_FILE, {**self.entry, 'observe_spell': NORGANNONS_WRATH})
+
+    def with_penetration(self) -> tuple[dict, Expectation]:
+        scenario, (expectation,) = behaviour_scenario(CLASS_FILE, {**self.entry, 'caster_auras': [SPELL_PENETRATION]})
+        return scenario, expectation
+
+    def test_caster_auras_are_set_before_every_cast(self):
+        scenario, expectation = self.with_penetration()
+        steps = run.validate(scenario)['steps']
+        casts = [index for index, step in enumerate(steps)
+                 if step['action'] == 'cast' and step['spell'] == NORGANNONS_WRATH]
+        self.assertEqual(len(casts), len(self.reads))
+        previous = first_index(steps, action='learn', spell=NORGANNONS_WRATH)
+        for cast in casts:
+            self.assertEqual([step for step in steps[previous:cast] if step['action'] == 'set_aura'],
+                             [{'action': 'set_aura', 'actor': 'caster', 'spell': SPELL_PENETRATION, 'stacks': 1}])
+            previous = cast
+        self.assertEqual(expectation.model['caster_auras'], [SPELL_PENETRATION])
+        self.assertIn(f'carries [{SPELL_PENETRATION}]', scenario['contract'])
+
+    def test_the_auras_only_add_their_set_aura_steps(self):
+        scenario, _ = self.with_penetration()
+        self.assertEqual([step for step in scenario['steps']
+                          if not (step['action'] == 'set_aura' and step['spell'] == SPELL_PENETRATION)],
+                         self.scenario['steps'])
+        self.assertNotIn('caster_auras', self.expectation.model)
+        self.assertNotIn('carries', self.scenario['contract'])
+
+    def test_seeded_resisted_cast_with_the_auras_still_alerts(self):
+        _, expectation = self.with_penetration()
+
+        def judged(hits: tuple[float, ...]) -> str:
+            return judge_behaviour(base_verdict(expectation), self.readings(1628.0, 125.0, hits), expectation).status
+
+        self.assertEqual(judged((1.0, 2.0, 3.0)), 'ok')
+        self.assertEqual(judged((1.0, 1.0, 2.0)), 'alert')
 
 
 @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
@@ -7400,6 +8922,43 @@ class TakenHitScenarioTests(unittest.TestCase):
         return found
 
     @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_ratio_band_points_narrows_the_band_of_a_damage_ratio(self):
+        chronomancer = load_class_file(22)
+        entry = next(found for found in chronomancer['behaviours'] if found.get('label_suffix') == 'hands_accel_taken')
+        plain_entry = {key: value for key, value in entry.items() if key != 'ratio_band_points'}
+        _, [narrow] = behaviour_scenario(chronomancer, entry)
+        _, [plain] = behaviour_scenario(chronomancer, plain_entry)
+        self.assertEqual(narrow.model['band_points'], 0.5)
+        self.assertNotIn('band_points', plain.model)
+
+        def status(expectation, treatment: float) -> str:
+            values = self.ratio_values(expectation.model, 1175.0, treatment)
+            return judge_behaviour(base_verdict(expectation), FakeRun(values), expectation).status
+
+        self.assertEqual(status(narrow, 1193.0), 'ok')
+        self.assertEqual(status(narrow, 1175.0), 'alert')
+        self.assertEqual(status(narrow, 1185.575), 'alert')
+        self.assertEqual(status(plain, 1185.575), 'ok')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_ratio_band_points_is_a_narrowing_number_of_a_damage_ratio_only(self):
+        chronomancer = load_class_file(22)
+        entry = next(found for found in chronomancer['behaviours'] if found.get('label_suffix') == 'hands_decel_taken')
+        for points in (0, -1, 2, 2.5, True, '0.5'):
+            with self.subTest(points=points), self.assertRaisesRegex(ValueError, 'ratio_band_points'):
+                behaviour_scenario(chronomancer, {**entry, 'ratio_band_points': points})
+        with self.assertRaisesRegex(ValueError, 'damage_ratio judge only'):
+            behaviour_scenario(CLASS_FILE, {**route_entry(705295, 'absorb'), 'ratio_band_points': 0.5})
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_band_points_stays_ignored_on_a_taken_hit_entry(self):
+        chronomancer = load_class_file(22)
+        entry = next(found for found in chronomancer['behaviours'] if found.get('label_suffix') == 'hands_decel_taken')
+        plain_entry = {key: value for key, value in entry.items() if key != 'ratio_band_points'}
+        _, [expectation] = behaviour_scenario(chronomancer, {**plain_entry, 'band_points': 0.5})
+        self.assertNotIn('band_points', expectation.model)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
     def test_a_player_striker_is_hostile_flagged_and_strikes_beside_the_caster(self):
         scenario, expectations = behaviour_scenario(CLASS_FILE, route_entry(801461, 'players'))
         steps = run.validate(scenario, run.SIMULATED_CLOCK)['steps']
@@ -7408,6 +8967,7 @@ class TakenHitScenarioTests(unittest.TestCase):
         self.assertNotIn(STRIKER, [creature['id'] for creature in scenario['creatures']])
         self.assertEqual(scenario['location'], TAKEN_HIT_PVP_LOCATION)
         self.assertEqual(sorted(step['actor'] for step in steps if step['action'] == 'pvp'), [CASTER, STRIKER])
+        self.assertEqual(rulesets_before_pvp(steps), [(CASTER, WAR_MODE_RULESET), (STRIKER, WAR_MODE_RULESET)])
         self.assertIn({'action': 'learn', 'actor': STRIKER, 'spell': 92559},
                       [{key: step[key] for key in ('action', 'actor', 'spell') if key in step} for step in steps])
         strikes = [step for step in steps if step['action'] == 'cast' and step['actor'] == STRIKER]
@@ -7431,6 +8991,75 @@ class TakenHitScenarioTests(unittest.TestCase):
                     verdict = judge_behaviour(base_verdict(expectation), FakeRun(self.ratio_values(
                         expectation.model, control, per_hit)), expectation)
                     self.assertEqual(verdict.status, status)
+
+    def striker_cast_entry(self, **changes) -> dict:
+        def arm(name: str, learn: bool) -> dict:
+            return {'name': name, 'auras': [[702, 1], [3237, 1, TARGET]], ('learn' if learn else 'unlearn'): [803638],
+                    'striker_casts': [1714], 'opening_settle_ms': 2500}
+        return {'spell': 803638, 'name': 'Vampire Hunter', 'kind': 'taken_hit', 'variant': 'curses',
+                'label_suffix': 'curses', 'judge': 'damage_ratio', 'expected': 0.75, 'quote': 'reduced',
+                'strike_spell': 41394, 'caster_health_pct': 100, 'caster_max_health': 100000, 'trials': 4,
+                'settle_ms': 200, 'arms': [arm('control', False), arm('treatment', True)], **changes}
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_striker_casts_open_each_arm_before_its_settle_and_are_removed_at_its_end(self):
+        scenario, _ = behaviour_scenario(CLASS_FILE, self.striker_cast_entry())
+        steps = run.validate(scenario, run.SIMULATED_CLOCK)['steps']
+        casts = [index for index, step in enumerate(steps) if step['action'] == 'cast' and step['actor'] == STRIKER
+                 and step['spell'] == 1714]
+        self.assertEqual(len(casts), 2)
+        for index in casts:
+            self.assertEqual(steps[index]['target'], CASTER)
+            self.assertEqual([steps[index + 1]['ms'], steps[index + 2]['ms']], [300, 2500])
+        strikes = [index for index, step in enumerate(steps) if step['action'] == 'cast' and step['spell'] == 41394]
+        self.assertTrue(casts[0] < strikes[0] and casts[1] > strikes[3] and casts[1] < strikes[4])
+        removed = [step for step in steps if step['action'] == 'set_aura' and step['spell'] == 1714]
+        self.assertEqual([step['stacks'] for step in removed], [0, 0])
+        striker = next(creature for creature in scenario['creatures'] if creature['id'] == STRIKER)
+        self.assertEqual(striker['spell_hit_bonus'], 100)
+        self.assertIn(TARGET, [creature['id'] for creature in scenario['creatures']])
+        self.assertIn('the striker casts [1714] at the caster', scenario['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_an_attributed_arm_aura_is_set_and_removed_with_its_caster(self):
+        scenario, _ = behaviour_scenario(CLASS_FILE, self.striker_cast_entry())
+        steps = run.validate(scenario, run.SIMULATED_CLOCK)['steps']
+        attributed = [step for step in steps if step['action'] == 'set_aura' and step['spell'] == 3237]
+        self.assertEqual(len(attributed), 2 * (1 + 4 + 1))
+        self.assertTrue(all(step['caster'] == TARGET for step in attributed))
+        self.assertEqual([step['stacks'] for step in attributed].count(0), 2)
+        self.assertTrue(all('caster' not in step for step in steps
+                            if step['action'] == 'set_aura' and step['spell'] == 702))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_an_entry_without_striker_casts_keeps_a_plain_striker_and_opening_settle(self):
+        scenario, _ = behaviour_scenario(CLASS_FILE, route_entry(705295, 'absorb'))
+        striker = next(creature for creature in scenario['creatures'] if creature['id'] == STRIKER)
+        self.assertNotIn('spell_hit_bonus', striker)
+        self.assertNotIn('striker casts', scenario['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_striker_casts_and_attributed_auras_refuse_unsupported_shapes(self):
+        entry = self.striker_cast_entry()
+        arms = entry['arms']
+        for changes in ({'arms': [{**arms[0], 'auras': [[3237, 1, STRIKER]]}, arms[1]]},
+                        {'arms': [{**arms[0], 'striker_casts': [], 'opening_settle_ms': 100}, arms[1]]},
+                        {'arms': [{**arms[0], 'opening_settle_ms': -1}, arms[1]]},
+                        {'arms': [{**arms[0], 'striker_casts': [41394]}, arms[1]]},
+                        {'striker_race': 2}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, {**entry, **changes})
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_seeded_curse_reduction_absent_alerts(self):
+        _, expectations = behaviour_scenario(CLASS_FILE, self.striker_cast_entry())
+        expectation = expectations[0]
+        self.assertEqual(expectation.check, BEHAVIOUR_HIT_RATIO)
+        for per_hit, status in ((825.0, 'ok'), (1100.0, 'alert'), (880.0, 'alert')):
+            with self.subTest(per_hit=per_hit):
+                verdict = judge_behaviour(base_verdict(expectation), FakeRun(self.ratio_values(
+                    expectation.model, 1100.0, per_hit)), expectation)
+                self.assertEqual(verdict.status, status)
 
     @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
     def test_a_refreshed_arm_removes_its_auras_before_each_trial_and_waits_its_settle(self):
@@ -7570,6 +9199,46 @@ class DispelCountScenarioTests(unittest.TestCase):
         self.assertEqual(judge_behaviour(base_verdict(expectation), FakeRun(values), expectation).status,
                          'unmeasured')
 
+    def learned_and_uncast_entry(self) -> dict:
+        entry = dispel_count_entry(681483)
+        control, treated = entry['arms']
+        return {**entry, 'arms': [{**control, 'name': 'no_cast', 'cast': False},
+                                  {**{key: value for key, value in treated.items() if key != 'auras'},
+                                   'learns': [681483]}]}
+
+    def test_a_learn_arm_learns_and_unlearns_and_a_no_cast_arm_skips_the_cast(self):
+        scenario, expectations = behaviour_scenario(CLASS_FILE, self.learned_and_uncast_entry())
+        steps = run.validate(scenario, run.SIMULATED_CLOCK)['steps']
+        self.assertEqual([step['action'] for step in steps if step['action'] in ('learn', 'unlearn', 'cast')
+                          and step.get('spell') in (681483, 578276)],
+                         ['learn', 'learn', 'cast', 'cast', 'cast', 'unlearn'])
+        self.assertIn('Arm no_cast does not cast', scenario['contract'])
+        self.assertIn('Arm rank_2 learns [681483] first', scenario['contract'])
+        uncast = next(expectation for expectation in expectations if expectation.model['arm'] == 'no_cast')
+        self.assertIs(uncast.model['cast'], False)
+        self.assertNotIn('cast', next(expectation for expectation in expectations
+                                      if expectation.model['arm'] == 'rank_2').model)
+        for expectation in behaviour_scenario(CLASS_FILE, dispel_count_entry(681483))[1]:
+            self.assertNotIn('cast', expectation.model)
+
+    def test_mutant_a_no_cast_arm_that_lost_a_debuff_alerts_and_one_expecting_removals_is_refused(self):
+        _, expectations = behaviour_scenario(CLASS_FILE, self.learned_and_uncast_entry())
+        uncast = next(expectation for expectation in expectations if expectation.model['arm'] == 'no_cast')
+        values = {label: 1.0 for trial in uncast.model['reads'] for pair in trial for label in pair}
+        self.assertEqual(judge_behaviour(base_verdict(uncast), FakeRun(values), uncast).status, 'ok')
+        values[uncast.model['reads'][0][0][1]] = 0.0
+        verdict = judge_behaviour(base_verdict(uncast), FakeRun(values), uncast)
+        self.assertEqual(verdict.status, 'alert')
+        self.assertIn('per wait with no cast', verdict.explanation)
+        entry = self.learned_and_uncast_entry()
+        entry['arms'][0] = {**entry['arms'][0], 'expected': entry['arms'][1]['expected']}
+        with self.assertRaisesRegex(ValueError, 'does not cast, so it expects no removal'):
+            behaviour_scenario(CLASS_FILE, entry)
+        entry = self.learned_and_uncast_entry()
+        entry['arms'][0] = {**entry['arms'][0], 'cast': True, 'learns': [681483]}
+        with self.assertRaisesRegex(ValueError, 'needs a control arm'):
+            behaviour_scenario(CLASS_FILE, entry)
+
     def test_a_debuff_of_the_wrong_dispel_type_is_refused(self):
         entry = {**dispel_count_entry(680399), 'debuffs': [[3, [55095, 2818]], [4, [2818, 25810]]]}
         with self.assertRaisesRegex(ValueError, 'not of dispel type 3'):
@@ -7646,6 +9315,138 @@ class TakenOutcomeTests(unittest.TestCase):
                 verdict = judge_behaviour(base_verdict(expectation), FakeRun(values), expectation)
                 self.assertEqual(verdict.status, status)
 
+    def channel_entry(self, **extra) -> dict:
+        return {**taken_outcome_entry(), 'victim_state': 2, 'aura': 805751, 'stacks': 1, 'expected_points': 2,
+                'arm_ms': 120000, 'refresh_ms': 2000, 'learn': [], 'attacker_auras': [], 'state_metric': '',
+                'label_suffix': 'channel_dodge', 'arm_casts': {'control': [5143, 'attacker1'],
+                                                               'treatment': [12051, 'caster']},
+                'caster_avoidance': {'dodge': 100, 'parry': 0}, **extra}
+
+    def channel_values(self, expectation, control, treatment, casting=1.0) -> dict:
+        values = taken_outcome_values(expectation.model, control, treatment)
+        values.update({label: casting for labels in expectation.model['casting'].values() for label in labels})
+        return values
+
+    def test_arm_casts_recast_each_arm_channel_under_the_avoidance_fixture(self):
+        scenario, [expectation] = behaviour_scenario(CLASS_FILE, self.channel_entry())
+        steps = run.validate(scenario, run.SIMULATED_CLOCK)['steps']
+        self.assertEqual(expectation.label, '804912 behaviour_taken_outcome 805751 channel_dodge')
+        self.assertFalse(any(step['action'] == 'set_aura' and step.get('spell') == 805751 for step in steps))
+        control = cast_indices(steps, 5143)
+        treatment = cast_indices(steps, 12051)
+        self.assertEqual((len(control), len(treatment)), (60, 60))
+        self.assertLess(control[-1], treatment[0])
+        self.assertTrue(all(steps[index]['target'] == 'attacker1' for index in control))
+        self.assertTrue(all(steps[index]['target'] == CASTER for index in treatment))
+        for index in control + treatment:
+            fixture = next(step for step in reversed(steps[:index]) if step['action'] == 'set_combat_avoidance')
+            self.assertEqual((fixture['dodge'], fixture['parry']), (100.0, 0.0))
+        starts = [index for index, step in enumerate(steps) if step.get('label', '').endswith('start swings')]
+        self.assertEqual([index > casts[0] for index, casts in zip(starts, (control, treatment))], [True, True])
+        casting = [step for step in steps if step.get('metric') == 'casting']
+        self.assertEqual(len(casting), 120)
+        self.assertEqual(expectation.model['judge'], 'above_control')
+
+    def test_each_arm_may_cycle_at_its_own_pace_and_cast_at_the_dummy(self):
+        entry = self.channel_entry(arm_casts={'control': [5143, 'dummy', 2000], 'treatment': [12051, 'caster', 600]},
+                                   arm_ms=120000)
+        scenario, [expectation] = behaviour_scenario(CLASS_FILE, entry)
+        steps = run.validate(scenario, run.SIMULATED_CLOCK)['steps']
+        self.assertEqual((len(cast_indices(steps, 5143)), len(cast_indices(steps, 12051))), (60, 200))
+        self.assertEqual([len(labels) for labels in expectation.model['casting'].values()], [60, 200])
+        self.assertIn(TARGET, [creature['id'] for creature in scenario['creatures']])
+        self.assertIn('5143 at dummy every 2000 ms', scenario['contract'])
+        with self.assertRaises(ValueError):
+            behaviour_scenario(CLASS_FILE, self.channel_entry(
+                arm_casts={'control': [5143, 'dummy', 100], 'treatment': [12051, 'caster']}))
+
+    def test_seeded_channel_shares_pass_above_the_control_and_alert_at_it(self):
+        _, [expectation] = behaviour_scenario(CLASS_FILE, self.channel_entry())
+        for treatment, status in (((400.0, 380.0), 'ok'), ((400.0, 0.0), 'alert'), ((100.0, 8.0), 'measured')):
+            control = (treatment[0], 0.0)
+            with self.subTest(treatment=treatment):
+                verdict = judge_behaviour(base_verdict(expectation),
+                                          FakeRun(self.channel_values(expectation, control, treatment)), expectation)
+                self.assertEqual(verdict.status, status)
+
+    def test_a_dropped_channel_is_not_judged(self):
+        _, [expectation] = behaviour_scenario(CLASS_FILE, self.channel_entry())
+        values = self.channel_values(expectation, (400.0, 0.0), (400.0, 380.0))
+        values[expectation.model['casting']['treatment'][5]] = 0.0
+        verdict = judge_behaviour(base_verdict(expectation), FakeRun(values), expectation)
+        self.assertEqual(verdict.status, 'unmeasured')
+        self.assertIn('cycle(s) [6]', verdict.explanation)
+
+    def test_arm_casts_without_their_fixture_or_floor_are_refused(self):
+        for extra in ({'caster_avoidance': None}, {'expected_points': 1},
+                      {'arm_casts': {'control': [5143, 'attacker1'], 'treatment': [5143, 'caster']}},
+                      {'arm_casts': {'control': [5143, 'nobody'], 'treatment': [12051, 'caster']}},
+                      {'stacks': 2}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, self.channel_entry(**extra))
+        with self.assertRaisesRegex(ValueError, 'needs arm_casts'):
+            behaviour_scenario(CLASS_FILE, {**taken_outcome_entry(), 'caster_avoidance': {'dodge': 100, 'parry': 0}})
+
+    def test_one_swing_applies_the_aura_to_every_attacker_each_treatment_cycle_only(self):
+        entry = {**taken_outcome_entry(), 'victim_state': 0, 'aura': 681220, 'stacks': 1, 'arm_ms': 6000,
+                 'refresh_ms': 1200, 'one_swing': True, 'attacker_auras': [42716], 'learn': [], 'state_metric': '',
+                 'expected_points': 100}
+        scenario, [expectation] = behaviour_scenario(CLASS_FILE, entry)
+        steps = run.validate(scenario, run.SIMULATED_CLOCK)['steps']
+        control_end = next(index for index, step in enumerate(steps)
+                           if step.get('label', '').endswith('control end outcomes'))
+        applied = [(index, step) for index, step in enumerate(steps) if step['action'] == 'set_aura'
+                   and step.get('spell') == 681220]
+        self.assertEqual(len(applied), 5 * 8 * 2)
+        self.assertGreater(applied[0][0], control_end)
+        self.assertEqual({step['target'] for _, step in applied}, {f'attacker{n}' for n in range(1, 9)})
+        self.assertTrue(all(step['caster'] == step['target'] for _, step in applied))
+        self.assertEqual(sorted({step['stacks'] for _, step in applied}), [0, 1])
+        self.assertFalse(any(step['action'] == 'set_aura' and step.get('actor') == CASTER and
+                             step.get('spell') == 681220 and 'target' not in step for step in steps))
+        for treated, status in (((400.0, 400.0), 'ok'), ((400.0, 240.0), 'alert')):
+            values = taken_outcome_values(expectation.model, (400.0, 0.0), treated)
+            with self.subTest(treated=treated):
+                verdict = judge_behaviour(base_verdict(expectation), FakeRun(values), expectation)
+                self.assertEqual(verdict.status, status)
+
+    def test_refresh_keeps_aura_sets_each_attacker_once_per_cycle_and_counts_after_the_first(self):
+        entry = {**taken_outcome_entry(), 'victim_state': 0, 'aura': 681220, 'stacks': 1, 'arm_ms': 6000,
+                 'refresh_ms': 1200, 'one_swing': True, 'attacker_auras': [42716], 'learn': [], 'state_metric': '',
+                 'expected_points': 100}
+        removed, _ = behaviour_scenario(CLASS_FILE, entry)
+        kept, [expectation] = behaviour_scenario(CLASS_FILE, {**entry, 'refresh_keeps_aura': True})
+        steps = run.validate(kept, run.SIMULATED_CLOCK)['steps']
+        applied = [index for index, step in enumerate(steps) if step['action'] == 'set_aura'
+                   and step.get('spell') == 681220]
+        self.assertEqual(len(applied), 5 * 8)
+        self.assertEqual({steps[index]['stacks'] for index in applied}, {1})
+        start = next(index for index, step in enumerate(steps)
+                     if step.get('label', '').endswith('treatment start swings'))
+        self.assertEqual(applied[7] + 1, start)
+        self.assertEqual(len([step for step in removed['steps'] if step['action'] == 'set_aura'
+                              and step.get('spell') == 681220 and step['stacks'] == 0]), 5 * 8)
+        self.assertNotEqual(removed['contract'], kept['contract'])
+        for treated, status in (((400.0, 400.0), 'ok'), ((400.0, 240.0), 'alert')):
+            values = taken_outcome_values(expectation.model, (400.0, 0.0), treated)
+            with self.subTest(treated=treated):
+                verdict = judge_behaviour(base_verdict(expectation), FakeRun(values), expectation)
+                self.assertEqual(verdict.status, status)
+
+    def test_refresh_keeps_aura_needs_one_swing(self):
+        with self.assertRaisesRegex(ValueError, 'refresh_keeps_aura needs one_swing'):
+            behaviour_scenario(CLASS_FILE, {**taken_outcome_entry(), 'one_swing': False, 'refresh_keeps_aura': True})
+
+    def test_one_swing_needs_a_refresh_below_the_attacker_swing_interval(self):
+        entry = {**taken_outcome_entry(), 'one_swing': True, 'stacks': 1, 'refresh_ms': 2000}
+        with self.assertRaisesRegex(ValueError, 'one_swing'):
+            behaviour_scenario(CLASS_FILE, entry)
+
+    def test_without_arm_casts_the_model_keeps_its_difference_judge(self):
+        _, [expectation] = behaviour_scenario(CLASS_FILE, taken_outcome_entry())
+        self.assertNotIn('judge', expectation.model)
+        self.assertNotIn('casting', expectation.model)
+
     def test_too_few_swings_are_not_judged(self):
         _, expectations = behaviour_scenario(CLASS_FILE, taken_outcome_entry())
         expectation = expectations[0]
@@ -7653,6 +9454,68 @@ class TakenOutcomeTests(unittest.TestCase):
         verdict = judge_behaviour(base_verdict(expectation), FakeRun(few), expectation)
         self.assertEqual(verdict.status, 'insufficient_trials')
         self.assertIsNotNone(verdict.detail['swings_needed'])
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class TakenHitAllyTransferTests(unittest.TestCase):
+    GAZE = 802138
+
+    def entry(self, **changes) -> dict:
+        found = next(entry for entry in load_class_file(15)['behaviours'] if entry['spell'] == self.GAZE
+                     and entry.get('label_suffix') == 'gaze_transfer')
+        return {**found, **changes}
+
+    def values(self, expectation, control: tuple, gaze: tuple) -> dict:
+        values = {}
+        for arm, (damage, absorb, transfer, transfer_absorb, count) in zip(expectation.model['arms'],
+                                                                          (control, gaze)):
+            for mark, labels in arm['marks'].items():
+                step = 0 if mark == 'start' else int(mark)
+                found = {'damage': damage, 'count': 1, 'absorb': absorb, 'logs': 1, 'transfer': transfer,
+                         'transfer absorb': transfer_absorb, 'transfer count': count}
+                values.update({label: float(found[key] * step) for key, label in labels.items()})
+        return values
+
+    def test_the_striker_hits_the_grouped_ally_and_the_caster_transfer_is_read(self):
+        scenario, [expectation] = behaviour_scenario(load_class_file(15), self.entry())
+        steps = run.validate(scenario)['steps']
+        self.assertEqual([player['id'] for player in scenario['players']], [CASTER, ALLY])
+        self.assertIn({'action': 'group', 'actor': CASTER, 'target': ALLY}, steps)
+        strikes = [step for step in steps if step['action'] == 'cast' and step['actor'] == STRIKER]
+        self.assertEqual({step['target'] for step in strikes}, {ALLY})
+        reads = [step for step in steps if step.get('label', '').endswith(' damage')]
+        self.assertTrue(reads and all(step['target'] == ALLY for step in reads))
+        transfers = [step for step in steps if step.get('label', '').endswith(' transfer')]
+        self.assertTrue(transfers and all((step['spell'], step['caster'], step['target']) ==
+                                          (self.GAZE, STRIKER, CASTER) for step in transfers))
+        self.assertEqual([arm.get('transfer_pct') for arm in expectation.model['arms']], [0, 25])
+        healed = [index for index, step in enumerate(steps) if step['action'] == 'set_health' and step['actor'] == ALLY]
+        struck = [index for index, step in enumerate(steps) if step in strikes]
+        previous = -1
+        for strike in struck:
+            self.assertTrue(any(previous < heal < strike for heal in healed))
+            previous = strike
+
+    def test_seeded_transfer_of_the_share_passes_and_a_missing_one_alerts(self):
+        _, [expectation] = behaviour_scenario(load_class_file(15), self.entry())
+
+        def judged(control, gaze):
+            return judge_behaviour(base_verdict(expectation), FakeRun(self.values(expectation, control, gaze)),
+                                   expectation).status
+        self.assertEqual(judged((400, 0, 0, 0, 0), (300, 100, 0, 100, 1)), 'ok')
+        self.assertEqual(judged((400, 0, 0, 0, 0), (300, 100, 0, 0, 0)), 'alert')
+        self.assertEqual(judged((400, 0, 0, 0, 0), (300, 100, 60, 0, 1)), 'alert')
+        self.assertEqual(judged((400, 0, 100, 0, 1), (300, 100, 0, 100, 1)), 'alert')
+        self.assertEqual(judged((400, 0, 0, 0, 0), (400, 0, 0, 0, 0)), 'alert')
+
+    def test_a_transfer_without_an_ally_strike_or_its_arm_shares_is_refused(self):
+        for changes in ({'struck': 'caster'}, {'struck': 'dummy'}, {'transfer_spell': 0},
+                        {'judge': 'damage_ratio'},
+                        {'arms': [{'name': 'control', 'absorb': 'none'},
+                                  {'name': 'gaze', 'opening_casts': [[802138, 'caster']], 'absorb': 'share',
+                                   'share_pct': 25}]}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(load_class_file(15), self.entry(**changes))
 
 
 @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
@@ -7705,6 +9568,16 @@ def set_aura_indices(steps: list[dict], spell: int) -> list[int]:
     return [index for index, step in enumerate(steps) if step['action'] == 'set_aura' and step['spell'] == spell]
 
 
+WAR_MODE_RULESET = [(9931032, 0), (1004019, 0), (1004119, 1)]
+
+
+def rulesets_before_pvp(steps: list[dict]) -> list[tuple[str, list[tuple[int, int]]]]:
+    return [(step['actor'], [(earlier['spell'], earlier['stacks']) for earlier in steps[:index]
+                             if earlier['action'] == 'set_aura' and earlier['actor'] == step['actor']
+                             and earlier['spell'] in (9931032, 1004019, 1004119)])
+            for index, step in enumerate(steps) if step['action'] == 'pvp']
+
+
 def cast_indices(steps: list[dict], spell: int) -> list[int]:
     return [index for index, step in enumerate(steps) if step['action'] == 'cast' and step['spell'] == spell]
 
@@ -7744,7 +9617,7 @@ class PhaseAuraTests(unittest.TestCase):
         self.assertEqual(scenario['creatures'][0]['id'], 'dummy')
 
     def test_phase_aura_refuses_an_unknown_unit(self):
-        entry = {**FEARED_CASTER_FLEE, 'phase_auras': [[12096, 1, 'caster', 'ally']]}
+        entry = {**FEARED_CASTER_FLEE, 'phase_auras': [[12096, 1, 'caster', 'nobody']]}
         with self.assertRaises(ValueError):
             metric_delta_spec(entry)
 
@@ -7972,6 +9845,112 @@ class FixedCountPullTests(unittest.TestCase):
         self.assertEqual(judge(self.readings(expectation)), 'ok')
         self.assertEqual(judge(self.readings(expectation, near_after=9.5)), 'alert')
         self.assertEqual(judge(self.readings(expectation, far_after=10.0)), 'alert')
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class FixedCountPushTests(unittest.TestCase):
+    def entry(self, **changes):
+        return {'spell': 520534, 'name': 'Templar Rituals', 'kind': 'fixed_count',
+                'quote': 'you pull enemies within 15 yds towards you.', 'expected': 2, 'uncapped': True,
+                'cast_spell': 807274, 'target_rank': 520694, 'metric': 'aura', 'cast_target': 'caster', 'repeats': 1,
+                'learn': [520534], 'radius': 15.0, 'push_reads': True, 'radius_reason': 'synthetic', **changes}
+
+    def readings(self, expectation, near_after=15.0, far_after=20.0):
+        model = expectation.model
+        values = {label: 1.0 for label in model['dummy_labels']}
+        values[model['far_label']] = 0.0
+        for before, after in model['push']['near']:
+            values[before], values[after] = 10.0, near_after
+        values[model['push']['far'][0]], values[model['push']['far'][1]] = 20.0, far_after
+        return values
+
+    def judge(self, expectation, values):
+        return judge_behaviour(base_verdict(expectation), FakeRun(values), expectation).status
+
+    def test_push_distances_are_read_around_the_cast_and_pulls_are_not(self):
+        scenario, [expectation] = behaviour_scenario(CLASS_FILE, self.entry())
+        steps = run.validate(scenario)['steps']
+        cast = first_index(steps, action='cast', spell=807274)
+        self.assertNotIn('pull', expectation.model)
+        for before, after in (*expectation.model['push']['near'], expectation.model['push']['far']):
+            self.assertLess(first_index(steps, label=before), cast)
+            self.assertGreater(first_index(steps, label=after), cast)
+        self.assertIn('farther', scenario['contract'])
+        plain, [plain_expectation] = behaviour_scenario(CLASS_FILE, self.entry(push_reads=False))
+        self.assertNotIn('push', plain_expectation.model)
+        self.assertFalse([step for step in plain['steps'] if step.get('metric') == 'distance_2d'])
+
+    def test_a_push_that_does_not_open_or_moves_the_far_dummy_alerts(self):
+        _, [expectation] = behaviour_scenario(CLASS_FILE, self.entry())
+        self.assertEqual(self.judge(expectation, self.readings(expectation)), 'ok')
+        self.assertEqual(self.judge(expectation, self.readings(expectation, near_after=10.5)), 'alert')
+        self.assertEqual(self.judge(expectation, self.readings(expectation, near_after=5.0)), 'alert')
+        self.assertEqual(self.judge(expectation, self.readings(expectation, far_after=25.0)), 'alert')
+
+    def test_mutant_a_pull_judge_reading_the_push_alerts(self):
+        _, [expectation] = behaviour_scenario(CLASS_FILE, self.entry())
+        swapped = replace(expectation, model={**expectation.model, 'pull': expectation.model['push']})
+        swapped.model.pop('push')
+        self.assertEqual(self.judge(swapped, self.readings(expectation)), 'alert')
+
+    def test_pull_and_push_reads_together_or_without_a_far_dummy_are_refused(self):
+        for changes in ({'pull_reads': True}, {'far_dummy': False}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, self.entry(**changes))
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class FixedCountGateTests(unittest.TestCase):
+    OUTCOME = 500564
+
+    def entry(self, arm):
+        return {'spell': 520534, 'name': 'Templar Rituals', 'kind': 'fixed_count',
+                'quote': 'you pull enemies within 15 yds towards you.', 'expected': 5, 'uncapped': True,
+                'count_primary': True, 'cast_spell': 807274, 'target_rank': 520694, 'metric': 'aura',
+                'cast_target': 'caster', 'repeats': 1, 'learn': [520534], 'radius': 15.0, 'radius_reason': 'synthetic',
+                'gate': {'arm': arm, 'metric': 'aura', 'spell': self.OUTCOME}}
+
+    def readings(self, expectation, outcome, struck=1.0):
+        model = expectation.model
+        values = {label: struck for label in model['dummy_labels']}
+        values[model['far_label']] = 0.0
+        values.update({label: outcome for label in model['gate']['labels']})
+        return values
+
+    def judge(self, expectation, values):
+        return judge_behaviour(base_verdict(expectation), FakeRun(values), expectation).status
+
+    def test_the_below_arm_places_one_dummy_fewer_than_the_gate_and_reads_the_outcome_on_each(self):
+        for arm, inside in (('below', 4), ('at', 5)):
+            with self.subTest(arm=arm):
+                scenario, [expectation] = behaviour_scenario(CLASS_FILE, self.entry(arm))
+                steps = run.validate(scenario)['steps']
+                self.assertEqual(len(scenario['creatures']), inside + 1)
+                self.assertEqual(expectation.model['expected'], inside)
+                self.assertEqual(len(expectation.model['gate']['labels']), inside)
+                cast = first_index(steps, action='cast', spell=807274)
+                for label in expectation.model['gate']['labels']:
+                    read = steps[first_index(steps, label=label)]
+                    self.assertGreater(first_index(steps, label=label), cast)
+                    self.assertEqual((read['metric'], read['spell']), ('aura', self.OUTCOME))
+
+    def test_an_outcome_below_the_gate_or_missing_at_it_alerts(self):
+        _, [below] = behaviour_scenario(CLASS_FILE, self.entry('below'))
+        _, [at] = behaviour_scenario(CLASS_FILE, self.entry('at'))
+        self.assertEqual(self.judge(below, self.readings(below, 0.0)), 'ok')
+        self.assertEqual(self.judge(below, self.readings(below, 1.0)), 'alert')
+        self.assertEqual(self.judge(at, self.readings(at, 1.0)), 'ok')
+        self.assertEqual(self.judge(at, self.readings(at, 0.0)), 'alert')
+        unstruck = self.readings(below, 0.0)
+        unstruck[below.model['dummy_labels'][0]] = 0.0
+        self.assertEqual(self.judge(below, unstruck), 'alert')
+
+    def test_a_gate_without_an_uncapped_count_of_every_dummy_is_refused(self):
+        for change in ({'uncapped': False}, {'count_primary': False}, {'expected': 1},
+                       {'gate': {'arm': 'above', 'metric': 'aura', 'spell': self.OUTCOME}},
+                       {'gate': {'arm': 'below', 'metric': 'aura'}}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, {**self.entry('below'), **change})
 
 
 @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
@@ -8222,6 +10201,77 @@ class CritRateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'two different arms'):
             behaviour_scenario(CLASS_FILE, same)
 
+    def share_entry(self, **extra) -> dict:
+        entry = r1a_entry(520608, 'crit_rate')
+        return {**entry, 'expected': 100, 'treatment_share': 100, 'trials': 160, 'control': {'auras': [[561156, 1]]},
+                'treatment': {'auras': [[561156, 1]], 'learn': [520608]}, **extra}
+
+    def share_values(self, expectation, control, treatment, knows=(0.0, 1.0)) -> dict:
+        values = {}
+        for arm, (hits, crits), known in (('control', control, knows[0]), ('treatment', treatment, knows[1])):
+            marks = expectation.model['reads'][arm]
+            values.update({marks['start']['hits']: 0.0, marks['start']['crits']: 0.0,
+                           marks['end']['hits']: hits, marks['end']['crits']: crits,
+                           expectation.model['knows'][arm]['520608']: known})
+        return values
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_treatment_share_judges_the_treatment_arm_alone_with_the_control_below_it(self):
+        _, [expectation] = behaviour_scenario(CLASS_FILE, self.share_entry())
+        self.assertEqual(expectation.model['treatment_share'], 100)
+
+        def judged(control, treatment, knows=(0.0, 1.0)):
+            return judge_behaviour(base_verdict(expectation),
+                                   FakeRun(self.share_values(expectation, control, treatment, knows)), expectation)
+        verdict = judged((160.0, 40.0), (160.0, 160.0))
+        self.assertEqual(verdict.status, 'ok')
+        self.assertGreaterEqual(verdict.low, 95)
+        self.assertEqual(judged((160.0, 40.0), (100.0, 100.0)).status, 'measured')
+        self.assertEqual(judged((160.0, 160.0), (160.0, 160.0)).status, 'measured')
+        self.assertEqual(judged((160.0, 40.0), (160.0, 160.0), knows=(1.0, 1.0)).status, 'unmeasured')
+        self.assertEqual(judged((160.0, 40.0), (160.0, 160.0), knows=(0.0, 0.0)).status, 'unmeasured')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_seeded_mutant_without_the_guarantee_alerts(self):
+        _, [expectation] = behaviour_scenario(CLASS_FILE, self.share_entry())
+        for treatment in ((160.0, 40.0), (160.0, 140.0)):
+            values = self.share_values(expectation, (160.0, 40.0), treatment)
+            self.assertEqual(judge_behaviour(base_verdict(expectation), FakeRun(values), expectation).status, 'alert')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_arm_learn_power_and_distance_shape_the_scenario(self):
+        scenario, _ = behaviour_scenario(CLASS_FILE, self.share_entry(cast_power=165, dummy_distance=17.5))
+        run.validate(scenario, run.SIMULATED_CLOCK)
+        steps = scenario['steps']
+        casts = cast_indices(steps, 807268)
+        learned = [index for index, step in enumerate(steps) if step['action'] == 'learn' and step['spell'] == 520608]
+        unlearned = [index for index, step in enumerate(steps)
+                     if step['action'] == 'unlearn' and step['spell'] == 520608]
+        self.assertEqual(len(learned), 1)
+        self.assertEqual(len(unlearned), 1)
+        self.assertEqual(len([cast for cast in casts if cast < learned[0]]), 160)
+        self.assertGreater(unlearned[0], casts[-1])
+        knows = [step for step in steps if step.get('metric') == 'knows_spell']
+        self.assertEqual([step['label'].split()[-3] for step in knows], ['control', 'treatment'])
+        powers = {step['value'] for step in steps if step['action'] == 'set_power'}
+        self.assertEqual(powers, {165})
+        self.assertEqual(scenario['creatures'][0]['distance'], 17.5)
+        self.assertIn('treatment arm learns [520608]', scenario['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_without_the_options_the_scenario_keeps_its_dummy_power_and_reads(self):
+        scenario, [expectation] = self.built()
+        self.assertNotIn('treatment_share', expectation.model)
+        self.assertNotIn('knows', expectation.model)
+        self.assertEqual(scenario['creatures'][0]['distance'], DUMMY_DISTANCE)
+        self.assertFalse(any(step.get('metric') == 'knows_spell' for step in scenario['steps']))
+
+    def test_a_treatment_share_unlike_its_expected_value_is_refused(self):
+        with self.assertRaisesRegex(ValueError, 'treatment_share'):
+            behaviour_scenario(CLASS_FILE, self.share_entry(treatment_share=95))
+        with self.assertRaisesRegex(ValueError, 'treatment_share'):
+            behaviour_scenario(CLASS_FILE, self.share_entry(expected=120, treatment_share=120))
+
     @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
     def test_a_zero_point_claim_judges_ticks_against_direct_hits(self):
         _, [expectation] = behaviour_scenario(CLASS_FILE, self.periodic_entry())
@@ -8382,6 +10432,26 @@ class MountBlockScenarioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             behaviour_scenario(CLASS_FILE, entry)
 
+    def test_a_stated_refusal_code_replaces_22_in_the_blocked_reading_and_the_contract(self):
+        entry = {**r1a_entry(self.BRAND, 'mount_block'), 'blocked_result': 146}
+        scenario, expectations = behaviour_scenario(CLASS_FILE, entry)
+        self.assertEqual([e.displayed for e in expectations], ['146', '0', '0', '1', '1', '0'])
+        self.assertIn('refused with code 146 and not mounted', scenario['contract'])
+        self.assertEqual(scenario['steps'], self.scenario['steps'])
+        blocked = expectations[0]
+        for value, status in ((146.0, 'ok'), (22.0, 'alert'), (0.0, 'alert')):
+            with self.subTest(value=value):
+                verdict = judge_behaviour(base_verdict(blocked), FakeRun({blocked.label: value}), blocked)
+                self.assertEqual(verdict.status, status)
+        self.assertEqual(behaviour_scenario(CLASS_FILE, {**entry, 'blocked_result': 22}),
+                         (self.scenario, self.expectations))
+
+    def test_a_refusal_code_that_is_not_a_positive_integer_is_refused(self):
+        for blocked in (0, -1, True, '146', 146.0, 255):
+            with self.subTest(blocked=blocked):
+                with self.assertRaisesRegex(ValueError, 'blocked_result is a positive SpellCastResult code'):
+                    behaviour_scenario(CLASS_FILE, {**r1a_entry(self.BRAND, 'mount_block'), 'blocked_result': blocked})
+
 
 @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
 class FleeBlockScenarioTests(unittest.TestCase):
@@ -8443,6 +10513,48 @@ class FleeBlockScenarioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             behaviour_scenario(CLASS_FILE, {**self.entry, 'flee_health_pct': 0})
 
+    def test_opt_in_aura_spell_reads_the_triggered_aura_for_branded_and_held(self):
+        sun_cleric = load_class_file(27)
+        entry = {'spell': 801524, 'name': 'Chains of Light (fleeing)', 'kind': 'flee_block', 'quote': 'fleeing,',
+                 'creature_entry': self.CUB, 'flee_health_pct': 10, 'reads': 5, 'read_interval_ms': 250,
+                 'aura_spell': 806697}
+        scenario, expectations = behaviour_scenario(sun_cleric, entry)
+        steps = run.validate(scenario)['steps']
+        branded = next(step for step in steps if step.get('label') == '801524 flee_block 11360 branded')
+        held = next(step for step in steps if step.get('label') == '801524 flee_block 11360 held')
+        self.assertEqual((branded['spell'], held['spell']), (806697, 806697))
+        self.assertEqual([e.rank_id for e in expectations if e.label.endswith(('branded', 'held'))], [806697, 806697])
+
+    def test_mount_block_opt_in_aura_spell_and_blocked_code(self):
+        sun_cleric = load_class_file(27)
+        entry = {'spell': 801524, 'name': 'Chains of Light (mounting)', 'kind': 'mount_block',
+                 'quote': 'preventing mounting,', 'mount_spell': 458, 'aura_spell': 806697, 'blocked_code': 146}
+        scenario, expectations = behaviour_scenario(sun_cleric, entry)
+        steps = run.validate(scenario)['steps']
+        brands = [step for step in steps if step['action'] == 'set_aura' and step['spell'] == 806697]
+        self.assertEqual([step['stacks'] for step in brands], [1, 0, 1])
+        blocked = next(e for e in expectations if e.label.endswith('blocked'))
+        self.assertEqual(blocked.displayed, '146')
+
+    def test_hit_ratio_second_hit_expected_casts_twice_per_trial_without_reapplying_arm_casts(self):
+        sun_cleric = load_class_file(27)
+        entry = {'spell': 806121, 'name': 'Judgement Day (next hit)', 'kind': 'hit_ratio',
+                 'label_suffix': 'next_damage_bonus',
+                 'quote': 'Affected enemies take $570125s2% increased damage from your next instance of damage.',
+                 'expected': 1.5, 'second_hit_expected': 1.0, 'observe_spell': 502396, 'learn': [502396],
+                 'target': 'dummy', 'dummy_distance': 5, 'cast_power': 1363,
+                 'control': {'auras': [[823764, 1]]},
+                 'treatment': {'learn': [806121], 'casts': [{'spell': 806121, 'target': 'caster'}],
+                               'auras': [[823764, 1]]},
+                 'critical': False, 'trials': 5, 'void_on_cast_failure': True}
+        scenario, [expectation] = behaviour_scenario(sun_cleric, entry)
+        steps = run.validate(scenario)['steps']
+        self.assertEqual(len(cast_indices(steps, 806121)), 5)
+        self.assertEqual(len(cast_indices(steps, 502396)), 20)
+        self.assertEqual(expectation.model['second_hit']['expected'], 1.0)
+        self.assertEqual(len(expectation.model['second_hit']['first_pairs']['treatment']), 5)
+        self.assertEqual(len(expectation.model['second_hit']['second_pairs']['treatment']), 5)
+
 
 @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
 class SelfObservedPeriodicHitRatioTests(unittest.TestCase):
@@ -8489,6 +10601,25 @@ class SelfObservedPeriodicHitRatioTests(unittest.TestCase):
 
     def test_a_cleared_observed_aura_beside_swings_is_refused(self):
         entry = {**variant_entry(BURSTING_IMPACT, 'hit_ratio', 'swing'), 'clear_observed': True}
+        with self.assertRaises(ValueError):
+            behaviour_scenario(CLASS_FILE, entry)
+
+    def test_a_caster_entry_reads_the_hits_of_the_owned_creature_in_both_totals_and_counts(self):
+        entry = {**r1a_entry(self.FOCUSED, 'hit_ratio', 'blade_of_faith'), 'caster_entry': 50224}
+        scenario, _ = behaviour_scenario(CLASS_FILE, entry)
+        reads = [step for step in run.validate(scenario)['steps'] if step.get('label', '').endswith((' total', ' count'))]
+        self.assertTrue(reads)
+        self.assertEqual({step.get('caster_entry') for step in reads}, {50224})
+        self.assertIn('owned creature of entry 50224', scenario['contract'])
+
+    def test_a_read_without_caster_entry_carries_no_creature_filter(self):
+        scenario, _ = behaviour_scenario(CLASS_FILE, r1a_entry(self.FOCUSED, 'hit_ratio', 'blade_of_faith'))
+        reads = [step for step in run.validate(scenario)['steps'] if step.get('label', '').endswith((' total', ' count'))]
+        self.assertTrue(reads)
+        self.assertFalse(any('caster_entry' in step for step in reads))
+
+    def test_a_caster_entry_beside_swings_is_refused(self):
+        entry = {**variant_entry(BURSTING_IMPACT, 'hit_ratio', 'swing'), 'caster_entry': 50224}
         with self.assertRaises(ValueError):
             behaviour_scenario(CLASS_FILE, entry)
 
@@ -8738,10 +10869,20 @@ class EnemyPlayerMetricDeltaTests(unittest.TestCase):
         pvp = [index for index, step in enumerate(steps) if step['action'] == 'pvp']
         cast = cast_indices(steps, 801205)[0]
         self.assertEqual([steps[index]['actor'] for index in pvp], [CASTER, 'enemy'])
+        self.assertEqual(rulesets_before_pvp(steps), [(CASTER, WAR_MODE_RULESET), ('enemy', WAR_MODE_RULESET)])
         self.assertLess(pvp[-1], cast)
         self.assertEqual(steps[cast]['target'], 'enemy')
         self.assertTrue(all(step['actor'] == 'enemy' for step in steps
                             if step.get('label', '').startswith('801205 aura')))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_enemy_helper_is_put_in_war_mode_before_its_pvp_step(self):
+        entry = next(entry for entry in load_fixture_class_file(23)['behaviours']
+                     if entry['spell'] == 503640 and entry.get('label_suffix') == 'cured')
+        scenario, _ = metric_delta_scenario(load_fixture_class_file(23), metric_delta_spec(entry))
+        run.validate(scenario)
+        self.assertEqual(sorted(rulesets_before_pvp(scenario['steps'])),
+                         [(CASTER, WAR_MODE_RULESET), ('enemy', WAR_MODE_RULESET), ('enemy_helper', WAR_MODE_RULESET)])
 
     def test_an_enemy_target_without_a_race_is_refused(self):
         entry = {**r1a_entry(801205, 'metric_delta', 'sleep_player')}
@@ -8845,6 +10986,185 @@ class CostGateTargetHealthTests(unittest.TestCase):
             with self.subTest(bad=bad['target'], pct=bad['target_health_pct']):
                 with self.assertRaises(ValueError):
                     behaviour_scenario(CLASS_FILE, bad)
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class CostGateTargetEntryTests(unittest.TestCase):
+    def entry(self, **changes):
+        return {**side_a_entry(variant_entry, TESTAMENT_OF_STRENGTH, 'cost_gate', 'titanstrike'),
+                'target_health_pct': None, **changes}
+
+    def test_a_target_entry_replaces_the_dummy_creature_and_nothing_else(self):
+        plain, plain_expectations = behaviour_scenario(CLASS_FILE, self.entry())
+        scenario, expectations = behaviour_scenario(CLASS_FILE, self.entry(target_entry=6))
+        run.validate(scenario)
+        self.assertEqual(scenario['creatures'][0]['entry'], 6)
+        self.assertEqual({**scenario['creatures'][0], 'entry': plain['creatures'][0]['entry']},
+                         plain['creatures'][0])
+        self.assertEqual(scenario['steps'], plain['steps'])
+        self.assertEqual([expectation.model for expectation in expectations],
+                         [expectation.model for expectation in plain_expectations])
+        self.assertIn('creature entry 6', scenario['contract'])
+        self.assertNotIn('creature entry', plain['contract'])
+
+    def test_a_target_entry_needs_the_dummy_target_and_a_positive_entry(self):
+        for changes in ({'target_entry': 6, 'target': 'caster'}, {'target_entry': 0}, {'target_entry': '6'}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, self.entry(**changes))
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class ScriptHitWeaponOnlyTests(unittest.TestCase):
+    SURGING_BLADE = 681788
+
+    def entry(self, **changes):
+        return {'spell': 680513, 'name': 'Secret of Raven Hill (Surging Blade weapon damage)', 'kind': 'script_hit',
+                'label_suffix': 'surging_damage', 'quote': 'Drinking a Tonic will transform your Dawn Blade',
+                'hit_spell': self.SURGING_BLADE, 'weapon_only': True, 'casts': [[802279, 'caster'],
+                                                                                [self.SURGING_BLADE, 'dummy']],
+                'trials': 30, 'minimum_hits': 8, 'settle_ms': 1500, **changes}
+
+    def test_a_weapon_only_hit_is_modelled_as_the_weapon_percent_part_alone(self):
+        scenario, [expectation] = behaviour_scenario(load_class_file(15), self.entry())
+        run.validate(scenario)
+        self.assertEqual(expectation.model['kind'], 'weapon')
+        self.assertTrue(expectation.model['weapon_only'])
+        self.assertEqual(expectation.displayed, '$s1')
+
+    def test_without_the_flag_a_weapon_percent_only_hit_stays_unmodelled(self):
+        with self.assertRaises(NotModelled) as raised:
+            behaviour_scenario(load_class_file(15), self.entry(weapon_only=False))
+        self.assertIn('one school damage effect', str(raised.exception))
+
+    def test_mutant_the_flag_on_a_hit_with_a_school_part_is_refused(self):
+        with self.assertRaises(NotModelled):
+            behaviour_scenario(load_class_file(15), self.entry(hit_spell=685020, casts=[[680491, 'caster'],
+                                                                                         [685020, 'dummy']]))
+        with self.assertRaises(ValueError):
+            behaviour_scenario(load_class_file(15), self.entry(weapon_only='yes'))
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class ScriptHitNormalizedPercentTests(unittest.TestCase):
+    VENGEFUL_INTENT, STRIKE_BACK = 705534, 520265
+
+    def entry(self, **changes):
+        return {'spell': self.VENGEFUL_INTENT, 'name': 'Vengeful Intent (strike back weapon damage)',
+                'kind': 'script_hit', 'label_suffix': 'strike_back', 'quote': 'strike back for $520265s1% Weapon',
+                'hit_spell': self.STRIKE_BACK, 'weapon_only': True, 'normalized_percent': True,
+                'casts': [[self.STRIKE_BACK, 'dummy']], 'control_casts': [], 'trials': 40, 'minimum_hits': 15,
+                **changes}
+
+    def test_the_strike_is_the_percent_of_the_normalized_weapon_roll_plus_the_attack_power_term(self):
+        from hits import reference_caster, reference_script_hit_model
+        class_file = load_class_file(15)
+        model = reference_script_hit_model(class_file, self.VENGEFUL_INTENT, self.STRIKE_BACK, weapon_only=True,
+                                           normalized_percent=True)
+        weapon = class_file['weapon_sets'][class_file['default_weapon_set']]['main_hand']
+        bonus = reference_caster(class_file).ap / 14.0 * weapon['normalized_speed']
+        self.assertEqual(model.kind, 'weapon')
+        self.assertAlmostEqual(model.tooltip_mean, 0.75 * ((weapon['min_damage'] + weapon['max_damage']) / 2 + bonus))
+
+    def test_mutants_without_the_normalized_speed_term_read_a_different_mean(self):
+        from hits import reference_caster, reference_script_hit_model
+        class_file = load_class_file(15)
+        model = reference_script_hit_model(class_file, self.VENGEFUL_INTENT, self.STRIKE_BACK, weapon_only=True,
+                                           normalized_percent=True)
+        weapon = class_file['weapon_sets'][class_file['default_weapon_set']]['main_hand']
+        average, ap = (weapon['min_damage'] + weapon['max_damage']) / 2, reference_caster(class_file).ap
+        for name, wrong in (('no attack power term', 0.75 * average),
+                            ('no percent', average + ap / 14.0 * weapon['normalized_speed'])):
+            with self.subTest(mutant=name):
+                self.assertGreater(abs(model.tooltip_mean - wrong), 0.05 * model.tooltip_mean)
+        speed = 0.75 * (average + ap / 14.0 * weapon['speed_ms'] / 1000)
+        self.assertNotAlmostEqual(model.tooltip_mean, speed)
+
+    def test_the_option_leaves_a_plain_weapon_only_entry_unchanged(self):
+        scenario, [expectation] = behaviour_scenario(load_class_file(15), self.entry())
+        run.validate(scenario)
+        self.assertTrue(expectation.model['normalized_percent'])
+        plain, [plain_expectation] = behaviour_scenario(load_class_file(15), ScriptHitWeaponOnlyTests().entry())
+        self.assertNotIn('normalized_percent', plain_expectation.model)
+
+    def test_the_option_is_refused_outside_its_shape(self):
+        class_file = load_class_file(15)
+        with self.assertRaises(ValueError):
+            behaviour_scenario(class_file, self.entry(weapon_only=False))
+        with self.assertRaises(ValueError):
+            behaviour_scenario(class_file, self.entry(normalized_percent='yes'))
+        with self.assertRaises(NotModelled):
+            behaviour_scenario(class_file, self.entry(unresisted=True))
+        with self.assertRaises(NotModelled):
+            behaviour_scenario(class_file, ScriptHitWeaponOnlyTests().entry(normalized_percent=True))
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class ScriptHitStatedHandTests(unittest.TestCase):
+    BETRAYER, STRIKE = 300476, 804336
+
+    def entry(self, **changes):
+        return {'spell': self.BETRAYER, 'name': 'Betrayer (off-hand Weapon Damage of the strike back)',
+                'kind': 'script_hit', 'label_suffix': 'offhand_strike',
+                'quote': 'Dodging attacks causes $804336s2% off-hand Weapon Damage to attackers',
+                'hit_spell': self.STRIKE, 'weapon_only': True, 'normalized_percent': True, 'hand': 'off',
+                'casts': [[self.STRIKE, 'dummy']], 'control_casts': [], 'trials': 40, 'minimum_hits': 15,
+                **changes}
+
+    def model(self, hand):
+        from hits import reference_script_hit_model
+        return reference_script_hit_model(load_class_file(14), self.BETRAYER, self.STRIKE, weapon_only=True,
+                                          normalized_percent=True, hand=hand)
+
+    def hands(self):
+        from hits import reference_caster
+        from profile import spec_weapon_set
+        class_file = load_class_file(14)
+        hands = class_file['weapon_sets'][spec_weapon_set(class_file, self.STRIKE)]
+        return hands, reference_caster(class_file).ap
+
+    def test_the_off_hand_strike_is_the_percent_of_half_the_normalized_roll_and_the_flat_part_truncates(self):
+        hands, ap = self.hands()
+        weapon = hands['off_hand']
+        model = self.model('off')
+        rolled = (weapon['min_damage'] + weapon['max_damage']) / 2 + ap / 14.0 * weapon['normalized_speed']
+        self.assertAlmostEqual(model.tooltip_mean, 0.4 * (0.5 * rolled + int(1 * 0.5)))
+        self.assertIn('off-hand stated by the tooltip', model.displayed)
+        self.assertIn('effect 0 flat 1', model.displayed)
+
+    def test_without_the_hand_the_dbc_hand_reads_the_main_hand_with_its_flat_point_before_the_percent(self):
+        hands, ap = self.hands()
+        weapon = hands['main_hand']
+        model = self.model(None)
+        rolled = (weapon['min_damage'] + weapon['max_damage']) / 2 + ap / 14.0 * weapon['normalized_speed']
+        self.assertAlmostEqual(model.tooltip_mean, 0.4 * (rolled + 1))
+        self.assertNotIn('off-hand stated by the tooltip', model.displayed)
+
+    def test_mutant_a_main_hand_strike_alerts_against_the_off_hand_expectation(self):
+        scenario, [expectation] = behaviour_scenario(load_class_file(14), self.entry())
+        run.validate(scenario)
+        self.assertEqual(expectation.model['hand'], 'off')
+        stated, main = self.model('off'), self.model(None)
+        labels = expectation.model['measurements']
+
+        def judged(mean):
+            values = {labels['total']: mean * 40, labels['count']: 40, expectation.model['control_label']: 0}
+            return compare_module.judged_hit(base_verdict(expectation), {},
+                                             [(None, FakeRun(values), expectation)], lambda *_: stated)
+        self.assertEqual(judged(stated.mean).status, 'ok')
+        self.assertEqual(judged(main.mean).status, 'alert')
+        self.assertGreater(main.mean, 1.8 * stated.mean)
+
+    def test_an_entry_without_the_hand_keeps_its_model_record(self):
+        _, [expectation] = behaviour_scenario(load_class_file(15), ScriptHitNormalizedPercentTests().entry())
+        self.assertNotIn('hand', expectation.model)
+
+    def test_the_hand_is_refused_outside_its_shape(self):
+        class_file = load_class_file(14)
+        for changes in ({'hand': 'main'}, {'hand': True}, {'normalized_percent': False}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(class_file, self.entry(**changes))
+        with self.assertRaises(NotModelled):
+            behaviour_scenario(load_class_file(15), ScriptHitNormalizedPercentTests().entry(hand='off'))
 
 
 @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
@@ -9140,12 +11460,14 @@ class FixedCountCapArmTests(unittest.TestCase):
         primary = scenario['creatures'][0]['distance']
         self.assertTrue(all(creature['distance'] - primary < spec.radius for creature in scenario['creatures']))
 
-    def test_thirteen_creatures_are_refused_by_the_harness_schema(self):
+    def test_seventeen_creatures_are_refused_by_the_harness_schema(self):
         scenario, _ = fixed_target_count_scenario(CLASS_FILE, fixed_target_count_spec(r1a_entry(524739, 'fixed_count',
                                                                                               'cap')))
-        extra = {**scenario['creatures'][0], 'id': 'thirteenth'}
+        extras = [{**scenario['creatures'][0], 'id': f'sixteen{index}'} for index in range(4)]
+        run.validate({**scenario, 'creatures': scenario['creatures'] + extras})
         with self.assertRaises(Exception):
-            run.validate({**scenario, 'creatures': scenario['creatures'] + [extra]})
+            run.validate({**scenario, 'creatures': scenario['creatures'] + extras + [
+                {**scenario['creatures'][0], 'id': 'seventeenth'}]})
 
     def test_seeded_dummy_beyond_the_radius_or_a_cap_overrun_alerts(self):
         _, [expectation] = behaviour_scenario(CLASS_FILE, r1a_entry(524739, 'fixed_count', 'cap'))
@@ -9407,6 +11729,229 @@ class ThreatSlopeFlatSpellsTests(unittest.TestCase):
         self.assertEqual(judge(850.0), 'alert')
 
 
+DOMINION = 807735
+DREADWAKE = 503531
+
+
+def dominion_threat_entry(**changes) -> dict:
+    return {'spell': DOMINION, 'name': 'Dominion (Frost threat slope under the real stance)', 'kind': 'threat_slope',
+            'label_suffix': 'frost_stance',
+            'quote': 'Your dominating presence unnerves your foes, increasing your threat generated by $s1%, doubled '
+                     'with Frost or Shadow spells and abilities.',
+            'hit_spell': DREADWAKE, 'expected_slope': 8.8, 'flat': 58, 'learn': [DOMINION],
+            'setup_casts': [DOMINION], **changes}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class ThreatSlopeSetupCastTests(unittest.TestCase):
+    def test_the_stance_is_cast_on_the_caster_and_read_before_the_hit(self):
+        scenario, [expectation] = behaviour_scenario(load_class_file(30), dominion_threat_entry())
+        steps = run.validate(scenario)['steps']
+        stance = cast_indices(steps, DOMINION)
+        self.assertEqual(len(stance), 1)
+        self.assertEqual(steps[stance[0]]['target'], CASTER)
+        self.assertEqual(sum(step['action'] == 'learn' and step['spell'] == DOMINION for step in steps), 1)
+        [label] = expectation.model['setup_aura_labels']
+        read = next(index for index, step in enumerate(steps) if step.get('label') == label)
+        self.assertEqual((steps[read]['metric'], steps[read]['spell'], steps[read]['actor']), ('aura', DOMINION, CASTER))
+        self.assertLess(stance[0], read)
+        self.assertLess(read, cast_indices(steps, DREADWAKE)[0])
+        self.assertEqual(expectation.model['flat'], 58.0)
+        self.assertIn(f'[{DOMINION}] are cast for real on the caster', scenario['contract'])
+
+    def test_an_absent_stance_aura_voids_the_trial_and_a_present_one_keeps_the_judge(self):
+        _, [expectation] = behaviour_scenario(load_class_file(30), dominion_threat_entry())
+        model = expectation.model
+        [label] = model['setup_aura_labels']
+        judge = lambda aura, threat: judge_behaviour(base_verdict(expectation), FakeRun({
+            label: aura, model['cast_label']: NO_CAST_FAILURE, model['health_before_label']: 10000.0,
+            model['health_after_label']: 9750.0, model['threat_label']: threat}), expectation).status
+        self.assertEqual(judge(1.0, 58 + 8.8 * 250), 'ok')
+        self.assertEqual(judge(1.0, 58 + 1.0 * 250), 'alert')
+        self.assertEqual(judge(0.0, 58 + 8.8 * 250), 'unmeasured')
+
+    def test_without_setup_casts_the_scenario_and_model_are_unchanged(self):
+        plain, [plain_expectation] = behaviour_scenario(load_class_file(30), dominion_threat_entry(setup_casts=[]))
+        self.assertNotIn('setup_aura_labels', plain_expectation.model)
+        self.assertEqual(cast_indices(plain['steps'], DOMINION), [])
+        self.assertNotIn('cast for real', plain['contract'])
+        with self.assertRaises(ValueError):
+            behaviour_scenario(load_class_file(30), dominion_threat_entry(setup_casts=['807735']))
+
+
+HAUNT = 573425
+UNDERWALK = 800797
+GHOSTLY_WEAPON = 803997
+
+
+def haunt_charge_entry(**changes) -> dict:
+    return {'spell': HAUNT, 'name': 'Haunt (3 charges, 30 sec recharge)', 'kind': 'charge_recharge',
+            'quote': '3 Charges, 30 sec recharge', 'max_charges': 3, 'recharge_ms': 30000, 'target': 'caster',
+            'weapon_set': 'Soul', 'setup_casts': [UNDERWALK], **changes}
+
+
+def ghostly_weapon_charge_entry(**changes) -> dict:
+    return {'spell': GHOSTLY_WEAPON, 'name': 'Ghostly Weapon (2 charges, 40 sec recharge)', 'kind': 'charge_recharge',
+            'quote': '2 Charges, 40 sec recharge', 'max_charges': 2, 'recharge_ms': 40000, 'target': 'caster',
+            'cancel_auras': [GHOSTLY_WEAPON], **changes}
+
+
+def reaper_charge_scenario(entry: dict) -> tuple[dict, Expectation]:
+    scenario, [expectation] = behaviour_scenario(for_entry(load_class_file(30), entry['spell'],
+                                                           entry.get('weapon_set')), entry)
+    return scenario, expectation
+
+
+def charge_values(model: dict, attempts: list[float]) -> dict:
+    return {model['initial_label']: float(model['max_charges']),
+            **dict(zip(model['attempt_labels'], attempts)), model['overcast_label']: 0.0,
+            model['cast_failure_label']: 24.0, model['before_recharge_label']: 0.0,
+            model['after_recharge_label']: 1.0}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class ChargeRechargeSetupAndCancelTests(unittest.TestCase):
+    def test_the_stealth_is_cast_on_the_caster_and_read_before_the_first_charge(self):
+        scenario, expectation = reaper_charge_scenario(haunt_charge_entry())
+        steps = run.validate(scenario)['steps']
+        stealth = cast_indices(steps, UNDERWALK)
+        self.assertEqual(len(stealth), 1)
+        self.assertEqual(steps[stealth[0]]['target'], CASTER)
+        self.assertEqual(sum(step['action'] == 'learn' and step['spell'] == UNDERWALK for step in steps), 1)
+        [label] = expectation.model['setup_aura_labels']
+        read = next(index for index, step in enumerate(steps) if step.get('label') == label)
+        self.assertEqual((steps[read]['metric'], steps[read]['spell']), ('aura', UNDERWALK))
+        initial = next(index for index, step in enumerate(steps)
+                       if step.get('label') == expectation.model['initial_label'])
+        self.assertLess(stealth[0], read)
+        self.assertLess(read, initial)
+        self.assertLess(initial, cast_indices(steps, HAUNT)[0])
+        self.assertEqual(len(cast_indices(steps, HAUNT)), 4)
+        self.assertIn(f'[{UNDERWALK}] are cast for real on the caster', scenario['contract'])
+
+    def test_an_absent_stealth_voids_the_verdict_and_a_present_one_keeps_the_judge(self):
+        _, expectation = reaper_charge_scenario(haunt_charge_entry())
+        model = expectation.model
+        [label] = model['setup_aura_labels']
+        judge = lambda aura, attempts: judge_behaviour(base_verdict(expectation), FakeRun(
+            {label: aura, **charge_values(model, attempts)}), expectation).status
+        self.assertEqual(judge(1.0, [2.0, 1.0, 0.0]), 'ok')
+        self.assertEqual(judge(1.0, [3.0, 3.0, 3.0]), 'alert')
+        self.assertEqual(judge(0.0, [3.0, 3.0, 3.0]), 'unmeasured')
+
+    def test_the_weapon_aura_is_cancelled_and_read_gone_before_every_cast_after_the_first(self):
+        scenario, expectation = reaper_charge_scenario(ghostly_weapon_charge_entry())
+        steps = run.validate(scenario)['steps']
+        casts = cast_indices(steps, GHOSTLY_WEAPON)
+        cancels = [index for index, step in enumerate(steps)
+                   if step['action'] == 'cancel_aura' and step['spell'] == GHOSTLY_WEAPON]
+        self.assertEqual(len(casts), 3)
+        self.assertEqual(len(cancels), 2)
+        self.assertLess(casts[0], cancels[0])
+        self.assertLess(cancels[0], casts[1])
+        self.assertLess(casts[1], cancels[1])
+        self.assertLess(cancels[1], casts[2])
+        labels = expectation.model['cancel_aura_labels']
+        self.assertEqual(labels, [f'{GHOSTLY_WEAPON} charge_recharge cancel {GHOSTLY_WEAPON} before_attempt_2',
+                                  f'{GHOSTLY_WEAPON} charge_recharge cancel {GHOSTLY_WEAPON} before_overcast'])
+        reads = [index for index, step in enumerate(steps) if step.get('label') in labels]
+        self.assertEqual([index - 1 for index in reads], cancels)
+        self.assertIn(f'cancels [{GHOSTLY_WEAPON}] and reads them gone', scenario['contract'])
+
+    def test_an_aura_left_after_its_cancel_voids_the_verdict(self):
+        _, expectation = reaper_charge_scenario(ghostly_weapon_charge_entry())
+        model = expectation.model
+        judge = lambda left: judge_behaviour(base_verdict(expectation), FakeRun(
+            {**{label: left for label in model['cancel_aura_labels']},
+             **charge_values(model, [1.0, 0.0])}), expectation).status
+        self.assertEqual(judge(0.0), 'ok')
+        self.assertEqual(judge(1.0), 'unmeasured')
+
+    def test_without_the_fields_the_scenario_and_model_are_unchanged(self):
+        plain, expectation = reaper_charge_scenario(ghostly_weapon_charge_entry(cancel_auras=[]))
+        self.assertNotIn('cancel_aura_labels', expectation.model)
+        self.assertNotIn('setup_aura_labels', expectation.model)
+        self.assertFalse([step for step in plain['steps'] if step['action'] == 'cancel_aura'])
+        self.assertNotIn('cancels', plain['contract'])
+        self.assertNotIn('cast for real', plain['contract'])
+        for change in ({'cancel_auras': ['803997']}, {'cancel_auras': [GHOSTLY_WEAPON, GHOSTLY_WEAPON]},
+                       {'setup_casts': [0]}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                reaper_charge_scenario(ghostly_weapon_charge_entry(**change))
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class RefreshStatsEntryTests(unittest.TestCase):
+    def written(self, entry: dict) -> dict:
+        from conformance import ManifestWriter, add_behaviour
+        out = Path(tempfile.mkdtemp(prefix='conformance-refresh-stats-'))
+        try:
+            (out / 'scenarios').mkdir()
+            writer = ManifestWriter(load_class_file(30), out)
+            add_behaviour(writer, entry)
+            return json.loads((out / writer.entries[0]['file']).read_text(encoding='utf-8'))
+        finally:
+            shutil.rmtree(out)
+
+    def test_the_field_refreshes_stats_on_every_base_set_skill_step_after_the_equip(self):
+        scenario = self.written(haunt_charge_entry(refresh_stats=True))
+        steps = scenario['steps']
+        skills = [index for index, step in enumerate(steps) if step['action'] == 'set_skill']
+        self.assertGreaterEqual(len(skills), len(load_class_file(30)['skill_lines']))
+        self.assertTrue(all(steps[index].get('refresh_stats') is True for index in skills))
+        equips = [index for index, step in enumerate(steps) if step['action'] == 'equip']
+        self.assertLess(max(equips), min(skills))
+        self.assertIn('(refresh_stats)', scenario['contract'])
+
+    def test_without_the_field_the_written_scenario_is_unchanged_and_a_wrong_value_is_refused(self):
+        plain = self.written(haunt_charge_entry())
+        self.assertFalse(any('refresh_stats' in step for step in plain['steps']))
+        self.assertNotIn('(refresh_stats)', plain['contract'])
+        with self.assertRaises(ValueError):
+            self.written(haunt_charge_entry(refresh_stats=1))
+
+
+def anima_ambusher_entry(**changes) -> dict:
+    return {'spell': 705424, 'name': 'Anima Ambusher (periodic share of the Spectre Stride hit)',
+            'kind': 'cast_leech_ratio', 'label_suffix': 'periodic_total',
+            'quote': 'Spectre Stride now deals an additional ${($705425d*1000/$705425T1)*($m1)}% of its damage dealt '
+                     'over $705425d.',
+            'heal_spell': 705425, 'expected': 1.25, 'cast_spell': 803742, 'auras': [[705424, 1]], 'wait_ms': 5500,
+            'periodic_damage': True, **changes}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class CastLeechRatioPeriodicDamageTests(unittest.TestCase):
+    def test_the_periodic_total_is_read_on_the_dummy_after_its_ticks_with_the_dbc_link_cited(self):
+        scenario, [expectation] = behaviour_scenario(load_class_file(30), anima_ambusher_entry())
+        steps = run.validate(scenario)['steps']
+        heal = next(step for step in steps if step.get('label') == expectation.model['heal_label'])
+        self.assertEqual((heal['metric'], heal['spell'], heal['target']), ('spell_damage_total', 705425, 'dummy'))
+        self.assertEqual(expectation.model['expected'], 1.25)
+        self.assertIn('Spell.dbc 705424 Effect[0] 6 -> 705425', scenario['contract'])
+        ticks = [step['ms'] for step in steps if step.get('label') == '705424 cast_leech_ratio periodic_total ticks']
+        self.assertEqual(ticks, [5500, 5500])
+
+    def test_no_periodic_tick_is_unmeasured_and_landed_ticks_are_judged(self):
+        _, [expectation] = behaviour_scenario(load_class_file(30), anima_ambusher_entry())
+        model = expectation.model
+        judge = lambda ticks: judge_behaviour(base_verdict(expectation), FakeRun({
+            model['damage_baseline_label']: 400.0, model['heal_baseline_label']: 0.0,
+            model['damage_label']: 800.0, model['heal_label']: ticks}), expectation).status
+        self.assertEqual(judge(500.0), 'ok')
+        self.assertEqual(judge(100.0), 'alert')
+        self.assertEqual(judge(0.0), 'unmeasured')
+
+    def test_an_unlinked_spell_a_short_wait_and_a_wrong_value_are_refused_and_absent_is_unchanged(self):
+        for change in ({'heal_spell': 500363}, {'wait_ms': 4000}, {'periodic_damage': 1}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                behaviour_scenario(load_class_file(30), anima_ambusher_entry(**change))
+        plain, [expectation] = behaviour_scenario(load_class_file(30), anima_ambusher_entry(periodic_damage=False))
+        heal = next(step for step in plain['steps'] if step.get('label') == expectation.model['heal_label'])
+        self.assertEqual((heal['metric'], heal['target']), ('spell_heal_total', CASTER))
+        self.assertNotIn('periodic_damage', expectation.model)
+
+
 def r3b_entry(spell: int, kind: str, suffix: str = '') -> dict:
     return r1a_entry(spell, kind, suffix)
 
@@ -9559,6 +12104,29 @@ class FallDamageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             behaviour_scenario(CLASS_FILE, entry)
 
+    def test_a_passive_spell_learns_between_the_without_and_with_landings(self):
+        felsworn = load_class_file(14)
+        entry = {
+            'spell': 520591, 'name': 'Fel Finesse', 'kind': 'fall_damage', 'variant': 'landing',
+            'label_suffix': 'landing', 'quote': 'Reduces damage from falling.', 'cast_spell': 520591,
+            'height': 30, 'receiver': CASTER,
+        }
+        scenario, expectations = behaviour_scenario(felsworn, entry)
+        run.validate(scenario)
+        steps = scenario['steps']
+        falls = [index for index, step in enumerate(steps) if step['action'] == 'fall']
+        learns = [index for index, step in enumerate(steps) if step.get('action') == 'learn' and step.get('spell') == 520591]
+        casts = cast_indices(steps, 520591)
+        self.assertEqual(len(falls), 2)
+        self.assertEqual(len(learns), 1)
+        self.assertEqual(casts, [])
+        self.assertLess(falls[0], learns[0])
+        self.assertLess(learns[0], falls[1])
+        self.assertTrue(all(steps[index]['actor'] == CASTER and steps[index]['height'] == 30 for index in falls))
+        self.assertIn('learning passive 520591', scenario['contract'])
+        self.assertEqual([expectation.check for expectation in expectations],
+                         ['behaviour_fall_damage', 'behaviour_cast_condition'])
+
 
 @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
 class CostGateRemovalLimitTests(unittest.TestCase):
@@ -9570,6 +12138,17 @@ class CostGateRemovalLimitTests(unittest.TestCase):
         self.assertEqual(verdict.status, 'ok')
         self.assertIn('1250 ms global cooldown', verdict.explanation)
         self.assertIn('1350 ms', verdict.explanation)
+
+    def test_a_removal_talent_aura_reading_is_judged_without_an_attempt_level(self):
+        _, expectations = behaviour_scenario(CLASS_FILE, r3b_entry(707663, 'cost_gate', 'cooldown'))
+        with_arm = next(expectation for expectation in expectations if expectation.label.endswith(' with'))
+        model = {key: value for key, value in with_arm.model.items() if key not in ('level', 'held_ms')}
+        aura = replace(with_arm, label=f'{with_arm.label} aura', displayed='1', model={**model, 'reading': 'aura'})
+        self.assertIn('removal', aura.model)
+        verdict = judge_behaviour(base_verdict(aura), FakeRun({aura.label: 1.0}), aura)
+        self.assertEqual(verdict.status, 'ok')
+        self.assertNotIn('removed cooldown', verdict.explanation)
+        self.assertEqual(seeded(aura, 0.0), 'alert')
 
     def test_the_removal_reads_the_cooldown_right_after_the_first_cast(self):
         scenario, expectations = behaviour_scenario(CLASS_FILE, r3b_entry(707663, 'cost_gate', 'cooldown'))
@@ -9622,6 +12201,39 @@ class HitRatioStatedBonusTests(unittest.TestCase):
         entry = {**r3b_entry(706320, 'hit_ratio', 'oath_condemn'), 'expected': 1.06}
         with self.assertRaises(ValueError):
             behaviour_scenario(CLASS_FILE, entry)
+
+    def test_additive_stated_ratio_and_bonus_inversion(self):
+        from behaviours import stated_ratio
+        from compare import stated_bonus_of_ratio
+        self.assertAlmostEqual(stated_ratio(20.0, (5.0, 30.0), additive=True), 1.42 / 1.35, places=9)
+        self.assertAlmostEqual(stated_ratio(25.0, (5.0, 30.0), True, True), 1.43 / 1.35, places=9)
+        self.assertAlmostEqual(stated_bonus_of_ratio(1.42 / 1.35, [5.0, 30.0], True), 20.0, places=6)
+        self.assertGreater(stated_bonus_of_ratio(1.4416 / 1.365, [5.0, 30.0], True), 21.6)
+        entry = {**r3b_entry(706320, 'hit_ratio', 'oath_condemn'),
+                 'expected': round(1.42 / 1.35, 4),
+                 'stated': {'bonus': 20, 'parts': [5, 30], 'additive': True}}
+        _, [expectation] = behaviour_scenario(CLASS_FILE, entry)
+        self.assertEqual(expectation.model['stated'], {'bonus': 20.0, 'parts': [5.0, 30.0], 'additive': True})
+        self.assertEqual(judge_behaviour(base_verdict(expectation),
+                                         self.runs(expectation, 1.42 / 1.35, 0.0), expectation).status, 'ok')
+        self.assertEqual(judge_behaviour(base_verdict(expectation),
+                                         self.runs(expectation, stated_ratio(12.0, (5.0, 30.0), additive=True), 0.0),
+                                         expectation).status, 'alert')
+        self.assertEqual(judge_behaviour(base_verdict(expectation),
+                                         self.runs(expectation, stated_ratio(28.0, (5.0, 30.0), additive=True), 0.0),
+                                         expectation).status, 'alert')
+
+    def test_additive_truncated_stated_step_reading(self):
+        from compare import Bonus, engine_step_reading
+        stated = {'bonus': 25.0, 'parts': [5.0, 30.0], 'truncated': True, 'additive': True}
+        ok = engine_step_reading(Bonus((1.43 / 1.35 - 1) * 100, 0.01, 25.0, 40), stated)
+        self.assertEqual(ok.status, 'ok')
+        self.assertIn('[6, 37]', ok.text)
+        off = engine_step_reading(Bonus((1.42 / 1.35 - 1) * 100, 0.01, 25.0, 40), stated)
+        self.assertEqual(off.status, 'alert')
+        self.assertIn('[6, 36]', off.text)
+        off_mult = engine_step_reading(Bonus((1.4522 / 1.365 - 1) * 100, 0.01, 25.0, 40), stated)
+        self.assertEqual(off_mult.status, 'alert')
 
 
 @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
@@ -10019,6 +12631,16 @@ class NecromancerB2TargetsAndHealthTests(unittest.TestCase):
         for change in ({'target': 'caster', 'measure_actor': 'caster'}, {'target_health_pct': 100}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 metric_delta_scenario(load_fixture_class_file(23), metric_delta_spec({**entry, **change}))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_health_gated_cast_waits_for_the_target_state_before_the_phase_auras(self):
+        aura = {'action': 'set_aura', 'actor': CASTER, 'spell': 680276, 'stacks': 1}
+        health = {'action': 'set_health_pct', 'actor': CASTER, 'target': TARGET, 'pct': 10}
+        gated = {'action': 'cast', 'actor': CASTER, 'spell': 681350, 'target': TARGET}
+        self.assertEqual(settled_health_gates(RECORDS, [aura, health, gated]),
+                         [health, {'action': 'wait', 'ms': TARGET_HEALTH_WAIT_MS}, aura, gated])
+        ungated = {**gated, 'spell': 503640}
+        self.assertEqual(settled_health_gates(RECORDS, [aura, health, ungated]), [aura, health, ungated])
 
     @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
     def test_a_health_loss_ratio_reads_the_health_after_every_strike(self):
@@ -10649,6 +13271,20 @@ class MetricDeltaReagentTests(unittest.TestCase):
         self.assertFalse(any(step.get('action') == 'add_item' and step.get('item') == 37201 for step in steps))
 
 
+class TotemItemTests(unittest.TestCase):
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_cast_gets_its_totem_item(self):
+        records = records_of(load_class_file(17))
+        self.assertEqual(reagent_steps(records, 804773), [{'action': 'add_item', 'actor': 'caster', 'item': 5565,
+                                                           'count': 1}])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_cast_without_a_totem_adds_only_its_reagents(self):
+        records = records_of(load_fixture_class_file(23))
+        self.assertEqual(reagent_steps(records, 803777), [{'action': 'add_item', 'actor': 'caster', 'item': 37201,
+                                                           'count': 1}])
+
+
 class ImmunityCarrierAuraTests(unittest.TestCase):
     def entry(self, spell: int) -> dict:
         return next(entry for entry in load_fixture_class_file(23)['behaviours']
@@ -10739,6 +13375,44 @@ class ScriptHitCastPowerTests(unittest.TestCase):
         self.assertTrue(all(step['value'] == 300 for step in self.power_steps(entry)))
 
 
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class ScriptHitCasterAvoidanceTests(unittest.TestCase):
+    def entry(self, **fields) -> dict:
+        base = next(entry for entry in load_fixture_class_file(23)['behaviours']
+                    if entry['spell'] == 501997 and entry['kind'] == 'script_hit')
+        return {**base, **fields}
+
+    def test_each_trial_sets_the_avoidance_before_its_casts_with_a_hostile_melee_striker(self):
+        entry = self.entry(caster_avoidance={'dodge': 100, 'parry': 0})
+        scenario, _ = behaviour_scenario(load_fixture_class_file(23), entry)
+        run.validate(scenario)
+        steps = scenario['steps']
+        avoidance = [index for index, step in enumerate(steps) if step['action'] == 'set_combat_avoidance']
+        self.assertEqual(len(avoidance), 2 * entry['trials'] + 1)
+        self.assertEqual(steps[avoidance[0] + 1], {'action': 'attack', 'actor': CASTER, 'target': 'striker'})
+        self.assertTrue(all(steps[index] == {'action': 'set_combat_avoidance', 'actor': CASTER, 'dodge': 100.0,
+                                             'parry': 0.0} for index in avoidance))
+        casts = [index for index, step in enumerate(steps) if step['action'] == 'cast']
+        self.assertLess(avoidance[0], casts[0])
+        strikers = [creature for creature in scenario['creatures'] if creature['id'] == 'striker']
+        self.assertEqual([(creature['reaction'], creature['stationary']) for creature in strikers], [(2, True)])
+        self.assertIn('dodge and parry set to 100% and 0%', scenario['contract'])
+
+    def test_mutant_without_caster_avoidance_there_is_no_striker_and_no_avoidance_step(self):
+        scenario, _ = behaviour_scenario(load_fixture_class_file(23), self.entry())
+        self.assertNotIn('set_combat_avoidance', [step['action'] for step in scenario['steps']])
+        self.assertFalse(any(creature.get('reaction') == 2 for creature in scenario['creatures']))
+
+    def test_a_strike_spell_or_a_bad_avoidance_is_refused(self):
+        refused = [self.entry(caster_avoidance={'dodge': 100, 'parry': 0}, strike_spell=133),
+                   self.entry(caster_avoidance={'dodge': 101, 'parry': 0}),
+                   self.entry(caster_avoidance={'dodge': True, 'parry': 0}),
+                   self.entry(caster_avoidance={'dodge': 50})]
+        for entry in refused:
+            with self.subTest(entry=entry.get('caster_avoidance')), self.assertRaisesRegex(ValueError, 'script_hit'):
+                behaviour_scenario(load_fixture_class_file(23), entry)
+
+
 class ScriptHitReceiverAuraTests(unittest.TestCase):
     IMMUNITY = 7743
 
@@ -10783,6 +13457,122 @@ class ScriptHitReceiverAuraTests(unittest.TestCase):
     def test_a_timing_without_auras_or_an_empty_stack_is_refused(self):
         for fields in ({'receiver_auras': [], 'receiver_auras_after_casts': True},
                        {'receiver_auras': [[self.IMMUNITY, 0]]}):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                behaviour_scenario(load_fixture_class_file(23), self.entry(**fields))
+
+
+class ScriptHitReceiverAuraRemovalTests(unittest.TestCase):
+    REMOVED = 7743
+    STACKED = 7744
+
+    def entry(self, **fields) -> dict:
+        base = next(entry for entry in load_fixture_class_file(23)['behaviours']
+                    if entry['spell'] == 531130 and entry.get('label_suffix') == 'damage')
+        return {**base, 'receiver_aura_removals': [[self.REMOVED, 0]], **fields}
+
+    def steps(self, **fields) -> list[dict]:
+        scenario, _ = behaviour_scenario(load_fixture_class_file(23), self.entry(**fields))
+        return scenario['steps']
+
+    def removals(self, steps: list[dict]) -> list[int]:
+        return [index for index, step in enumerate(steps) if step.get('action') == 'set_aura'
+                and step.get('spell') == self.REMOVED and step.get('stacks') == 0]
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_removal_follows_the_last_cast_of_every_trial_in_both_arms(self):
+        steps = self.steps()
+        removals = self.removals(steps)
+        self.assertEqual(len(removals), 2 * self.entry()['trials'])
+        self.assertTrue(all(steps[index]['target'] == 'dummy' for index in removals))
+        self.assertTrue(all(steps[index - 1]['action'] == 'wait' and steps[index - 2]['action'] == 'cast'
+                            for index in removals))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_no_wait_after_casts_puts_the_removal_straight_after_the_cast(self):
+        steps = self.steps(no_wait_after_casts=True)
+        self.assertTrue(all(steps[index - 1]['action'] == 'cast' for index in self.removals(steps)))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_stack_read_precedes_the_removal_in_the_treatment_arm_only(self):
+        steps = self.steps(no_wait_after_casts=True, stacks_read_before_removal=[self.STACKED, 5])
+        reads = [index for index, step in enumerate(steps)
+                 if step.get('metric') == 'aura_stacks' and step.get('equals') == 5]
+        self.assertEqual(len(reads), self.entry()['trials'])
+        self.assertTrue(all(steps[index]['actor'] == 'dummy' and 'SETUP' in steps[index]['label'] for index in reads))
+        removals = self.removals(steps)
+        self.assertEqual([index + 2 for index in reads], removals[-self.entry()['trials']:])
+
+    def gated(self) -> list[dict]:
+        return self.steps(no_wait_after_casts=True, stacks_read_before_removal=[self.STACKED, 5])
+
+    def learn_of_the_tooltip_spell(self, steps: list[dict]) -> int:
+        spell = self.entry()['spell']
+        return max(index for index, step in enumerate(steps) if step.get('action') == 'learn'
+                   and step.get('spell') == spell)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_every_treatment_trial_starts_only_with_the_auras_absent(self):
+        steps = self.gated()
+        learned = self.learn_of_the_tooltip_spell(steps)
+        trials = self.entry()['trials']
+        clean = [index for index, step in enumerate(steps) if 'SETUP clean' in step.get('label', '')]
+        self.assertEqual(len(clean), 2 * trials)
+        self.assertTrue(all(index > learned for index in clean))
+        for index in clean[0::2]:
+            self.assertEqual((steps[index]['metric'], steps[index]['spell'], steps[index]['equals'],
+                              steps[index]['actor']), ('aura', self.REMOVED, 0, 'dummy'))
+            self.assertNotIn('within_ms', steps[index])
+            self.assertEqual((steps[index + 1]['metric'], steps[index + 1]['spell'], steps[index + 1]['equals']),
+                             ('aura_stacks', self.STACKED, 0))
+            self.assertTrue(steps[index + 2]['action'] == 'set_aura' and steps[index + 2]['spell'] != self.REMOVED)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_control_leftover_is_removed_after_its_drain_and_before_the_learn(self):
+        steps = self.gated()
+        learned = self.learn_of_the_tooltip_spell(steps)
+        self.assertEqual((steps[learned - 1]['action'], steps[learned - 1]['spell'], steps[learned - 1]['stacks'],
+                          steps[learned - 1]['target']), ('set_aura', self.REMOVED, 0, 'dummy'))
+        self.assertEqual(steps[learned - 3]['label'], 'control drain')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_aura_is_read_present_just_before_each_treatment_removal_only(self):
+        steps = self.gated()
+        removals = self.removals(steps)
+        trials = self.entry()['trials']
+        for index in removals[-trials:]:
+            self.assertEqual((steps[index - 1]['metric'], steps[index - 1]['spell'], steps[index - 1]['equals'],
+                              steps[index - 1]['actor']), ('aura', self.REMOVED, 1, 'dummy'))
+            self.assertNotIn('within_ms', steps[index - 1])
+        self.assertEqual(sum(1 for step in steps if 'present' in step.get('label', '')), trials)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_gates_exist_only_with_a_stack_read(self):
+        steps = self.steps(no_wait_after_casts=True)
+        self.assertFalse([step for step in steps if 'SETUP' in step.get('label', '')])
+        self.assertEqual(len(self.removals(steps)), 2 * self.entry()['trials'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_delay_waits_before_the_removal_and_the_contract_names_it(self):
+        scenario, _ = behaviour_scenario(load_fixture_class_file(23), self.entry(receiver_aura_removals=[[7743, 700]]))
+        steps = scenario['steps']
+        for index in self.removals(steps):
+            self.assertEqual((steps[index - 1]['action'], steps[index - 1]['ms']), ('wait', 700))
+        self.assertIn('the harness removes the auras [7743]', scenario['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_an_entry_without_removals_is_unchanged_by_the_new_fields(self):
+        plain = {key: value for key, value in self.entry().items() if key != 'receiver_aura_removals'}
+        explicit = {**plain, 'receiver_aura_removals': [], 'no_wait_after_casts': False}
+        self.assertEqual(behaviour_scenario(load_fixture_class_file(23), plain)[0],
+                         behaviour_scenario(load_fixture_class_file(23), explicit)[0])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_removal_without_its_conditions_is_refused(self):
+        for fields in ({'no_wait_after_casts': True, 'receiver_aura_removals': []},
+                       {'receiver_aura_removals': [[self.REMOVED, -1]]},
+                       {'stacks_read_before_removal': [self.STACKED, 0]},
+                       {'receiver_auras': [[self.REMOVED, 1]]},
+                       {'casts': []}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 behaviour_scenario(load_fixture_class_file(23), self.entry(**fields))
 
@@ -10857,6 +13647,44 @@ class ScriptHitMultiplierTests(unittest.TestCase):
     def test_a_multiplier_must_be_positive(self):
         with self.assertRaises(ValueError):
             behaviour_scenario(load_fixture_class_file(23), {**self.entry('one_disease'), 'multiplier': 0})
+
+
+class ScriptHitCreatureCastTests(unittest.TestCase):
+    def entry(self) -> dict:
+        return next(entry for entry in load_class_file(28)['behaviours']
+                    if entry['spell'] == 500535 and entry.get('label_suffix') == 'bomb_hit')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+    def test_a_creature_cast_hit_leaves_the_class_known_auras_out_of_the_model(self):
+        from hits import reference_script_hit_model
+        class_file = load_class_file(28)
+        _, [expectation] = behaviour_scenario(class_file, self.entry())
+        self.assertTrue(expectation.model['creature_cast'])
+        self.assertEqual(expectation.model['modifiers'], [])
+        self.assertIn('a creature-cast hit', expectation.rule)
+        credited = reference_script_hit_model(class_file, 500535, 801982, unresisted=True, hit_effect=0,
+                                              level_points=True)
+        self.assertEqual([modifier.spell_id for modifier in credited.modifiers], [887016])
+        self.assertLess(credited.mean, expectation.model['reference']['mean'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+    def test_the_measured_model_ignores_a_measured_known_aura_for_a_creature_cast_hit(self):
+        from hits import known_aura_label, measured_hit_model
+        class_file = load_class_file(28)
+        _, [expectation] = behaviour_scenario(class_file, self.entry())
+        measured = {**class_file['reference_stats'], known_aura_label(887016): 1.0}
+        for label in expectation.model['measurements'].values():
+            measured.setdefault(label, 60.0 if 'view_level' in label else 0.0)
+        model = measured_hit_model(class_file, expectation, measured)
+        self.assertEqual(model.modifiers, ())
+        self.assertEqual(model.mean, expectation.model['reference']['mean'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+    def test_creature_cast_needs_a_caster_entry_no_multiplier_and_a_boolean(self):
+        for changes in ({'caster_entry': None}, {'multiplier': 1.25}, {'creature_cast': 1}):
+            entry = {key: value for key, value in {**self.entry(), **changes}.items() if value is not None}
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(load_class_file(28), entry)
 
 
 class MetricDeltaItemTests(unittest.TestCase):
@@ -11108,6 +13936,44 @@ def cycle_one_entry(spell: int, suffix: str) -> dict:
                 if entry['spell'] == spell and entry.get('label_suffix') == suffix)
 
 
+def rescue_entry() -> dict:
+    return next(entry for entry in load_class_file(28)['behaviours']
+                if entry['spell'] == 520445 and entry.get('label_suffix') == 'rescue_heal')
+
+
+class AllyStrikeTests(unittest.TestCase):
+    def test_strike_actors_are_distinct_allies_struck_after_the_trigger_only(self):
+        base = {'spell': 41394, 'health': 500, 'max_health': 10000, 'after_trigger_ms': 2000}
+        self.assertEqual(metric_delta_strike({**base, 'actors': ['ally', 'ally2']}).actors, ('ally', 'ally2'))
+        self.assertEqual(metric_delta_strike(base).actors, ())
+        for changes in ({'actors': []}, {'actors': ['ally', 'ally']}, {'actors': ['caster']}, {'actors': 'ally'},
+                        {'actors': ['ally'], 'after_trigger_ms': None}, {'actors': ['ally'], 'owned_entry': 50068},
+                        {'actors': ['ally'], 'attack_after': True}, {'actors': ['ally'], 'dx': 5.0}):
+            raw = {key: value for key, value in {**base, **changes}.items() if value is not None}
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                metric_delta_strike(raw)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+    def test_the_allies_are_struck_in_the_after_phase_and_only_set_in_the_before_phase(self):
+        scenario, [expectation] = behaviour_scenario(load_class_file(28), rescue_entry())
+        steps = run.validate(scenario)['steps']
+        before = first_index(steps, label=expectation.model['before_label'])
+        strikes = [index for index, step in enumerate(steps) if step['action'] == 'cast' and step['actor'] == 'striker']
+        self.assertEqual([steps[index]['target'] for index in strikes], ['ally', 'ally2'])
+        self.assertTrue(all(index > before for index in strikes))
+        self.assertLess(first_index(steps, action='cast', actor=CASTER, spell=520445), strikes[0])
+        health = [(index, step['actor']) for index, step in enumerate(steps) if step['action'] == 'set_health']
+        self.assertEqual([actor for _, actor in health], ['ally', 'ally2', 'ally', 'ally2'])
+        self.assertTrue(health[1][0] < before < health[2][0])
+        self.assertIn('The strikes land on ally, ally2 instead of the caster', scenario['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+    def test_struck_actors_must_be_ally_arm_allies(self):
+        entry = rescue_entry()
+        with self.assertRaisesRegex(ValueError, 'ally2'):
+            behaviour_scenario(load_class_file(28), {**entry, 'ally_arm': {'allies': 1}})
+
+
 class OwnedCreatureStrikeTests(unittest.TestCase):
     @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
     def test_a_metric_delta_strike_hits_the_owned_creature_in_the_after_phase_only(self):
@@ -11152,6 +14018,102 @@ class OwnedCreatureStrikeTests(unittest.TestCase):
         for reaction in (3, -1, True, '0'):
             with self.assertRaises(ValueError):
                 metric_delta_strike({'spell': 1715, 'health': 1, 'max_health': 1, 'reaction': reaction})
+
+    def test_a_strike_striker_entry_is_a_positive_entry(self):
+        self.assertEqual(metric_delta_strike({'spell': 32247, 'health': 1, 'max_health': 1,
+                                              'striker_entry': 418}).striker_entry, 418)
+        self.assertIsNone(metric_delta_strike({'spell': 32247, 'health': 1, 'max_health': 1}).striker_entry)
+        for entry in (0, -1, True, '418', 418.0):
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                metric_delta_strike({'spell': 32247, 'health': 1, 'max_health': 1, 'striker_entry': entry})
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_strike_striker_entry_replaces_the_default_striker_only(self):
+        entry = cycle_one_entry(500335, 'cloud_per_strike')
+        default, _ = behaviour_scenario(load_fixture_class_file(23), entry)
+        named, _ = behaviour_scenario(load_fixture_class_file(23),
+                                      {**entry, 'strike': {**entry['strike'], 'striker_entry': 418}})
+
+        def striker(scenario: dict) -> dict:
+            return next(creature for creature in scenario['creatures'] if creature['id'] == 'striker')
+        self.assertEqual(striker(default)['entry'], 36)
+        self.assertEqual(striker(named)['entry'], 418)
+        self.assertEqual({**striker(named), 'entry': 36}, striker(default))
+        self.assertEqual(default['steps'], named['steps'])
+        self.assertIn('The striker is creature 418.', named['contract'])
+        self.assertNotIn('The striker is creature', default['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_strike_attack_after_starts_the_striker_melee_after_each_strike(self):
+        entry = cycle_one_entry(681460, 'stun')
+        default, _ = behaviour_scenario(load_fixture_class_file(23), entry)
+        attacking, _ = behaviour_scenario(load_fixture_class_file(23),
+                                          {**entry, 'strike': {**entry['strike'], 'attack_after': True}})
+        steps = run.validate(attacking)['steps']
+        strikes = [index for index, step in enumerate(steps) if step['action'] == 'cast' and step['actor'] == 'striker']
+        attacks = [index for index, step in enumerate(steps) if step['action'] == 'creature_attack']
+        self.assertEqual(len(attacks), len(strikes))
+        self.assertTrue(all(steps[index]['actor'] == 'striker' and steps[index]['target'] == 'caster'
+                            for index in attacks))
+        self.assertTrue(all(attack == strike + 2 for strike, attack in zip(strikes, attacks)))
+        self.assertEqual([step for step in steps if step['action'] != 'creature_attack'],
+                         run.validate(default)['steps'])
+        self.assertIn('melees the caster (creature_attack)', attacking['contract'])
+        self.assertFalse(any(step['action'] == 'creature_attack' for step in default['steps']))
+
+    def test_a_strike_attack_after_is_a_boolean_on_a_caster_strike_by_a_non_aggressive_striker(self):
+        base = {'spell': 41394, 'health': 300000, 'max_health': 1000000}
+        self.assertTrue(metric_delta_strike({**base, 'attack_after': True}).attack_after)
+        self.assertFalse(metric_delta_strike(base).attack_after)
+        for changes in ({'attack_after': 1}, {'attack_after': 'yes'}, {'attack_after': True, 'reaction': 2},
+                        {'attack_after': True, 'owned_entry': 50068}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                metric_delta_strike({**base, **changes})
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_strike_melee_hit_bonus_sets_the_striker_melee_hit_only(self):
+        entry = cycle_one_entry(500335, 'cloud_per_strike')
+        default, _ = behaviour_scenario(load_fixture_class_file(23), entry)
+        bonus, _ = behaviour_scenario(load_fixture_class_file(23),
+                                      {**entry, 'strike': {**entry['strike'], 'melee_hit_bonus': True}})
+
+        def striker(scenario: dict) -> dict:
+            return next(creature for creature in scenario['creatures'] if creature['id'] == 'striker')
+        self.assertNotIn('melee_hit_bonus', striker(default))
+        self.assertEqual(striker(bonus)['melee_hit_bonus'], 100)
+        self.assertEqual({key: value for key, value in striker(bonus).items() if key != 'melee_hit_bonus'},
+                         striker(default))
+        self.assertEqual(default['steps'], bonus['steps'])
+        self.assertIn('melee_hit_bonus is 100', bonus['contract'])
+        self.assertNotIn('melee_hit_bonus', default['contract'])
+        run.validate(bonus)
+
+    def test_a_strike_melee_hit_bonus_is_a_boolean(self):
+        base = {'spell': 11976, 'health': 10000, 'max_health': 10000}
+        self.assertTrue(metric_delta_strike({**base, 'melee_hit_bonus': True}).melee_hit_bonus)
+        self.assertFalse(metric_delta_strike(base).melee_hit_bonus)
+        for value in (1, 100, 'yes', None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                metric_delta_strike({**base, 'melee_hit_bonus': value})
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_unbroken_gains_follow_the_striker_type_and_a_swapped_rate_alerts(self):
+        gains = {'demon_rate': (418, 325), 'undead_rate': (3, 150), 'other_rate': (36, 75)}
+        for suffix, (striker_entry, gain) in gains.items():
+            with self.subTest(suffix=suffix):
+                scenario, [expectation] = behaviour_scenario(witch_hunter_file(707407),
+                                                             witch_hunter_entry(707407, 'metric_delta', suffix))
+                run.validate(scenario)
+                striker = next(creature for creature in scenario['creatures'] if creature['id'] == 'striker')
+                self.assertEqual(striker['entry'], striker_entry)
+                model = expectation.model
+
+                def judged(after: float) -> str:
+                    values = {model['before_label']: 282.0, model['after_label']: after}
+                    return judge_behaviour(base_verdict(expectation), FakeRun(values), expectation).status
+                self.assertEqual(judged(282.0 + gain), 'ok')
+                for other in {75, 150, 325} - {gain}:
+                    self.assertEqual(judged(282.0 + other), 'alert')
 
     def test_an_owned_strike_never_runs_in_the_before_phase(self):
         with self.assertRaises(ValueError):
@@ -11223,6 +14185,44 @@ class ResurrectAmountTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cast_combat_spec({'spell': 803605, 'name': 'n', 'quote': 'q', 'resurrect_amounts': True})
 
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_cast_combat_resurrect_amounts_refuses_effect_18_and_non_resurrect(self):
+        bloodmage = load_class_file(20)
+        effect18 = cast_combat_spec({
+            'spell': 803585, 'name': 'Vampyr Bite',
+            'quote': 'Brings a dead player back to life with $s1% health and mana.',
+            'resurrect': True, 'resurrect_amounts': True})
+        with self.assertRaisesRegex(ValueError, r'113.*Effect\[0\]=18'):
+            cast_combat_scenario(bloodmage, effect18)
+        non_res = cast_combat_spec({
+            'spell': 562723, 'name': 'Moon Gaze', 'quote': 'Cannot be used in combat.',
+            'resurrect': True, 'resurrect_amounts': True})
+        with self.assertRaisesRegex(ValueError, 'requires a resurrection effect'):
+            cast_combat_scenario(bloodmage, non_res)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_cast_combat_adds_the_reagent_before_the_cast(self):
+        spec = cast_combat_spec({'spell': 807679, 'name': 'Reborn from Ash', 'quote': 'Can be used in combat.',
+                                 'resurrect': True, 'resurrect_amounts': True})
+        scenario, _ = cast_combat_scenario(load_class_file(24), spec)
+        run.validate(scenario)
+        steps = scenario['steps']
+        learn = next(index for index, step in enumerate(steps)
+                     if step.get('action') == 'learn' and step.get('spell') == 807679)
+        cast = next(index for index, step in enumerate(steps)
+                    if step.get('action') == 'cast' and step.get('spell') == 807679)
+        added = [step for step in steps[learn:] if step.get('action') == 'add_item']
+        self.assertEqual(added, [{'action': 'add_item', 'actor': 'caster', 'item': 7068, 'count': 1}])
+        self.assertLess(steps.index(added[0], learn), cast)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_cast_combat_adds_no_item_for_a_spell_without_reagent(self):
+        scenario, _ = cast_combat_scenario(CLASS_FILE, cast_combat_spec(spiritual_ascension_cast_combat_entry()))
+        steps = scenario['steps']
+        learn = next(index for index, step in enumerate(steps)
+                     if step.get('action') == 'learn' and step.get('spell') == SPIRITUAL_ASCENSION)
+        self.assertFalse(any(step.get('action') == 'add_item' for step in steps[learn:]))
+
 
 class MetricDeltaDummyDistanceTests(unittest.TestCase):
     @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
@@ -11250,6 +14250,69 @@ class MetricDeltaDummyDistanceTests(unittest.TestCase):
     def test_a_distance_outside_the_harness_bound_is_refused(self):
         with self.assertRaises(ValueError):
             behaviour_scenario(load_fixture_class_file(23), {**cycle_one_entry(300240, 'range_extended'), 'dummy_distance': 150})
+
+
+WITCH_HUNTER_CLASS_ID = 15
+DARKSLAYER_DAMAGE = {'spell': 503681, 'name': 'Darkslayer damage', 'kind': 'hit_ratio', 'variant': 'damage',
+                     'label_suffix': 'damage', 'quote': 'Increases the damage of Darkslayer by $s1%', 'expected': 1.5,
+                     'observe_spell': 804179, 'treatment': {'learn': [503681]}, 'critical': False, 'trials': 4}
+
+
+def witch_hunter_file(spell: int) -> dict:
+    return for_entry(load_class_file(WITCH_HUNTER_CLASS_ID), spell)
+
+
+def witch_hunter_entry(spell: int, kind: str, variant: str | None) -> dict:
+    [entry] = [entry for entry in load_class_file(WITCH_HUNTER_CLASS_ID)['behaviours']
+               if entry['spell'] == spell and entry['kind'] == kind and entry.get('variant') == variant]
+    return entry
+
+
+def placed_dummy(scenario: dict) -> dict:
+    return next(creature for creature in scenario['creatures'] if creature['id'] == 'dummy')
+
+
+class RangedDummyPlacementTests(unittest.TestCase):
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_ranged_hit_ratio_places_the_dummy_at_the_midpoint_of_its_range(self):
+        scenario, _ = behaviour_scenario(witch_hunter_file(503681), DARKSLAYER_DAMAGE)
+        run.validate(scenario)
+        self.assertEqual(placed_dummy(scenario)['distance'], 17.5)
+        self.assertIn('the dummy stands 17.5 yd from the caster', scenario['contract'])
+        stated, _ = behaviour_scenario(witch_hunter_file(503681), {**DARKSLAYER_DAMAGE, 'dummy_distance': 20})
+        self.assertEqual(placed_dummy(stated)['distance'], 20.0)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_mutant_without_the_ranged_default_the_dummy_stays_at_melee_distance(self):
+        with mock.patch('behaviours.cast_distance', return_value=3):
+            scenario, _ = behaviour_scenario(witch_hunter_file(503681), DARKSLAYER_DAMAGE)
+        self.assertEqual(placed_dummy(scenario)['distance'], 3)
+        self.assertNotIn('the dummy stands', scenario['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_stated_distance_places_the_dummy_of_each_kind_and_a_melee_cast_keeps_three_yards(self):
+        for spell, kind, variant, distance in ((680498, 'cast_applies_aura', 'dark_oath_duration', 10),
+                                               (705450, 'script_hit', None, 12), (705453, 'cost_gate', 'vault', 8)):
+            entry = witch_hunter_entry(spell, kind, variant)
+            plain, _ = behaviour_scenario(witch_hunter_file(spell), entry)
+            stated, _ = behaviour_scenario(witch_hunter_file(spell), {**entry, 'dummy_distance': distance})
+            self.assertEqual(placed_dummy(plain)['distance'], 3)
+            self.assertNotIn('The dummy stands', plain['contract'])
+            self.assertEqual(placed_dummy(stated)['distance'], float(distance))
+            self.assertIn(f'The dummy stands {distance} yd from the caster.', stated['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_cast_applies_aura_expiry_pair_shares_the_stated_distance(self):
+        from expiry import behaviour_expiry
+        entry = {**witch_hunter_entry(680498, 'cast_applies_aura', 'dark_oath_duration'), 'dummy_distance': 10}
+        scenario, _ = behaviour_expiry(witch_hunter_file(680498), entry)
+        self.assertEqual(placed_dummy(scenario)['distance'], 10.0)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_stated_distance_outside_the_harness_bound_is_refused(self):
+        for distance in (0, 150):
+            with self.assertRaises(ValueError):
+                behaviour_scenario(witch_hunter_file(503681), {**DARKSLAYER_DAMAGE, 'dummy_distance': distance})
 
 
 CURSE_OF_THE_LICH_BASE = {
@@ -11320,6 +14383,130 @@ class SummonSchoolCritArmTests(unittest.TestCase):
         self.assertLess(reads[0], gate)
         self.assertLess(gate, reads[1])
         self.assertNotIn({'action': 'learn', 'actor': CASTER, 'spell': 300240}, steps)
+
+
+class ShadowhoundStrikesPerCallTests(unittest.TestCase):
+    def built(self, strikes: bool = True):
+        entry = dict(witch_hunter_entry(802273, 'script_hit', 'shadowhound_strike'))
+        if not strikes:
+            entry.pop('strikes_per_cast')
+        scenario, [expectation] = behaviour_scenario(witch_hunter_file(802273), entry)
+        run.validate(scenario)
+        return scenario, expectation
+
+    def seeded(self, expectation: Expectation, calls: list[float]) -> FakeRun:
+        strikes = expectation.model['strikes']
+        values = {strikes['landed']: sum(calls), strikes['critical']: 0,
+                  expectation.model['measurements']['count']: sum(calls)}
+        for (before, after), call in zip(strikes['trials'], calls):
+            values.update({before: 10.0, after: 10.0 + call})
+        return FakeRun(values)
+
+    def judged(self, expectation: Expectation, run_values: FakeRun) -> Verdict:
+        ok = replace(base_verdict(expectation), status='ok', explanation='seeded hit mean')
+        model = expectation.model
+        return compare_module.strikes_verdict(ok, [run_values], model['strikes'], model['measurements']['count'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_each_treatment_call_is_read_before_the_call_and_after_its_settle(self):
+        scenario, expectation = self.built()
+        steps = scenario['steps']
+        reads = [index for index, step in enumerate(steps) if step.get('metric') == 'owned_creature_spell_cast_count']
+        calls = [index for index, step in enumerate(steps) if step.get('action') == 'cast' and step['spell'] == 802273]
+        self.assertEqual(len(reads), 12)
+        self.assertEqual(len(calls), 6)
+        for call, (before, after) in zip(calls, zip(reads[::2], reads[1::2])):
+            self.assertLess(before, call)
+            self.assertLess(call, after)
+            self.assertEqual((steps[before]['spell'], steps[before]['entry']), (706332, 50124))
+        self.assertEqual(expectation.model['strikes']['per_cast'], 2)
+        landed = [step for step in steps if step.get('label') == expectation.model['strikes']['landed']]
+        self.assertEqual(len(landed), 1)
+        self.assertNotIn('critical', landed[0])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_one_strike_per_call_alerts_and_two_keep_the_hit_verdict(self):
+        _, expectation = self.built()
+        self.assertEqual(self.judged(expectation, self.seeded(expectation, [2] * 6)).status, 'ok')
+        self.assertEqual(self.judged(expectation, self.seeded(expectation, [1] * 6)).status, 'alert')
+        self.assertEqual(self.judged(expectation, self.seeded(expectation, [2] * 5 + [0])).status, 'alert')
+        self.assertEqual(self.judged(expectation, self.seeded(expectation, [2] * 5 + [4])).status, 'alert')
+        verdict = self.judged(expectation, self.seeded(expectation, [2] * 6))
+        self.assertIn('12 casts, 12 landed, 12 usable, 0 critical, 0 not landed', verdict.explanation)
+        missing = self.seeded(expectation, [2] * 6)
+        del missing.values[expectation.model['strikes']['landed']]
+        self.assertEqual(self.judged(expectation, missing).status, 'unmeasured')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_an_entry_without_the_field_keeps_its_scenario_and_verdict(self):
+        scenario, expectation = self.built(strikes=False)
+        self.assertNotIn('strikes', expectation.model)
+        self.assertFalse(any(step.get('metric') == 'owned_creature_spell_cast_count' for step in scenario['steps']))
+        sentinel = replace(base_verdict(expectation), status='ok', explanation='seeded hit mean')
+        with mock.patch.object(compare_module, 'judged_hit', return_value=sentinel):
+            self.assertIs(compare_module.judge_hit(base_verdict(expectation), {}, [(None, FakeRun({}), expectation)],
+                                                   None), sentinel)
+
+
+class PaviseRemainingLifetimeTests(unittest.TestCase):
+    def built(self, variant: str):
+        entry = witch_hunter_entry(705524, 'metric_delta', variant)
+        scenario, [expectation] = behaviour_scenario(witch_hunter_file(705524), entry)
+        run.validate(scenario)
+        return scenario, expectation
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_timer_is_read_at_the_same_step_after_each_cast_with_the_talent_learned_between(self):
+        scenario, expectation = self.built('pavise_remaining')
+        steps = scenario['steps']
+        reads = [index for index, step in enumerate(steps) if step.get('metric') == 'owned_creature_remaining_ms']
+        casts = [index for index, step in enumerate(steps) if step.get('action') == 'cast']
+        learn = steps.index({'action': 'learn', 'actor': CASTER, 'spell': 705524})
+        self.assertEqual(len(reads), 2)
+        self.assertEqual([steps[index]['entry'] for index in reads], [50519, 50519])
+        self.assertEqual([steps[index]['spell'] for index in casts], [520865, 520865])
+        self.assertLess(reads[0], learn)
+        self.assertLess(learn, casts[1])
+        for cast, read in zip(casts, reads):
+            self.assertEqual(steps[cast + 1:read], [{'action': 'wait', 'ms': 500}])
+        self.assertEqual((expectation.model['expected_gain'], expectation.model['tolerance']), (2000, 100))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_timer_gain_alerts_for_a_missing_or_off_extension(self):
+        _, expectation = self.built('pavise_remaining')
+        model = expectation.model
+
+        shield = model['shield_after_learn']
+
+        def judged(before: float, after: float) -> str:
+            values = {model['before_label']: before, model['after_label']: after,
+                      shield['before_label']: shield['item'], shield['after_label']: shield['item']}
+            return judge_behaviour(base_verdict(expectation), FakeRun(values), expectation).status
+        self.assertEqual(judged(9500, 11500), 'ok')
+        self.assertEqual(judged(9475, 11525), 'ok')
+        self.assertEqual(judged(9500, 9500), 'alert')
+        self.assertEqual(judged(9500, 11300), 'alert')
+        self.assertEqual(judged(9500, 11700), 'alert')
+        self.assertEqual(judged(-1, 11500), 'alert')
+        self.assertEqual(judged(9500, -1), 'alert')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_presence_arms_read_gone_and_held_at_the_same_moment(self):
+        moments = {}
+        for variant in ('pavise_base_gone', 'pavise_ext_margin'):
+            scenario, expectation = self.built(variant)
+            steps = scenario['steps']
+            cast = max(index for index, step in enumerate(steps)
+                       if step.get('action') == 'cast' and step.get('spell') == 520865)
+            elapsed, seen = 0, []
+            for step in steps[cast + 1:]:
+                elapsed += step.get('ms', 0) if step.get('action') == 'wait' else 0
+                if step.get('metric') == 'owned_creature_count':
+                    seen.append(elapsed)
+            moments[variant] = seen
+            self.assertEqual(expectation.model['after_expiry_expected'], 0)
+        self.assertEqual(moments['pavise_base_gone'], [9925, 10975])
+        self.assertEqual(moments['pavise_ext_margin'], [10975, 12975])
 
 
 class TakenHitLearnedArmTests(unittest.TestCase):
@@ -11512,6 +14699,1179 @@ class MetricDeltaOwnCastContrastTests(unittest.TestCase):
         self.assertEqual(other.model['contrast'], 'condition')
         _, [learned] = behaviour_scenario(load_fixture_class_file(23), {**own, 'setup_only_after': False})
         self.assertEqual(learned.model['contrast'], 'learned')
+
+
+from test_periodic_dispel_party import PartyPulseTests  # noqa: E402,F401
+from test_fixed_count_swing import FixedCountSwingTests  # noqa: E402,F401
+from test_cost_gate_relocate import CostGateRelocateBeforeAttemptTests  # noqa: E402,F401
+from test_cost_gate_aura_removal import CostGateCooldownOnEventTests  # noqa: E402,F401
+from test_cost_gate_cast_end import CostGateCooldownFromCastEndTests  # noqa: E402,F401
+from test_cost_gate_excluding_aura import CostGateExcludingAuraTests  # noqa: E402,F401
+from test_cost_gate_power_force_crit import CostGatePowerForceCritTests  # noqa: E402,F401
+from test_dispel_count_group import DispelCountGroupTests  # noqa: E402,F401
+from test_cast_applies_aura_ranged_slot import CastAppliesAuraRangedSlotTests  # noqa: E402,F401
+from test_cast_applies_aura_target_auras import CastAppliesAuraTargetAurasTests  # noqa: E402,F401
+from test_hit_ratio_weapon_crit import HitRatioWeaponCritTests  # noqa: E402,F401
+from test_cooldown_trial_stop_attack import CooldownTrialStopAttackTests  # noqa: E402,F401
+from test_crit_rate_cast_spell import CritRateArmRouteTests, CritRateCastSpellTests  # noqa: E402,F401
+from test_crit_rate_refresh import CritRateRefreshTests  # noqa: E402,F401
+from test_crit_rate_target_state import CritRateTargetStateTests  # noqa: E402,F401
+from test_crit_rate_parts import CritRatePartsTests  # noqa: E402,F401
+from test_spell_extremum_evidence import SpellExtremumEvidenceTests, SpellExtremumStrikeTests  # noqa: E402,F401
+from test_crit_rate_observed_target_auras import CritRateObservedTargetAurasTests  # noqa: E402,F401
+from test_p5_link_labels import P5LinkLabelTests  # noqa: E402,F401
+from test_value_read_effects import ValueReadEffectsTests  # noqa: E402,F401
+from test_opt_in_fixture_fields import CastAppliesAuraDummyDistanceTests  # noqa: E402,F401
+from test_required_aura_kept_stacks import (HitRatioKeepsArmStacksTests,  # noqa: E402,F401
+                                            RequiredAuraKeepsEntryStacksTests, StacksSetSinceLastCastTests)
+from test_weapon_flat_order import PercentThenNormalizedFlatTests  # noqa: E402,F401
+from test_hit_ratio_pooled_pilot import (PooledPilotSizeTests, TreatmentAmountJudgeTests,  # noqa: E402,F401
+                                         TreatmentAmountReadTests)
+from test_hit_ratio_mean_ratio import MeanRatioGenerationTests, MeanRatioJudgeTests  # noqa: E402,F401
+from test_hit_ratio_stat_slope import (SpellPowerSlopeJudgeTests, SpellPowerSlopeScenarioTests,  # noqa: E402,F401
+                                       StatSlopeJudgeTests, StatSlopeScenarioTests, RangedAttackPowerSlopeTests,
+                                       SpiritSlopeTests)
+from test_restart_auras import RestartAurasTests  # noqa: E402,F401
+
+
+UNBROKEN = 707407
+VERSUS_SIZED_TRIALS = 1111
+
+
+def versus_run(treatment_shift: float, treatment_power: float = 2282.0, treatment_armor: float = 528.0,
+               trials: int = VERSUS_SIZED_TRIALS):
+    versus = hit_ratio_versus.parse(witch_hunter_entry(UNBROKEN, 'hit_ratio', 'versus_hits')['versus_creature_type'])
+    prefix = 'versus label'
+    reads = {arm: [(f'{arm} {mark} total', f'{arm} {mark} count') for mark in ('start', *range(1, trials + 1))]
+             for arm in ('control', 'treatment')}
+    model = {'kind': 'hit_ratio', 'reads': reads, 'expected': 1.0, 'expected_bonus': 0.0, 'trials': trials,
+             'trial_limit': 111, 'minimum_hits': 1, 'metric': 'melee_damage_total',
+             hit_ratio_versus.NAME: hit_ratio_versus.model(versus, 36, prefix, trials, 2800, 60)}
+    factor = 1 - armor_reduction(528, 60, 60)
+    values, total, count = {}, 0.0, 0.0
+    for arm, power, armor in (('control', 2282.0, 528.0), ('treatment', treatment_power, treatment_armor)):
+        marks = reads[arm]
+        values[marks[0][0]], values[marks[0][1]] = total, count
+        versus_reads = model[hit_ratio_versus.NAME]['reads'][arm]
+        drift = (power - 2282.0) / 14 * 2.8 * factor
+        for trial, ((total_label, count_label), hit) in enumerate(zip(marks[1:], control_hits(trials))):
+            total += hit + drift + (treatment_shift if arm == 'treatment' else 0.0)
+            count += 1
+            values[total_label], values[count_label] = total, count
+            values[versus_reads['attack_power'][trial]] = power
+            values[versus_reads['amount'][trial]] = 1000.0
+        values[versus_reads['armor']], values[versus_reads['level']] = armor, 60.0
+        values.update({label: 0.0 for label in versus_reads['resistances']})
+    expectation = Expectation('label', BEHAVIOUR_HIT_RATIO, UNBROKEN, 0, None, '1.0', 'prose', model)
+    return judge_behaviour(base_verdict(expectation), FakeRun(values), expectation), 200 * factor
+
+
+class HitRatioVersusTests(unittest.TestCase):
+    def entry(self, **changes) -> dict:
+        entry = json.loads(json.dumps(witch_hunter_entry(UNBROKEN, 'hit_ratio', 'versus_hits')))
+        entry['versus_creature_type'].update(changes)
+        return entry
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_arms_swing_at_their_own_dummy_after_the_strikes_with_their_reads(self):
+        entry = self.entry()
+        scenario, [expectation] = behaviour_scenario(witch_hunter_file(UNBROKEN), entry)
+        steps = scenario['steps']
+        attacks = [step['target'] for step in steps if step['action'] == 'attack']
+        self.assertEqual(attacks, ['dummy'] * entry['trials'] + ['versus_dummy'] * entry['trials'])
+        strikes = [step for step in steps if step['action'] == 'cast' and step['actor'] == 'striker']
+        self.assertEqual(len(strikes), 8 + 2 * entry['trials'])
+        self.assertEqual({(creature['id'], creature['entry']) for creature in scenario['creatures']},
+                         {('dummy', 36), ('versus_dummy', 6133), ('striker', 418)})
+        versus = expectation.model['versus_creature_type']
+        self.assertEqual((versus['mask'], versus['speed_s']), (36, 2.8))
+        labels = {step.get('label') for step in steps}
+        for arm in ('control', 'treatment'):
+            reads = versus['reads'][arm]
+            self.assertTrue(set(reads['attack_power'] + reads['amount'] + reads['resistances']
+                                + [reads['armor'], reads['level']]) <= labels)
+        self.assertIn('creature type mask 36 from the DBC', scenario['contract'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_control_type_inside_the_mask_or_another_aura_is_refused(self):
+        for changes in ({'control_type': 3}, {'treatment_type': 9, 'control_type': 6}, {'effect': 0}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(witch_hunter_file(UNBROKEN), self.entry(**changes))
+
+    def test_a_malformed_option_is_refused(self):
+        raw = witch_hunter_entry(UNBROKEN, 'hit_ratio', 'versus_hits')['versus_creature_type']
+        for broken in ({**raw, 'source': ''}, {**raw, 'warmup_strikes': 0}, {**raw, 'treatment_entry': 36},
+                       {key: value for key, value in raw.items() if key != 'striker_entry'}, {**raw, 'effect': 3}):
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                hit_ratio_versus.parse(broken)
+
+    def test_the_modelled_versus_difference_is_ok(self):
+        verdict, flat = versus_run(200 * (1 - armor_reduction(528, 60, 60)))
+        self.assertEqual(verdict.status, 'ok')
+        self.assertAlmostEqual(verdict.expected, flat)
+        self.assertIn('modelled difference', verdict.explanation)
+        self.assertEqual(verdict.detail['sized_trials'], VERSUS_SIZED_TRIALS)
+
+    def test_an_attack_power_drift_between_the_arms_is_shifted_out(self):
+        flat = 200 * (1 - armor_reduction(528, 60, 60))
+        self.assertEqual(versus_run(flat, treatment_power=2382.0)[0].status, 'ok')
+
+    def test_a_server_adding_no_versus_attack_power_alerts(self):
+        self.assertEqual(versus_run(0.0)[0].status, 'alert')
+
+    def test_a_server_adding_half_the_versus_attack_power_alerts(self):
+        flat = 200 * (1 - armor_reduction(528, 60, 60))
+        self.assertEqual(versus_run(flat / 2)[0].status, 'alert')
+
+    def test_dummies_that_differ_in_armor_are_not_judged(self):
+        verdict, _ = versus_run(0.0, treatment_armor=600.0)
+        self.assertEqual(verdict.status, 'unmeasured')
+        self.assertIn('differ in armor', verdict.explanation)
+
+
+
+class SwingCleaveTests(unittest.TestCase):
+    ENTRY = {'spell': 570726, 'name': 'Rampaging Hounds (hound melee cleaves 1 additional enemy)',
+             'kind': 'fixed_count', 'label_suffix': 'rampaging_cleave',
+             'quote': 'melee attacks now cleave 1 additional nearby enemy.', 'expected': 1, 'radius': 5.0,
+             'cluster_yd': 4.0, 'primary_distance_reads': True, 'setup_casts': [[801343, 'caster']],
+             'cast_spell': 802273, 'target_rank': 567570, 'repeats': 1, 'settle_ms': 8000,
+             'radius_reason': 'seeded swing cleave entry',
+             'swing_cleave': {'entry': 50124, 'aura': 562027, 'arm_wait_ms': 2000, 'control_ms': 8000}}
+
+    def generated(self, **changes):
+        entry = {key: value for key, value in {**self.ENTRY, **changes}.items() if value is not None}
+        return behaviour_scenario(load_fixture_class_file(23), entry)
+
+    def values(self, expectation, arm_extras=(2, 2), arm_swings=4, control_extras=(0, 0), control_swings=4,
+               primary=0, far=0, control_aura=0, arm_aura=1, on_primary=1, spell_hits=None):
+        spell_hits = spell_hits or {}
+        model = expectation.model
+        values = {label: 2.0 for label in model['primary_distances']}
+        phases = model['swing_cleave']
+        for name, extras, swings, aura in (('control', control_extras, control_swings, control_aura),
+                                           ('arm', arm_extras, arm_swings, arm_aura)):
+            phase = phases[name]
+            values[phase['primary'][0]], values[phase['primary'][1]] = 0.0, float(primary if name == 'arm' else 0)
+            for (start, end), count in zip(phase['extras'], extras):
+                values[start], values[end] = 0.0, float(count)
+            values[phase['far'][0]], values[phase['far'][1]] = 0.0, float(far if name == 'arm' else 0)
+            values[phase['hits'][0]], values[phase['hits'][1]] = 0.0, float(swings + spell_hits.get(name, 0))
+            for index, (start, end) in enumerate(phase['spells']):
+                values[start], values[end] = 0.0, float(spell_hits.get(name, 0) if index == 0 else 0)
+            values.update({label: float(on_primary) for label in phase['presence']})
+            values.update({label: float(aura) for label in phase['aura']})
+        values.update({label: values[phases['arm']['extras'][index][1]]
+                       for index, label in enumerate(model['dummy_labels'])})
+        values[model['far_label']] = float(far)
+        return values
+
+    def judged(self, **values):
+        _, [expectation] = self.generated()
+        return judge_behaviour(base_verdict(expectation), FakeRun(self.values(expectation, **values)), expectation)
+
+    def judged_with_spells(self, strip_spells=False, **values):
+        _, [expectation] = self.generated(swing_cleave={**self.ENTRY['swing_cleave'],
+                                                        'creature_spells': [567570, 706332]})
+        run = FakeRun(self.values(expectation, **values))
+        if strip_spells:
+            phases = {name: {**phase, 'spells': []} for name, phase in expectation.model['swing_cleave'].items()}
+            expectation = replace(expectation, model={**expectation.model, 'swing_cleave': phases})
+        return judge_behaviour(base_verdict(expectation), run, expectation)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_creature_own_spell_hits_are_taken_out_of_its_landed_hits(self):
+        verdict = self.judged_with_spells(spell_hits={'control': 2, 'arm': 4})
+        self.assertEqual(verdict.status, 'ok')
+        self.assertEqual(verdict.measured, 1.0)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_mutant_counting_the_cleave_in_the_landed_hits_alerts(self):
+        verdict = self.judged_with_spells(strip_spells=True, spell_hits={'control': 2, 'arm': 4})
+        self.assertEqual(verdict.status, 'alert')
+        self.assertEqual(verdict.measured, 0.5)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_spell_hits_only_and_no_melee_hit_is_unmeasured(self):
+        verdict = self.judged_with_spells(arm_swings=0, arm_extras=(0, 0), spell_hits={'arm': 3})
+        self.assertEqual(verdict.status, 'unmeasured')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_an_entry_without_swing_cleave_keeps_its_per_cast_model(self):
+        _, [expectation] = self.generated(swing_cleave=None, settle_ms=0, learn=[570726])
+        self.assertNotIn('swing_cleave', expectation.model)
+        self.assertIn('per_cast', expectation.model)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_cause_is_learned_only_after_the_control_phase(self):
+        scenario, [expectation] = self.generated()
+        steps = scenario['steps']
+        learns = [index for index, step in enumerate(steps)
+                  if step.get('action') == 'learn' and step.get('spell') == 570726]
+        control_end = next(index for index, step in enumerate(steps)
+                           if step.get('label') == expectation.model['swing_cleave']['control']['hits'][1])
+        self.assertEqual(len(learns), 1)
+        self.assertGreater(learns[0], control_end)
+        attacks = [step for step in steps if step.get('action') == 'attack']
+        self.assertEqual(attacks, [{'action': 'attack', 'actor': CASTER, 'target': 'primary', 'pet': True}])
+        self.assertNotIn('per_cast', expectation.model)
+
+    FIXTURES = [{'spell': 984584, 'effect': 0, 'amount': -500}, {'spell': 530014, 'effect': 1, 'amount': 100}]
+
+    def fixture_judged(self, held=None, fixtures=None):
+        _, [expectation] = self.generated(swing_cleave={**self.ENTRY['swing_cleave'],
+                                                        'dummy_auras': fixtures or self.FIXTURES})
+        values = self.values(expectation)
+        for phase in expectation.model['swing_cleave'].values():
+            for fixture in phase['dummy_auras']:
+                values.update({label: float(fixture['expected']) for label in fixture['labels']})
+        if held:
+            values[held(expectation)] = 0.0
+        return expectation, judge_behaviour(base_verdict(expectation), FakeRun(values), expectation)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_dummy_auras_are_set_on_the_extra_dummies_only_before_the_attack(self):
+        scenario, [expectation] = self.generated(swing_cleave={**self.ENTRY['swing_cleave'],
+                                                               'dummy_auras': self.FIXTURES})
+        steps = scenario['steps']
+        sets = [step for step in steps if step.get('action') == 'set_aura' and step.get('target')]
+        extras = {f'extra{index}' for index in range(1, len(expectation.model['dummy_labels']) + 1)}
+        self.assertEqual({step['target'] for step in sets}, extras)
+        self.assertEqual(len(sets), 2 * len(extras))
+        self.assertLess(max(steps.index(step) for step in sets),
+                        next(index for index, step in enumerate(steps) if step.get('action') == 'attack'))
+        self.assertEqual({(step['spell'], step['effect'], step['amount']) for step in sets},
+                         {(984584, 0, -500), (530014, 1, 100)})
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_held_dummy_auras_keep_the_exact_count_judgement(self):
+        _, verdict = self.fixture_judged()
+        self.assertEqual(verdict.status, 'ok')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_mutant_a_dummy_aura_lost_during_the_arm_phase_is_unmeasured(self):
+        _, verdict = self.fixture_judged(held=lambda expectation: expectation.model['swing_cleave']['arm'][
+            'dummy_auras'][0]['labels'][1])
+        self.assertEqual(verdict.status, 'unmeasured')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_verdict_names_its_dummy_aura_fixtures(self):
+        _, verdict = self.fixture_judged()
+        self.assertTrue(verdict.explanation.endswith(
+            '; fixture: aura 984584 effect 0 amount -500, 530014 effect 1 amount 100 set by harness set_aura on the '
+            "extra dummies (a precondition, not the claim's subject)"))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_mutant_a_model_without_its_fixtures_does_not_name_them(self):
+        expectation, held = self.fixture_judged()
+        stripped = replace(expectation, model={key: value for key, value in expectation.model.items()
+                                               if key != 'fixtures'})
+        values = self.values(stripped)
+        for phase in stripped.model['swing_cleave'].values():
+            for fixture in phase['dummy_auras']:
+                values.update({label: float(fixture['expected']) for label in fixture['labels']})
+        mutant = judge_behaviour(base_verdict(stripped), FakeRun(values), stripped)
+        self.assertNotIn('fixture: aura', mutant.explanation)
+        self.assertEqual((mutant.status, mutant.measured), (held.status, held.measured))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_an_entry_without_dummy_auras_has_no_fixture_model_or_step(self):
+        scenario, [expectation] = self.generated()
+        self.assertTrue(all('dummy_auras' not in phase for phase in expectation.model['swing_cleave'].values()))
+        self.assertNotIn('fixtures', expectation.model)
+        self.assertNotIn('fixture: aura', self.judged().explanation)
+        self.assertFalse([step for step in scenario['steps'] if step.get('action') == 'set_aura'])
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_dummy_auras_refuse_unknown_fields(self):
+        with self.assertRaises(ValueError):
+            self.generated(swing_cleave={**self.ENTRY['swing_cleave'], 'dummy_auras': [{'spell': 984584}]})
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_swing_cleave_refuses_a_learned_cause_or_unknown_fields(self):
+        with self.assertRaises(ValueError):
+            self.generated(learn=[570726])
+        with self.assertRaises(ValueError):
+            self.generated(swing_cleave={'entry': 50124, 'aura': 562027})
+        with self.assertRaises(ValueError):
+            self.generated(repeats=2)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_creature_spells_are_read_by_caster_entry_in_every_phase(self):
+        scenario, _ = self.generated(swing_cleave={**self.ENTRY['swing_cleave'], 'creature_spells': [800697]})
+        reads = [step for step in scenario['steps'] if step.get('metric') == 'spell_damage_count'
+                 and step.get('caster_entry') == 50124]
+        self.assertEqual([step['spell'] for step in reads], [800697] * 4)
+        plain, _ = self.generated()
+        self.assertFalse(any(step.get('caster_entry') for step in plain['steps']))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_one_extra_hit_per_landed_swing_is_ok(self):
+        verdict = self.judged()
+        self.assertEqual(verdict.status, 'ok')
+        self.assertEqual(verdict.measured, 1.0)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_mutant_two_hits_per_swing_alerts(self):
+        verdict = self.judged(arm_extras=(4, 4))
+        self.assertEqual(verdict.status, 'alert')
+        self.assertEqual(verdict.measured, 2.0)
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_mutant_a_hit_on_the_primary_alerts(self):
+        self.assertEqual(self.judged(primary=1).status, 'alert')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_far_hit_or_a_control_hit_alerts(self):
+        self.assertEqual(self.judged(far=1).status, 'alert')
+        self.assertEqual(self.judged(control_extras=(1, 0)).status, 'alert')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_no_landed_swing_is_unmeasured_never_ok(self):
+        self.assertEqual(self.judged(arm_swings=0, arm_extras=(0, 0)).status, 'unmeasured')
+        self.assertEqual(self.judged(control_swings=0).status, 'unmeasured')
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_a_wrong_aura_state_or_an_absent_hound_is_unmeasured(self):
+        self.assertEqual(self.judged(arm_aura=0).status, 'unmeasured')
+        self.assertEqual(self.judged(control_aura=1).status, 'unmeasured')
+        self.assertEqual(self.judged(on_primary=0).status, 'unmeasured')
+
+
+SHIELD = 1200
+NOT_READY = 67
+
+
+def gate_entry(variant: str) -> dict:
+    return next(entry for entry in load_class_file(15)['behaviours']
+                if entry.get('kind') == 'cost_gate' and entry.get('variant') == variant)
+
+
+def scenario_of(entry: dict):
+    scenario, expectations = behaviour_scenario(load_class_file(15), entry)
+    run.validate(scenario)
+    return scenario, expectations
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class CostGateShieldTests(unittest.TestCase):
+    def test_the_shield_is_equipped_once_after_the_learn_and_before_the_first_cast(self):
+        steps = scenario_of(gate_entry('pavise_gate'))[0]['steps']
+        equips = [index for index, step in enumerate(steps) if step['action'] == 'equip' and step['item'] == SHIELD]
+        learn = next(index for index, step in enumerate(steps) if step['action'] == 'learn' and step['spell'] == 681453)
+        first_cast = next(index for index, step in enumerate(steps)
+                          if step['action'] == 'cast' and step['spell'] == 520865)
+        self.assertEqual(len(equips), 1)
+        self.assertLess(learn, equips[0])
+        self.assertLess(equips[0], first_cast)
+        self.assertFalse([step for step in steps if step['action'] == 'set_skill' and step.get('skill') == 433])
+
+    def test_without_the_option_no_shield_or_learn_step_is_written(self):
+        entry = {key: value for key, value in gate_entry('pavise_gate').items()
+                 if key not in ('shield_after_learn', 'learn')}
+        steps = scenario_of(entry)[0]['steps']
+        self.assertFalse([step for step in steps if step.get('item') == SHIELD or step.get('spell') == 681453])
+
+    def test_the_option_names_item_slot_and_a_boolean(self):
+        for value in (True, {'item': SHIELD}, {'item': '1200', 'slot': 16, 'rejected_before': False}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                scenario_of({**gate_entry('pavise_gate'), 'shield_after_learn': value})
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class CostGateStrikeTests(unittest.TestCase):
+    def test_every_arm_takes_one_strike_after_the_wait_with_the_victim_aura_set_first(self):
+        scenario, _ = scenario_of(gate_entry('shroud_gate'))
+        steps = scenario['steps']
+        strikes = [index for index, step in enumerate(steps)
+                   if step['action'] == 'cast' and step['actor'] == STRIKER and step['spell'] == 16067]
+        self.assertEqual(len(strikes), 3)
+        for index in strikes:
+            self.assertEqual(steps[index]['target'], 'caster')
+            self.assertEqual(steps[index - 1]['action'], 'set_health')
+            self.assertEqual((steps[index - 2]['action'], steps[index - 2]['spell']), ('set_aura', 213))
+            self.assertEqual(steps[index - 3]['ms'], 3200)
+        self.assertIn(STRIKER, [creature['id'] for creature in scenario['creatures']])
+
+    def test_every_arm_attempts_at_the_stated_time_from_the_priming_cast(self):
+        steps = scenario_of(gate_entry('shroud_gate'))[0]['steps']
+        waits = [step['ms'] for step in steps if step.get('label', '').endswith('cooldown wait')]
+        self.assertEqual([wait + 3200 + 300 for wait in waits], [80500, 80500, 79500])
+
+    def test_without_the_option_no_striker_is_written(self):
+        entry = {key: value for key, value in gate_entry('shroud_gate').items()
+                 if key not in ('strike', 'strike_victim_auras', 'after_wait_ms')}
+        scenario = scenario_of(entry)[0]
+        self.assertNotIn(STRIKER, [creature['id'] for creature in scenario['creatures']])
+        self.assertFalse([step for step in scenario['steps'] if step.get('actor') == STRIKER])
+
+    def test_misuse_is_refused(self):
+        base = gate_entry('shroud_gate')
+        for changes in ({'resets': True}, {'after_wait_ms': 80000},
+                        {'strike': {**base['strike'], 'in_before': True}},
+                        {'strike': {**base['strike'], 'owned_entry': 1}}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                scenario_of({**base, **changes})
+        with self.assertRaises(ValueError):
+            scenario_of({**{key: value for key, value in base.items() if key != 'strike'}})
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class CostGateMutantTests(unittest.TestCase):
+    def judged(self, variant: str, flip: set[str]) -> dict[str, str]:
+        _, expectations = scenario_of(gate_entry(variant))
+        out = {}
+        for expectation in expectations:
+            read = float(expectation.displayed)
+            if expectation.model['arm'] in flip:
+                read = float(NOT_READY) if read == 0 else 0.0
+            out[expectation.model['arm']] = judge_behaviour(base_verdict(expectation),
+                                                            FakeRun({expectation.label: read}), expectation).status
+        return out
+
+    def test_a_server_that_cuts_the_stated_time_passes_and_the_two_mutants_alert(self):
+        for variant in ('shroud_gate', 'pavise_gate'):
+            with self.subTest(variant=variant):
+                self.assertEqual(set(self.judged(variant, set()).values()), {'ok'})
+                self.assertEqual(self.judged(variant, {'with'})['with'], 'alert')
+                self.assertEqual(self.judged(variant, {'beyond'})['beyond'], 'alert')
+                self.assertEqual(self.judged(variant, {'without'})['without'], 'alert')
+
+
+OWNED_AURA_PET = 50124
+OWNED_AURA_TRIALS = 20
+
+
+def hound_entry(**changes) -> dict:
+    entry = next(entry for entry in load_class_file(15)['behaviours']
+                 if entry.get('spell') == 680255 and entry.get('variant') == 'hound_crit')
+    return {**entry, **changes}
+
+
+def owned_aura_readings(model: dict, control_hit: float = 880.0, treatment_hit: float = 1100.0) -> dict:
+    values = {}
+    for arm, hit in (('control', control_hit), ('treatment', treatment_hit)):
+        for mark, (total_label, count_label) in enumerate(model['reads'][arm]):
+            values[total_label], values[count_label] = 2 * mark * hit, 2 * mark
+    return values
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class HitRatioOwnedAurasTests(unittest.TestCase):
+    def judged(self, **reads):
+        _, [expectation] = behaviour_scenario(load_class_file(15), hound_entry())
+        values = owned_aura_readings(expectation.model, **reads)
+        return judge_behaviour(base_verdict(expectation), FakeRun(values), expectation)
+
+    def test_the_owned_creature_fixture_is_set_before_every_observed_cast_of_both_arms(self):
+        scenario, _ = behaviour_scenario(load_class_file(15), hound_entry())
+        run.validate(scenario)
+        steps = scenario['steps']
+        fixtures = [index for index, step in enumerate(steps)
+                    if step['action'] == 'set_aura' and step.get('owned_entry') == OWNED_AURA_PET]
+        casts = [index for index, step in enumerate(steps) if step['action'] == 'cast' and step['spell'] == 802273]
+        self.assertEqual(len(fixtures), 2 * 2 * OWNED_AURA_TRIALS)
+        self.assertEqual(len(casts), 2 * OWNED_AURA_TRIALS)
+        for cast in casts:
+            self.assertEqual(sum(cast - 8 < index < cast for index in fixtures), 2)
+        self.assertIn('[[984954, 1, 50124], [823764, 1, 50124]]', scenario['contract'])
+
+    def test_without_the_field_no_owned_creature_fixture_is_set(self):
+        entry = {key: value for key, value in hound_entry().items() if key != 'owned_auras'}
+        scenario, _ = behaviour_scenario(load_class_file(15), entry)
+        self.assertFalse([step for step in scenario['steps'] if 'owned_entry' in step])
+
+    def test_crit_hits_at_one_and_a_quarter_times_the_control_are_ok(self):
+        self.assertEqual(self.judged().status, 'ok')
+
+    def test_hounds_without_the_crit_damage_aura_alert(self):
+        self.assertEqual(self.judged(treatment_hit=880.0).status, 'alert')
+        self.assertEqual(self.judged(treatment_hit=880.0 * 7 / 6).status, 'alert')
+        self.assertEqual(self.judged(treatment_hit=1320.0).status, 'alert')
+
+    def test_a_fixture_on_another_creature_or_without_a_caster_entry_is_refused(self):
+        for changes in ({'owned_auras': [[984954, 1, 50224]]}, {'owned_auras': [[984954, 0, OWNED_AURA_PET]]},
+                        {'caster_entry': None}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(load_class_file(15), hound_entry(**changes))
+
+
+class ScriptedCritProbeRefusalTests(unittest.TestCase):
+    PROBED = 500154
+
+    def entry(self, **changes):
+        return {'spell': 680618, 'name': 'Gift of the Sun', 'kind': 'metric_delta', 'quote': 'by $s1%',
+                'trigger_spell': self.PROBED, 'metric': 'spell_done_crit_chance_scripted',
+                'fields': {'spell': self.PROBED, 'target': 'dummy'}, 'before_expected': 0, 'expected': 50,
+                'expected_gain': 50, 'target': 'dummy', **changes}
+
+    def records(self, damage_class=1, attributes2=0, attributes3=0):
+        fields = {'DmgClass': damage_class, 'AttributesEx2': attributes2, 'AttributesEx3': attributes3}
+        return SimpleNamespace(field=lambda table, spell, name: fields[name] if spell == self.PROBED else 0)
+
+    def test_a_melee_holy_probe_with_its_gain_is_generated(self):
+        require_scripted_crit_probe(self.records(), metric_delta_spec(self.entry()))
+
+    def test_a_ranged_spell_is_refused(self):
+        with self.assertRaises(NotModelled):
+            require_scripted_crit_probe(self.records(damage_class=3), metric_delta_spec(self.entry()))
+
+    def test_an_auto_repeat_wand_spell_is_refused(self):
+        with self.assertRaises(NotModelled):
+            require_scripted_crit_probe(self.records(damage_class=0, attributes2=0x20),
+                                        metric_delta_spec(self.entry()))
+
+    def test_an_off_hand_spell_is_refused(self):
+        with self.assertRaises(NotModelled):
+            require_scripted_crit_probe(self.records(attributes3=0x01000000), metric_delta_spec(self.entry()))
+
+    def test_a_read_on_another_actor_than_the_player_is_refused(self):
+        with self.assertRaises(NotModelled):
+            require_scripted_crit_probe(self.records(), metric_delta_spec(self.entry(measure_actor='pet')))
+
+    def test_an_arm_without_its_expected_gain_is_refused(self):
+        entry = self.entry()
+        del entry['expected_gain']
+        with self.assertRaises(NotModelled):
+            require_scripted_crit_probe(self.records(), metric_delta_spec(entry))
+
+    def test_another_metric_is_left_alone(self):
+        require_scripted_crit_probe(self.records(damage_class=3),
+                                    metric_delta_spec(self.entry(metric='spell_done_crit_chance')))
+
+    def test_another_read_judged_as_the_scripted_crit_is_refused(self):
+        entry = self.entry(metric='spell_done_crit_chance', evidence_metric='spell_done_crit_chance_scripted')
+        with self.assertRaises(NotModelled):
+            require_scripted_crit_probe(self.records(damage_class=3), metric_delta_spec(entry))
+
+    def test_the_scripted_crit_judged_as_another_metric_is_refused(self):
+        entry = self.entry(evidence_metric='spell_done_crit_chance')
+        with self.assertRaises(NotModelled):
+            require_scripted_crit_probe(self.records(), metric_delta_spec(entry))
+
+    def test_the_scripted_crit_judged_under_its_own_name_is_generated(self):
+        entry = self.entry(evidence_metric='spell_done_crit_chance_scripted')
+        require_scripted_crit_probe(self.records(), metric_delta_spec(entry))
+
+    def test_another_evidence_metric_of_another_read_is_left_alone(self):
+        entry = self.entry(metric='aura_duration_ms', evidence_metric='enemy_player_aura_duration_ms')
+        require_scripted_crit_probe(self.records(damage_class=3), metric_delta_spec(entry))
+
+    @unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+    def test_the_scenario_generator_runs_the_refusals(self):
+        entry = next(entry for entry in load_class_file(27)['behaviours']
+                     if entry.get('spell') == 680618 and entry.get('variant') == 'above')
+        behaviour_scenario(load_class_file(27), entry)
+        unarmed = {key: value for key, value in entry.items() if key != 'expected_gain'}
+        with self.assertRaisesRegex(NotModelled, 'judged on its expected_gain only'):
+            behaviour_scenario(load_class_file(27), unarmed)
+
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class HitRatioArmCastTargetTests(unittest.TestCase):
+    def entry(self, casts):
+        return {'spell': 805409, 'name': 'Righteous Tempest', 'kind': 'hit_ratio', 'label_suffix': 'routed',
+                'quote': 'Consumes your Oaths, dealing additional damage for each consumed.', 'expected': 1.6,
+                'observe_spell': 570205, 'control': {}, 'treatment': {'casts': casts}, 'critical': False,
+                'trials': 2}
+
+    def casts(self, scenario, spell):
+        return [step for step in run.validate(scenario)['steps'] if step['action'] == 'cast' and step['spell'] == spell]
+
+    def test_bare_ids_and_dummy_items_without_power_make_the_same_steps(self):
+        bare, _ = behaviour_scenario(CLASS_FILE, self.entry([807274]))
+        routed, _ = behaviour_scenario(CLASS_FILE, self.entry([{'spell': 807274}]))
+        self.assertEqual(bare['steps'], routed['steps'])
+        self.assertNotIn('stated targets', bare['contract'])
+
+    def test_a_routed_cast_goes_to_its_target_with_its_power_set_first(self):
+        scenario, _ = behaviour_scenario(CLASS_FILE, self.entry([{'spell': 807274, 'target': CASTER, 'power': 900}]))
+        casts = self.casts(scenario, 807274)
+        self.assertEqual(len(casts), 2)
+        self.assertTrue(all(step['target'] == CASTER for step in casts))
+        steps = scenario['steps']
+        cast = steps.index(casts[0])
+        powered = [index for index, step in enumerate(steps[:cast]) if step['action'] == 'set_power']
+        self.assertEqual(steps[powered[-1]]['value'], 900)
+        self.assertIn('807274 at caster with its power set to 900', scenario['contract'])
+
+    def test_the_ally_is_a_cast_target_only_when_the_scenario_has_the_ally(self):
+        with self.assertRaises(ValueError):
+            behaviour_scenario(CLASS_FILE, self.entry([{'spell': 807274, 'target': ALLY}]))
+        scenario, _ = behaviour_scenario(CLASS_FILE, {**self.entry([{'spell': 807274, 'target': ALLY}]),
+                                                      'caster': ALLY})
+        self.assertTrue(all(step['target'] == ALLY for step in self.casts(scenario, 807274)))
+
+    def test_bad_cast_items_are_refused(self):
+        for bad in ({'spell': 807274, 'power': -1}, {'spell': 807274, 'whom': CASTER}, {'target': CASTER},
+                    {'spell': 807274, 'power': 1.5}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    behaviour_scenario(CLASS_FILE, self.entry([bad]))
+
+    def test_crit_rate_refuses_a_routed_cast(self):
+        entry = {**self.entry([{'spell': 807274, 'target': CASTER}]), 'kind': 'crit_rate', 'expected': 50}
+        entry.pop('critical')
+        with self.assertRaises(ValueError):
+            behaviour_scenario(CLASS_FILE, entry)
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class PhaseAuraStrikerTests(unittest.TestCase):
+    PARRY = [10019, 1, 'striker', 'striker']
+
+    def pushback_entry(self, **changes) -> dict:
+        entry = next(entry for entry in load_fixture_class_file(23)['behaviours']
+                     if entry.get('spell') == 807813 and entry.get('variant') == 'pushback_held')
+        return {**entry, **changes}
+
+    def test_a_striker_aura_is_set_on_the_striker_in_each_phase(self):
+        entry = self.pushback_entry(phase_auras=[*self.pushback_entry().get('phase_auras', []), self.PARRY])
+        scenario, _ = behaviour_scenario(load_fixture_class_file(23), entry)
+        run.validate(scenario)
+        steps = [step for step in scenario['steps'] if step.get('action') == 'set_aura' and step.get('spell') == 10019]
+        self.assertEqual(len(steps), 2)
+        self.assertTrue(all(step.get('target') == 'striker' and 'caster' not in step for step in steps))
+
+    def test_a_striker_aura_without_a_strike_is_refused(self):
+        entry = {key: value for key, value in self.pushback_entry().items() if key != 'strike'}
+        with self.assertRaises(ValueError):
+            behaviour_scenario(load_fixture_class_file(23), {**entry, 'phase_auras': [self.PARRY]})
+
+    def test_mutant_without_the_striker_unit_alerts_this_suite(self):
+        entry = self.pushback_entry(phase_auras=[self.PARRY])
+        with mock.patch('behaviours.PHASE_AURA_UNITS', frozenset({'caster', 'dummy'})):
+            with self.assertRaises(ValueError):
+                behaviour_scenario(load_fixture_class_file(23), entry)
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class PhaseAuraAllyTests(unittest.TestCase):
+    def charges_end_entry(self) -> dict:
+        return next(entry for entry in load_class_file(28)['behaviours']
+                    if entry['spell'] == 805305 and entry.get('variant') == 'charges_end')
+
+    def test_an_after_aura_on_the_ally_is_set_on_the_ally_in_the_after_phase_only(self):
+        scenario, _ = behaviour_scenario(load_class_file(28), self.charges_end_entry())
+        run.validate(scenario)
+        steps = scenario['steps']
+        hastes = [index for index, step in enumerate(steps)
+                  if step.get('action') == 'set_aura' and step.get('spell') in (62531, 27995)]
+        self.assertEqual(len(hastes), 2)
+        self.assertTrue(all(steps[index].get('target') == ALLY and 'caster' not in steps[index] for index in hastes))
+        before = next(index for index, step in enumerate(steps) if step.get('label') == '805305 aura before')
+        self.assertLess(before, hastes[0])
+
+    def test_an_ally_aura_without_an_ally_arm_is_refused(self):
+        entry = {key: value for key, value in self.charges_end_entry().items() if key != 'ally_arm'}
+        with self.assertRaisesRegex(ValueError, 'on or by the ally without an ally_arm ally'):
+            behaviour_scenario(load_class_file(28), entry)
+
+
+def rooted_titanstrike_entry(**changes) -> dict:
+    entry = next(entry for entry in load_fixture_class_file(19)['behaviours']
+                 if entry['kind'] == 'cost_gate' and entry.get('label_suffix') == 'titanstrike')
+    return {**entry, **changes}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class CostGateRootedDummyTests(unittest.TestCase):
+    def test_the_dummy_is_rooted_once_before_the_first_arm(self):
+        scenario, _ = behaviour_scenario(load_fixture_class_file(19), rooted_titanstrike_entry(rooted_dummy=True))
+        run.validate(scenario, run.SIMULATED_CLOCK)
+        steps = scenario['steps']
+        root = {'action': 'set_aura', 'actor': CASTER, 'target': TARGET, 'caster': TARGET,
+                'spell': COST_GATE_DUMMY_ROOT, 'stacks': 1}
+        self.assertEqual(steps.count(root), 1)
+        first_cast = next(index for index, step in enumerate(steps) if step['action'] == 'cast')
+        self.assertLess(steps.index(root), first_cast)
+        self.assertIn(f'Self Root Forever {COST_GATE_DUMMY_ROOT}', scenario['contract'])
+
+    def test_without_the_option_the_dummy_is_free_and_the_readings_match(self):
+        plain, plain_expectations = behaviour_scenario(load_fixture_class_file(19), rooted_titanstrike_entry())
+        rooted, rooted_expectations = behaviour_scenario(load_fixture_class_file(19),
+                                                         rooted_titanstrike_entry(rooted_dummy=True))
+        self.assertNotIn('Self Root Forever', plain['contract'])
+        self.assertEqual(plain_expectations, rooted_expectations)
+        self.assertEqual([step for step in rooted['steps'] if step.get('spell') != COST_GATE_DUMMY_ROOT],
+                         plain['steps'])
+
+    def test_rooted_dummy_is_a_boolean_on_a_dummy_target(self):
+        for changes in ({'rooted_dummy': 1}, {'rooted_dummy': 'true'}, {'rooted_dummy': True, 'target': CASTER}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(load_fixture_class_file(19), rooted_titanstrike_entry(**changes))
+
+
+VENOMANCER_CLASS = {'class_id': 29, 'name': 'Venomancer', 'race': 1, 'level': 60, 'skill_lines': [],
+                    'reference_stats': {}}
+
+
+def protogenesis_cut_entry(**changes) -> dict:
+    return {'spell': 707620, 'name': 'Protogenesis (Expulsion cooldown cut)', 'kind': 'cost_gate',
+            'label_suffix': 'expulsion_cut', 'quote': 'and the cooldown of Expulsion is reduced by $/1000;504403s1 sec.',
+            'gated_spell': 807598, 'resource': 'cooldown', 'reduction': 3000, 'target': CASTER,
+            'after_casts': [[502903, TARGET]], 'after_wait_ms': 1600,
+            'cast_auras': [{'spell': 502903, 'auras': [504404], 'stacks': 9, 'reason': 'stack fixture'}], **changes}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class CostGateForceCritTests(unittest.TestCase):
+    def test_the_caster_holds_the_forced_crit_rating_and_nothing_else_moves(self):
+        plain, plain_expectations = behaviour_scenario(VENOMANCER_CLASS, protogenesis_cut_entry())
+        forced, expectations = behaviour_scenario(VENOMANCER_CLASS, protogenesis_cut_entry(force_crit='spell'))
+        run.validate(forced, run.SIMULATED_CLOCK)
+        self.assertEqual(forced['players'][0]['spell_crit_rating'], FORCED_CRIT_RATING)
+        self.assertNotIn('spell_crit_rating', plain['players'][0])
+        self.assertEqual(forced['steps'], plain['steps'])
+        self.assertEqual(expectations, plain_expectations)
+        self.assertIn('strikes critically', forced['contract'])
+        self.assertNotIn('strikes critically', plain['contract'])
+
+    def test_force_crit_needs_a_known_rating_on_a_cooldown_gate_with_after_casts(self):
+        for changes in ({'force_crit': 'holy'}, {'force_crit': 'spell', 'after_casts': []},
+                        {'force_crit': 'spell', 'resets': True}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(VENOMANCER_CLASS, protogenesis_cut_entry(**changes))
+
+
+FORTITUDE = 1243
+ARCANE_INTELLECT = 1459
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class CostGateTargetAurasTests(unittest.TestCase):
+    AURAS = [[FORTITUDE, 1], [ARCANE_INTELLECT, 1]]
+
+    def fixtures(self) -> list[dict]:
+        return [{'action': 'set_aura', 'actor': CASTER, 'target': TARGET, 'spell': aura, 'stacks': stacks}
+                for aura, stacks in self.AURAS]
+
+    def test_the_dummy_sets_its_auras_on_itself_right_before_every_gated_cast(self):
+        entry = rooted_titanstrike_entry(target_auras=self.AURAS)
+        scenario, _ = behaviour_scenario(load_fixture_class_file(19), entry)
+        run.validate(scenario, run.SIMULATED_CLOCK)
+        steps = scenario['steps']
+        casts = [index for index, step in enumerate(steps)
+                 if step['action'] == 'cast' and step['spell'] == entry['gated_spell']]
+        self.assertGreaterEqual(len(casts), 2)
+        for cast in casts:
+            before = [step for step in steps[:cast] if step['action'] in ('set_aura', 'cast')]
+            self.assertEqual(before[-len(self.AURAS):], self.fixtures())
+        self.assertEqual(sum(step in self.fixtures() for step in steps), len(casts) * len(self.AURAS))
+        self.assertIn(f'the dummy sets the auras {self.AURAS}', scenario['contract'])
+
+    def test_without_the_option_the_steps_and_readings_match(self):
+        plain, plain_expectations = behaviour_scenario(load_fixture_class_file(19), rooted_titanstrike_entry())
+        fixed, fixed_expectations = behaviour_scenario(load_fixture_class_file(19),
+                                                       rooted_titanstrike_entry(target_auras=self.AURAS))
+        self.assertNotIn('the dummy sets the auras', plain['contract'])
+        self.assertEqual(plain_expectations, fixed_expectations)
+        self.assertEqual([step for step in fixed['steps'] if step not in self.fixtures()], plain['steps'])
+
+    def test_target_auras_are_positive_pairs_on_a_dummy_target(self):
+        for changes in ({'target_auras': [[FORTITUDE]]}, {'target_auras': [[FORTITUDE, 0]]},
+                        {'target_auras': [['1243', 1]]}, {'target_auras': [[FORTITUDE, True]]},
+                        {'target_auras': FORTITUDE}, {'target_auras': self.AURAS, 'target': CASTER}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                behaviour_scenario(load_fixture_class_file(19), rooted_titanstrike_entry(**changes))
+
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class CostGateLocationTests(unittest.TestCase):
+    OUTSIDE_SANCTUARY = {'map': 0, 'x': -9617.06, 'y': -288.949, 'z': 57.3053, 'o': 0}
+
+    def test_the_scenario_starts_at_the_stated_location(self):
+        scenario, _ = behaviour_scenario(load_fixture_class_file(19),
+                                         rooted_titanstrike_entry(location=self.OUTSIDE_SANCTUARY))
+        run.validate(scenario, run.SIMULATED_CLOCK)
+        self.assertEqual(scenario['location'], {key: float(value) if key != 'map' else value
+                                                for key, value in self.OUTSIDE_SANCTUARY.items()})
+        self.assertIn('The scenario starts on map 0 at (-9617.06, -288.949, 57.3053).', scenario['contract'])
+
+    def test_without_the_option_the_steps_and_readings_match(self):
+        plain, plain_expectations = behaviour_scenario(load_fixture_class_file(19), rooted_titanstrike_entry())
+        placed, placed_expectations = behaviour_scenario(load_fixture_class_file(19),
+                                                         rooted_titanstrike_entry(location=self.OUTSIDE_SANCTUARY))
+        self.assertNotIn('location', plain)
+        self.assertEqual(plain_expectations, placed_expectations)
+        self.assertEqual(plain['steps'], placed['steps'])
+
+    def test_a_location_names_a_map_and_finite_coordinates(self):
+        for location in ({'map': 0, 'x': 1, 'y': 2, 'z': 3}, {**self.OUTSIDE_SANCTUARY, 'map': -1},
+                         {**self.OUTSIDE_SANCTUARY, 'x': float('nan')}, {**self.OUTSIDE_SANCTUARY, 'zone': 12}):
+            with self.subTest(location=location), self.assertRaises(ValueError):
+                behaviour_scenario(load_fixture_class_file(19), rooted_titanstrike_entry(location=location))
+
+
+DEFENSE_OF_THE_ANCIENTS = 705094
+BLOOD_CURSED_ARMOR = 685028
+
+
+def per_level_group_stack_cap_entry() -> dict:
+    return {'spell': DEFENSE_OF_THE_ANCIENTS, 'name': 'Defense of the Ancients', 'kind': 'group_stack_cap',
+            'quote': 'Does not stack with similar effects.', 'effect': 0, 'partner': BLOOD_CURSED_ARMOR,
+            'partner_effect': 0, 'metric': 'armor', 'relation': 'additive', 'tolerance': 1}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class GroupStackCapPerLevelTests(unittest.TestCase):
+    def test_a_per_level_armor_aura_resolves_at_the_class_level(self):
+        for level, armor in ((60, 1140.0), (50, 890.0)):
+            with self.subTest(level=level):
+                scenario, [expectation] = behaviour_scenario({**CLASS_FILE, 'level': level},
+                                                             per_level_group_stack_cap_entry())
+                run.validate(scenario)
+                self.assertEqual((expectation.model['own_pct'], expectation.model['partner_pct']), (armor, armor))
+                self.assertIn(f'{DEFENSE_OF_THE_ANCIENTS} effect 0, {BLOOD_CURSED_ARMOR} effect 0 is resolved at '
+                              f'the reference level {level}', scenario['contract'])
+
+    def test_the_capped_reading_is_ok_and_the_summed_reading_alerts(self):
+        _, [expectation] = behaviour_scenario(CLASS_FILE, per_level_group_stack_cap_entry())
+        model = expectation.model
+        for combined, status in ((2140.0, 'ok'), (3280.0, 'alert')):
+            with self.subTest(combined=combined):
+                reads = FakeRun({model['baseline_label']: 1000.0, model['own_label']: 2140.0,
+                                 model['combined_label']: combined})
+                self.assertEqual(judge_behaviour(base_verdict(expectation), reads, expectation).status, status)
+
+    def test_a_flat_value_without_a_level_term_keeps_its_contract(self):
+        scenario, _ = group_stack_cap_scenario(CLASS_FILE, group_stack_cap_spec(serendipity_group_stack_cap_entry()))
+        self.assertNotIn('EffectRealPointsPerLevel', scenario['contract'])
+
+
+GUISE = 520753
+ELUDE = 801345
+BATTLE_SCREECH = 706399
+HORN_OF_WAR = 800086
+
+
+def guise_kept_entry(**changes) -> dict:
+    return {'spell': GUISE, 'name': 'Guise', 'kind': 'cast_state', 'quote': 'Usable while stealthed.',
+            'state_aura': ELUDE, 'control_spell': BATTLE_SCREECH, 'kept': True, **changes}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class CastStateKeptTests(unittest.TestCase):
+    def test_the_kept_form_casts_the_control_then_the_spell_under_the_own_state(self):
+        scenario, expectations = behaviour_scenario(CLASS_FILE, guise_kept_entry())
+        run.validate(scenario)
+        self.assertNotIn('creatures', scenario)
+        self.assertEqual([(expectation.label, expectation.displayed) for expectation in expectations],
+                         [(f'{GUISE} cast_state control', '0'), (f'{GUISE} cast_state control_state', '0'),
+                          (f'{GUISE} cast_state allowed', '0'), (f'{GUISE} cast_state kept', '1')])
+        states = [step for step in scenario['steps'] if step.get('spell') == ELUDE and step['action'] == 'set_aura']
+        self.assertEqual(states, [{'action': 'set_aura', 'actor': 'caster', 'spell': ELUDE, 'stacks': 1}] * 2)
+        casts = [step['spell'] for step in scenario['steps'] if step['action'] == 'cast']
+        self.assertEqual(casts, [BATTLE_SCREECH, GUISE])
+
+    def test_a_control_that_keeps_stealth_or_a_mixed_form_is_refused(self):
+        for changes in ({'control_spell': HORN_OF_WAR}, {'blocked_result': 34}, {'kept': False}, {'kept': 1}):
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):
+                    behaviour_scenario(CLASS_FILE, guise_kept_entry(**changes))
+
+    def test_a_spell_that_applies_the_state_itself_is_refused(self):
+        elude_quote = 'Allows you to sneak around in stealth.'
+        for changes, cause in (({'state_aura': 520791}, 'effect 0 triggers 520791: 520791 is 520791 itself'),
+                               ({'spell': ELUDE, 'quote': elude_quote, 'state_aura': 804329},
+                                f'{ELUDE} effect 1 applies aura 16'),
+                               ({'spell': ELUDE, 'quote': elude_quote}, f'{ELUDE} is {ELUDE} itself')):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, f'kept reads .*{cause}'):
+                    behaviour_scenario(CLASS_FILE, guise_kept_entry(**changes))
+
+    def test_a_state_the_spell_breaks_or_the_control_keeps_alerts(self):
+        _, expectations = behaviour_scenario(CLASS_FILE, guise_kept_entry())
+        right = {f'{GUISE} cast_state control': 0.0, f'{GUISE} cast_state control_state': 0.0,
+                 f'{GUISE} cast_state allowed': 0.0, f'{GUISE} cast_state kept': 1.0}
+        for label, wrong in ((f'{GUISE} cast_state kept', 0.0), (f'{GUISE} cast_state control_state', 1.0)):
+            with self.subTest(label=label):
+                for values, status in ((right, 'ok'), ({**right, label: wrong}, 'alert')):
+                    expectation = next(expectation for expectation in expectations if expectation.label == label)
+                    verdict = judge_behaviour(base_verdict(expectation), FakeRun(values), expectation)
+                    self.assertEqual(verdict.status, status)
+
+    def test_kept_form_accepts_precondition_learn_spells_first(self):
+        scenario, _ = behaviour_scenario(CLASS_FILE, guise_kept_entry(learn=[FAITH]))
+        run.validate(scenario)
+        learns = [step['spell'] for step in scenario['steps'] if step['action'] == 'learn']
+        self.assertEqual(learns, [FAITH, GUISE, BATTLE_SCREECH])
+        self.assertIn(f'Precondition spells [{FAITH}] are learned first.', scenario['contract'])
+
+
+NATURES_CALL = 800146
+NATURES_CALL_TAUNT = 680430
+PRIMALIST_BEH_FIXTURE = {
+    'class_id': 31, 'name': 'Primalist', 'race': 1, 'level': 60,
+    'weapon': {'item': 2533, 'slot': 15, 'subclass': 5, 'min_damage': 84.53, 'max_damage': 119.41,
+               'speed_ms': 3300, 'inventory_type': 17, 'normalized_speed': 3.3, 'skill_line': 160},
+    'skill_lines': [110, 112, 114, 160, 496],
+    'ratings': {'spell_hit_rating': 10000, 'melee_hit_rating': 10000, 'expertise_rating': 10000},
+    'reference_stats': {'attack_power': 126.0, 'ranged_attack_power': 47.0,
+                        'spell_power 1': 0.0, 'spell_power 2': 0.0, 'spell_power 3': 0.0,
+                        'spell_power 4': 0.0, 'spell_power 5': 0.0, 'spell_power 6': 0.0,
+                        'stat 0': 73.0, 'stat 1': 57.0, 'stat 2': 75.0, 'stat 3': 100.0, 'stat 4': 108.0,
+                        'skill 110': 300.0, 'skill 112': 300.0, 'skill 114': 300.0, 'skill 160': 300.0,
+                        'skill 496': 300.0},
+}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class AggroRedirectExtendedTests(unittest.TestCase):
+    def natures_call_entry(self, **extra) -> dict:
+        return {
+            'spell': NATURES_CALL, 'name': "Nature's Call", 'kind': 'aggro_redirect',
+            'label_suffix': 'cap_and_dur',
+            'quote': 'leading up to 3 enemies attacking the ally target to attack the Primalist instead for $680430d.',
+            'target': 'ally', 'cast_power': 1000, 'max_redirected': 3, 'taunt_aura': NATURES_CALL_TAUNT,
+            'targets': [{'distance': 5}, {'distance': 5}, {'distance': 5}, {'distance': 5}],
+            **extra,
+        }
+
+    def seeded_cap_values(self, model: dict, before=(1, 1, 1, 1), after=(1, 1, 1, 0), after_ally=(0, 0, 0, 1),
+                          before_elapsed=2880.0, after_elapsed=3180.0, cast_after_offset=0.0,
+                          before_aura=(1, 1, 1, 0), after_aura=(0, 0, 0, 0)) -> dict:
+        values = {}
+        for label, val in zip(model['before_labels'], before):
+            values[label] = float(val)
+        for label, val in zip(model['after_labels'], after):
+            values[label] = float(val)
+        for label, val in zip(model['after_ally_labels'], after_ally):
+            values[label] = float(val)
+        taunt = model['taunt_duration']
+        values[taunt['cast_time_label']] = 10000.0
+        values[taunt['cast_after_time_label']] = 10000.0 + cast_after_offset
+        values[taunt['before_time_label']] = 10000.0 + cast_after_offset + before_elapsed
+        values[taunt['after_time_label']] = 10000.0 + after_elapsed
+        for label, val in zip(taunt['before_aura_labels'], before_aura):
+            values[label] = float(val)
+        for label, val in zip(taunt['after_aura_labels'], after_aura):
+            values[label] = float(val)
+        return values
+
+    def test_ally_target_cap_and_taunt_duration_validate_and_order_steps(self):
+        scenario, [expectation] = behaviour_scenario(PRIMALIST_BEH_FIXTURE, self.natures_call_entry())
+        run.validate(scenario)
+        steps = scenario['steps']
+        self.assertTrue(any(step['action'] == 'group' and step['target'] == 'ally' for step in steps))
+        cast_idx = next(i for i, step in enumerate(steps)
+                        if step['action'] == 'cast' and step['spell'] == NATURES_CALL)
+        self.assertEqual(steps[cast_idx]['target'], 'ally')
+        self.assertEqual(expectation.label, f'{NATURES_CALL} aggro_redirect cap_and_dur cap')
+        taunt = expectation.model['taunt_duration']
+        self.assertEqual(taunt['duration_ms'], 3000)
+        idx = lambda label: next(i for i, step in enumerate(steps) if step.get('label') == label)
+        cast_t_idx = idx(taunt['cast_time_label'])
+        cast_after_t_idx = idx(taunt['cast_after_time_label'])
+        before_t_idx = idx(taunt['before_time_label'])
+        after_t_idx = idx(taunt['after_time_label'])
+        before_aura_idxs = [idx(label) for label in taunt['before_aura_labels']]
+        after_aura_idxs = [idx(label) for label in taunt['after_aura_labels']]
+        self.assertTrue(cast_t_idx < cast_idx < cast_after_t_idx < before_t_idx
+                        < before_aura_idxs[0] < before_aura_idxs[-1]
+                        < after_aura_idxs[0] < after_aura_idxs[-1] < after_t_idx)
+
+    def test_cap_and_taunt_duration_judges_ok_mutants_and_unmeasured(self):
+        _, [expectation] = behaviour_scenario(PRIMALIST_BEH_FIXTURE, self.natures_call_entry(rooted=True))
+        model = expectation.model
+        ok = {**self.seeded_cap_values(model),
+              **{item['distance_label']: item['distance'] for item in model['placements']}}
+        self.assertEqual(judge_behaviour(base_verdict(expectation), FakeRun(ok), expectation).status, 'ok')
+        for case, kwargs in (
+            ('all_four_redirected_mutant', {'after': (1, 1, 1, 1), 'after_ally': (0, 0, 0, 0),
+                                            'before_aura': (1, 1, 1, 1)}),
+            ('none_redirected_mutant', {'after': (0, 0, 0, 0), 'after_ally': (1, 1, 1, 1),
+                                        'before_aura': (0, 0, 0, 0)}),
+            ('dropped_aggro_mutant', {'after': (1, 1, 1, 0), 'after_ally': (0, 0, 0, 0)}),
+            ('short_taunt_minus_10_pct', {'before_aura': (0, 0, 0, 0)}),
+            ('long_taunt_plus_10_pct', {'after_aura': (1, 0, 0, 0)}),
+        ):
+            with self.subTest(case=case):
+                bad = {**ok, **self.seeded_cap_values(model, **kwargs)}
+                self.assertEqual(judge_behaviour(base_verdict(expectation), FakeRun(bad), expectation).status, 'alert')
+        for case, kwargs in (
+            ('not_all_engaged_before', {'before': (1, 1, 0, 1)}),
+            ('before_probe_too_early', {'before_elapsed': 2650.0}),
+            ('after_probe_too_late', {'after_elapsed': 3350.0}),
+        ):
+            with self.subTest(case=case):
+                unm = {**ok, **self.seeded_cap_values(model, **kwargs)}
+                self.assertEqual(judge_behaviour(base_verdict(expectation), FakeRun(unm), expectation).status,
+                                 'unmeasured')
+        taunt = model['taunt_duration']
+        cast_lag_unm = {**ok, taunt['cast_after_time_label']: 10200.0, taunt['before_time_label']: 12880.0}
+        self.assertEqual(judge_behaviour(base_verdict(expectation), FakeRun(cast_lag_unm), expectation).status,
+                         'unmeasured')
+        alert_base = replace(base_verdict(expectation), status='alert')
+        for missing_label in (
+            model['before_labels'][0], model['after_labels'][0], model['after_ally_labels'][0],
+            model['placements'][0]['distance_label'], taunt['cast_time_label'], taunt['cast_after_time_label'],
+            taunt['before_time_label'], taunt['after_time_label'], taunt['before_aura_labels'][0],
+            taunt['after_aura_labels'][0],
+        ):
+            with self.subTest(missing_label=missing_label):
+                dropped = {key: value for key, value in ok.items() if key != missing_label}
+                self.assertEqual(judge_behaviour(alert_base, FakeRun(dropped), expectation).status, 'unmeasured')
+        single_entry = {
+            'spell': 805919, 'name': 'Gaze of Theradras', 'kind': 'aggro_redirect', 'rooted': True,
+            'quote': 'Taunts the target to attack you.', 'self_cast': False, 'taunt_aura': 805919,
+            'targets': [{'distance': 3.0, 'expected_redirect': True}],
+        }
+        _, [single_exp] = behaviour_scenario(PRIMALIST_BEH_FIXTURE, single_entry)
+        single_alert_base = replace(base_verdict(single_exp), status='alert')
+        self.assertEqual(judge_behaviour(single_alert_base, FakeRun({}), single_exp).status, 'unmeasured')
+        self.assertEqual(judge_behaviour(single_alert_base, FakeRun({single_exp.label: 1.0}), single_exp).status,
+                         'unmeasured')
+
+    def test_aggro_redirect_extended_refusals(self):
+        for bad in (
+            {'target': 'enemy'},
+            {'target': 'ally', 'self_cast': True},
+            {'cast_power': -1},
+            {'max_redirected': 0},
+            {'max_redirected': 4},
+            {'taunt_aura': 0},
+            {'taunt_aura': None, 'duration_ms': 3000},
+            {'duration_ms': 500},
+            {'duration_ms': 1000},
+            {'duration_ms': 1500},
+            {'duration_ms': 2000, 'targets': [{'distance': 5}] * 8},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                behaviour_scenario(PRIMALIST_BEH_FIXTURE, self.natures_call_entry(**bad))
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class AttackSwingsPostTimingTests(unittest.TestCase):
+    def test_attack_swings_allows_post_swing_wait_expiry_wait_and_game_time(self):
+        base = next(entry for entry in CLASS_FILE['behaviours'] if entry.get('spell') == 804912
+                    and entry.get('attack_swings'))
+        entry = {**base, 'label_suffix': 'post_timing', 'post_swing_wait_ms': 300, 'expiry_wait_ms': 2000,
+                 'after_expiry_expected': 0, 'game_time': {'after': [100, 30000], 'expired': [2000, 35000]}}
+        scenario, [expectation] = behaviour_scenario(CLASS_FILE, entry)
+        run.validate(scenario)
+        steps = scenario['steps']
+        stops = [index for index, step in enumerate(steps) if step['action'] == 'stop_attack']
+        after_idx = next(index for index, step in enumerate(steps)
+                         if step.get('label') == expectation.model['after_label'])
+        expiry_idx = next(index for index, step in enumerate(steps)
+                          if step.get('label') == expectation.model['expired_label'])
+        self.assertTrue(stops[1] < after_idx < expiry_idx)
+        self.assertIn('game_time', expectation.model)
+        self.assertTrue(any(step.get('label') == 'after swings' and step.get('ms') == 300 for step in steps))
+
+    def test_with_game_time_ignores_pet_attack_steps(self):
+        from behaviours import metric_delta_spec, with_game_time
+        base = next(entry for entry in CLASS_FILE['behaviours'] if entry.get('spell') == 804912
+                    and entry.get('attack_swings'))
+        spec = metric_delta_spec({**base, 'label_suffix': 'pet_attack_guard'})
+        steps = [
+            {'action': 'attack', 'actor': CASTER, 'target': 'dummy'},
+            {'action': 'attack', 'actor': CASTER, 'target': 'dummy', 'pet': True},
+            {'action': 'assert', 'label': 'after read', 'actor': CASTER, 'metric': 'aura', 'spell': 804912},
+        ]
+        stamped = with_game_time(steps, spec, 'after read', None)
+        cast_idx = next(i for i, step in enumerate(stamped) if step.get('label') == f'{spec.spell} game_time cast')
+        self.assertEqual(stamped[cast_idx + 1], {'action': 'attack', 'actor': CASTER, 'target': 'dummy'})
+
+    def test_attack_swings_post_timing_refuses_peaceful_gate_or_negative_wait(self):
+        from profile import load_class_file
+        base = next(entry for entry in CLASS_FILE['behaviours'] if entry.get('spell') == 804912
+                    and entry.get('attack_swings'))
+        for bad in ({'post_swing_wait_ms': -1}, {'post_swing_wait_ms': True}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                behaviour_scenario(CLASS_FILE, {**base, **bad})
+        bloodmage = load_class_file(20)
+        peaceful = {'spell': 562723, 'name': 'Moon Gaze', 'kind': 'metric_delta', 'variant': 'no_attack',
+                    'label_suffix': 'no_attack',
+                    'quote': 'While active, you are unable to move, attack, or cast spells or abilities.',
+                    'trigger_spell': 562723, 'gate_spell': 562723, 'gate_cast': True, 'target': 'dummy',
+                    'attack_swings': 1, 'metric': 'melee_attack_count', 'fields': {}, 'before_expected': 1,
+                    'expected': 0, 'tolerance': 0, 'wait_ms': 500, 'expire_ms': 500, 'void_on_cast_failure': True}
+        for bad in (
+            {'post_swing_wait_ms': 100},
+            {'expiry_wait_ms': 1000, 'after_expiry_expected': 0},
+            {'game_time': {'after': [100, 30000]}},
+        ):
+            with self.subTest(peaceful_bad=bad), self.assertRaisesRegex(ValueError, 'peaceful gate-cast attack_swings'):
+                behaviour_scenario(bloodmage, {**peaceful, **bad})
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'client DBC set not found at {DBC_DIR}')
+class HitRatioMeleeRangedRatingTests(unittest.TestCase):
+    def test_melee_and_ranged_hit_rating_fixture_stats_validate_and_apply(self):
+        from behaviours import HIT_RATIO_FIXTURE_STATS
+        self.assertIn('melee_hit_rating', HIT_RATIO_FIXTURE_STATS)
+        self.assertIn('ranged_hit_rating', HIT_RATIO_FIXTURE_STATS)
+        class_file = load_class_file(15)
+        for rating, observe in (('melee_hit_rating', 681350), ('ranged_hit_rating', 501342)):
+            with self.subTest(rating=rating):
+                entry = {
+                    'spell': 562390,
+                    'name': f'Brand of the Profane ({rating})',
+                    'kind': 'hit_ratio',
+                    'variant': rating,
+                    'label_suffix': rating,
+                    'quote': 'Brand an enemy increasing their chance to be hit by melee and ranged attacks by $s2% for $d.',
+                    'expected': 1.0,
+                    'observe_spell': observe,
+                    'rate': 'landed',
+                    'expected_points': 2,
+                    'trials': 100,
+                    'parts': 1,
+                    'fixture': {rating: 0},
+                    'control': {'auras': [[823764, 1]]},
+                    'treatment': {'auras': [[823764, 1]], 'casts': [562390]},
+                }
+                scenario, _ = behaviour_scenario(class_file, entry)
+                run.validate(scenario, run.SIMULATED_CLOCK)
+                self.assertEqual(scenario['players'][0][rating], 0)
+
+
+
+SOULROT_TALENT, DEATHCHASER, SOULROT_DISPEL_DAMAGE, CURSE_DISPEL = 805196, 805190, 805089, 475
+
+
+def soulrot_dispel_entry(**changes) -> dict:
+    return {'spell': SOULROT_TALENT, 'kind': 'metric_delta',
+            'quote': 'Damage dealt by Deathchaser now applies Soulrot.',
+            'name': 'Soulrot (dispeller damage)', 'variant': 'dispeller_damage', 'label_suffix': 'dispeller_damage',
+            'trigger_spell': DEATHCHASER, 'target': TARGET, 'measure_actor': CASTER, 'metric': 'spell_damage_total',
+            'fields': {'spell': SOULROT_DISPEL_DAMAGE, 'target': TARGET}, 'before_expected': 0, 'expected': 1,
+            'wait_ms': 1500, 'target_casts': [CURSE_DISPEL], 'enemy_cast_wait_ms': 500, **changes}
+
+
+@unittest.skipUnless(DBC_DIR.is_dir(), f'server DBC set not found at {DBC_DIR}')
+class TargetCastsDispelTests(unittest.TestCase):
+    def test_the_dummy_dispels_itself_after_each_trigger_before_the_reading(self):
+        scenario, _ = behaviour_scenario(for_entry(load_class_file(30), SOULROT_TALENT, 'Soul'),
+                                         soulrot_dispel_entry())
+        run.validate(scenario)
+        steps = scenario['steps']
+        dispel = {'action': 'cast', 'actor': TARGET, 'spell': CURSE_DISPEL, 'target': TARGET}
+        dispels = [index for index, step in enumerate(steps) if step == dispel]
+        triggers = [index for index, step in enumerate(steps)
+                    if step['action'] == 'cast' and step['spell'] == DEATHCHASER]
+        labels = [step.get('label') for step in steps]
+        reads = [labels.index(f'{SOULROT_TALENT} spell_damage_total {moment}') for moment in ('before', 'after')]
+        self.assertEqual(len(dispels), 2)
+        for trigger, cast, read in zip(triggers, dispels, reads):
+            self.assertLess(trigger, cast)
+            self.assertLess(cast, read)
+            self.assertEqual(steps[cast + 1], {'action': 'wait', 'ms': 500})
+
+
+def load_tests(loader, tests, pattern):
+    from importlib import import_module
+    for name in ('test_script_hit_target_entry', 'test_hit_ratio_caster_health', 'test_hit_ratio_restore_charges',
+                 'test_cast_condition_engage_after_cast', 'test_threat_redirect_direction',
+                 'test_dispel_count_enemy_target', 'test_icd_gate_forced_percent', 'test_phase_aura_area_dummy',
+                 'test_metric_delta_strike_crit', 'test_hit_ratio_owned', 'test_script_hit_creature',
+                 'test_hit_ratio_swing_target_armor', 'test_charge_recharge_location'):
+        tests.addTests(loader.loadTestsFromModule(import_module(name)))
+    return tests
 
 
 if __name__ == '__main__':

@@ -27,7 +27,13 @@ bool realm = true, ready = true, stored = false, suitable = true, wearable = tru
 unsigned opened = 0, warnings = 0, loaded = 0;
 struct Item { bool m_lootGenerated = false; uint32 GetEntry() const { return 1987000; }
 uint32 GetGUID() const { return 42; } };
-struct Player { bool alive = true, combat = false; bool IsAlive() { return alive; }
+constexpr int EQUIP_ERR_CANT_DO_RIGHT_NOW = 1;
+bool locked = false;
+bool IsManastormCacheLockedByReleaseStage(uint32) { return locked; }
+struct Player {
+    void SendEquipError(int, Item*, Item*) {}
+    void SendSystemMessage(char const*) {}
+    bool alive = true, combat = false; bool IsAlive() { return alive; }
 bool IsInCombat() { return combat; } void* GetSession() { return nullptr; }
 void SendLoot(uint32, int) { ++opened; } };
 namespace Area52MysticRealm { bool UsesFreePickEngine() { return realm; } }
@@ -50,10 +56,14 @@ bool PlayerCanUseGear(Player*, Gear const*) { return wearable; }
 std::vector<int32> RewardAffixes(Gear const*) { return {1}; }
 std::array<uint32,2> EvaluateReward(Gear const*, int32, uint32, uint32)
 { return {suitable ? 2u : 0u, 1}; }
+void SanitizeStoredManastormCacheLoot(Player*, Item*) {}
 @METHOD@
 int main()
 {
     Player player; Item item; SpellCastTargets target;
+    locked = true;
+    assert(OnUse(&player, &item, target) && opened == 0);
+    locked = false;
     suitable = false;
     assert(!CanOpen(&player, &item));
     warnings = 0;

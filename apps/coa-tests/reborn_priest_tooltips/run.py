@@ -197,7 +197,7 @@ def check_trainer(directory):
         (out / "main.cpp").write_text(TRAINER.replace("ROWS", rows), encoding="utf-8")
         inc = [out, ROOT / "src/server/coa", ROOT / "src/server/shared/DataStores", ROOT / "src/common"]
         src = [out / "main.cpp", ROOT / "src/server/coa/AscensionWarcraftRebornRules.cpp",
-               ROOT / "src/server/coa/AscensionFreepickRules.cpp", ROOT / "src/server/shared/DataStores/ClientDBC.cpp"]
+               ROOT / "src/server/coa/AscensionRealmFreepickRules.cpp", ROOT / "src/server/shared/DataStores/ClientDBC.cpp"]
         exe = out / "trainer"
         compiler = shutil.which(os.environ.get("CXX", "c++"))
         if not compiler:

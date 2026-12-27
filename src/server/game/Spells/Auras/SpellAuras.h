@@ -23,6 +23,8 @@
 #include "Unit.h"
 #include <map>
 
+namespace Area52BeastAndBlade { struct CastState; }
+
 class Unit;
 class SpellInfo;
 struct SpellModifier;
@@ -50,6 +52,8 @@ private:
     uint8 _flags;                                  // Aura info flag
     uint8 _effectsToApply;                         // Used only at spell hit to determine which effect should be applied
     bool _needClientUpdate: 1;
+    bool _combatLogShown: 1;
+    uint8 _combatLogStacks;
 
     // xinef: stacking
     uint8 _disableMask;
@@ -142,6 +146,7 @@ public:
     // In-memory script snapshots belong to this aura instance, not to a unit-wide spell id.
     // One payment per Explosive Shot application, shared with its damage casts. Negative once consumed.
     std::shared_ptr<int32> thrillRefund;
+    std::shared_ptr<Area52BeastAndBlade::CastState> BeastAndBladeState;
     void SetScriptValue(uint32 key, uint64 value)
     {
         if (value)
@@ -228,6 +233,8 @@ public:
     void ResetProcCooldown();
     bool IsUsingCharges() const { return m_isUsingCharges; }
     void SetUsingCharges(bool val) { m_isUsingCharges = val; }
+    bool IsReflected() const { return m_isReflected; }
+    void SetReflected(bool val) { m_isReflected = val; }
     void PrepareProcToTrigger(AuraApplication* aurApp, ProcEventInfo& eventInfo, TimePoint now);
     uint8 GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo, TimePoint now) const;
     float CalcProcChance(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const;
@@ -307,6 +314,7 @@ protected:
     bool m_isRemoved: 1;
     bool m_isSingleTarget: 1;                       // true if it's a single target spell and registered at caster - can change at spell steal for example
     bool m_isUsingCharges: 1;
+    bool m_isReflected: 1;
 
     TimePoint m_procCooldown;
 
