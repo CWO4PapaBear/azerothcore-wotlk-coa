@@ -21,18 +21,7 @@ gate=function(mgr,'bool SpellMgr::CanSpellTriggerProcOnEvent(')
 family=function(mgr,'bool IsValidSpellProcFamily(')
 affected=function((root/'src/server/game/Spells/SpellInfo.cpp').read_text(),'bool SpellInfo::IsAffected(')
 records=json.loads((scope/'dependency-records.json').read_text());setup=[]
-for key,record in records.items():
-    r=record['fields'];setup.append('{auto& info=manager.info['+key+'];info.Id='+key+';info.ProcFlags='+str(r[34])+';info.ProcChance='+str(r[35])+';info.ProcCharges='+str(r[36])+';info.ManaCost='+str(r[42])+';info.ManaCostPercentage='+str(r[204])+';info.SpellFamilyName='+str(r[208])+';info.SpellFamilyFlags=flag96('+','.join(map(str,r[209:212]))+');')
-    for i in range(3):setup.append(f'info.Effects[{i}]={{{r[71+i]},{r[95+i]}}};')
-    setup.append('info.first=&info;}')
-chains={}
-for line in (scope/'spell-ranks.tsv').read_text().splitlines():
-    first,spell,rank=map(int,line.split());chains.setdefault(first,[]).append(spell)
-for first,chain in chains.items():
-    selected=[x for x in chain if str(x) in records]
-    if not selected:continue
-    assert len(selected)==len(chain) and str(first) in records
-    for i,spell in enumerate(selected):setup.append(f'manager.info[{spell}].first=&manager.info[{first}];'+(f'manager.info[{spell}].next=&manager.info[{selected[i+1]}];' if i+1<len(selected) else ''))
+assert '@SETUP@' not in Path(__file__).with_name('harness.cpp').read_text()
 rows=[line.split('\t') for line in (scope/('sql-'+os.environ['STORM_REALM'])/'proc.tsv').read_text().splitlines()]
 assert len(rows)==35 and all(len(r)==16 for r in rows)
 sql='\n'.join('query.rows.push_back({'+','.join('Field{'+str(float(v))+'}' for v in row)+'});' for row in rows)

@@ -29,6 +29,7 @@ catalog_text = runpy.run_path(str(HERE.parent / "coa_talent_catalog.py"))["catal
 NEW_GRANTS = {804729: 804834, 561069: 801662, 92097: 804019, 92114: 800157,
               92119: 806291, 92131: 520326, 680750: 567524}
 ARCHIVED_NODES = {707717: 707876}
+ARCHIVED_PARENTS = {801343: {578118, 680263}}
 REPLACEMENT_ROOTS = {
     (14, 9, 520853, 500028): 500610,
     (17, 18, 570727, 801059): 802581,
@@ -61,7 +62,12 @@ def check_data(header, catalog, replacement_header, dbc, trainer):
     assert entries and len({entry[4] for entry in entries}) == len(entries), "Child ownership must be unique"
     assert not {entry[3] for entry in entries} & {entry[4] for entry in entries}, "Grant callbacks must not cycle"
     assert {entry[4]: entry[3] for entry in entries if entry[4] in ARCHIVED_NODES} == ARCHIVED_NODES
+    for parent, children in ARCHIVED_PARENTS.items():
+        assert {entry[4] for entry in entries if entry[3] == parent} == children
+        assert not any(len(node) == 10 and parent in node[7:] for node in nodes), parent
     for cls, spec, level, parent, child in entries if catalog else ():
+        if parent in ARCHIVED_PARENTS:
+            continue
         archived = child in ARCHIVED_NODES
         assert not archived or not any(len(node) == 10 and child in node[7:] for node in nodes), child
         assert any(len(node) == 10 and node[1] == cls and node[2] == spec and

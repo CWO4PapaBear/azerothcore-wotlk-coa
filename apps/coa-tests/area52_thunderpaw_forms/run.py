@@ -21,7 +21,7 @@ for i in [17003,17004,17005]:
  assert {j for j,(a,b) in enumerate(zip(before[i],after[i])) if a!=b and j!=170}=={96,97}
  assert oldtext[i]==newtext[i]
 assert {j for j,(a,b) in enumerate(zip(before[830822],after[830822])) if a!=b}=={170}
-assert {j for j,(a,b) in enumerate(zip(before[997121],after[997121])) if a!=b}=={72,74,80,95,96,113,117}
+assert {j for j,(a,b) in enumerate(zip(before[997121],after[997121])) if a!=b}=={72,74,80,95,96,113,117,170}
 for i in [2983,8696,11305,86380]:assert {j for j,(a,b) in enumerate(zip(before[i],after[i])) if a!=b}=={6,12,170}
 assert {j for j,(a,b) in enumerate(zip(before[86358],after[86358])) if a!=b}=={170}
 assert all(after[i][12]==144 and after[i][95]==275 and after[i][4]&64 and after[i][4]&128 for i in [987620,987621])

@@ -23,8 +23,6 @@ SpellMgr mgr;SpellMgr* sSpellMgr=&mgr;
 void ResetAscensionCooldown(Player*p,uint32 id,bool){p->cooldown[id]=0;++p->resets;}
 @PROC@
 
-
-
 #include <string_view>
 constexpr unsigned SPELL_AURA_MOD_CASTING_SPEED_NOT_STACK=65,SPELLFAMILY_PRIEST=6,LOCALE_enUS=0;
 struct ConsumeSpell{unsigned time=1500;unsigned GetCastTime(){return time;}};
