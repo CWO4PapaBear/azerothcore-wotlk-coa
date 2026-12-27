@@ -1,6 +1,10 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
 #include "AscensionDummyFixes.h"
+#include "GridNotifiersImpl.h"
+#include "GridNotifiers.h"
+#include "CellImpl.h"
+#include "AscensionFreePick.h"
 #include "GameTime.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -15,6 +19,8 @@
 #include "Timer.h"
 #include "UnitScript.h"
 #include <algorithm>
+#include <vector>
+#include <list>
 #include <array>
 #include <limits>
 #include <mutex>
@@ -741,8 +747,19 @@ class spell_dummyfix_mage_growing_light : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
+        Unit* owner = GetTarget();
         Unit* target = eventInfo.GetActionTarget();
-        ObjectGuid const paladin = GetTarget()->GetGUID();
+        if (Player* player = owner->ToPlayer(); AscensionFreePick::Applies(player))
+        {
+            SpellInfo const* info = eventInfo.GetSpellInfo();
+            HealInfo const* heal = eventInfo.GetHealInfo();
+            if (!target || !info || !heal || !heal->GetHeal() || eventInfo.GetActor() != owner ||
+                (eventInfo.GetTypeMask() & PROC_FLAG_DONE_PERIODIC) ||
+                (!player->MatchesSpellInteraction(info->Id, 635) &&
+                    !player->MatchesSpellInteraction(info->Id, 19750)))
+                return false;
+        }
+        ObjectGuid const paladin = owner->GetGUID();
         return target && std::any_of(BEACON_OF_LIGHT.begin(), BEACON_OF_LIGHT.end(),
             [target, paladin](uint32 id) { return target->HasAura(id, paladin); });
     }
@@ -750,8 +767,39 @@ class spell_dummyfix_mage_growing_light : public AuraScript
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
         PreventDefaultAction();
-        if (Unit* target = eventInfo.GetActionTarget())
-            GetTarget()->CastSpell(target, GROWING_LIGHT_BEACON_BONUS, true, nullptr, aurEff);
+        Unit* caster = GetTarget();
+        Unit* target = eventInfo.GetActionTarget();
+        if (!target)
+            return;
+        caster->CastSpell(target, GROWING_LIGHT_BEACON_BONUS, true, nullptr, aurEff);
+        if (!AscensionFreePick::Applies(caster->ToPlayer()))
+            return;
+        caster->CastSpell(caster, 986035, true, nullptr, aurEff);
+        SpellInfo const* radiance = sSpellMgr->GetSpellInfo(270665);
+        HealInfo const* source = eventInfo.GetHealInfo();
+        if (!radiance || !source)
+            return;
+        std::list<Unit*> allies;
+        float const radius = float(aurEff->GetAmount());
+        Acore::AnyFriendlyUnitInObjectRangeCheck check(target, caster, radius);
+        Acore::UnitListSearcher<Acore::AnyFriendlyUnitInObjectRangeCheck> searcher(target, allies, check);
+        Cell::VisitObjects(target, searcher, radius);
+        allies.remove_if([caster, target](Unit* ally)
+        {
+            return ally == target || !ally->IsAlive() || ally->IsTotem() ||
+                !caster->IsValidAssistTarget(ally) || !caster->IsWithinLOSInMap(ally);
+        });
+        allies.sort([](Unit* left, Unit* right) { return left->GetHealthPct() < right->GetHealthPct(); });
+        uint32 remaining = GetSpellInfo()->MaxAffectedTargets;
+        uint32 const amount = CalculatePct(source->GetHeal(), 20);
+        for (Unit* ally : allies)
+        {
+            if (!remaining--)
+                break;
+            HealInfo heal(caster, ally, amount, radiance, radiance->GetSchoolMask());
+            float const threat = float(caster->HealBySpell(heal)) * 0.5f;
+            ally->GetThreatMgr().ForwardThreatForAssistingMe(caster, threat, radiance);
+        }
     }
 
     void Register() override

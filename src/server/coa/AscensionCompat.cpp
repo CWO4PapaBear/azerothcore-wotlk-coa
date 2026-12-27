@@ -670,6 +670,7 @@ struct AppearanceInfo {
   uint32 CreatureEntry = 0;
   uint32 CreatureWeapon = 0;
   uint32 IncarnationSpell = 0;
+  bool AstralVisage = false;
   uint32 TokenItem = 0;
   std::array<bool, 5> Realms{};
 };
@@ -7686,6 +7687,35 @@ static bool LoadsCollectionsForBot(Player *player) {
     }
 
     LoadServerPetAppearances();
+    if (Area52MysticRealm::UsesFreePickEngine() && _appearances.contains(47636) &&
+        !_appearances.contains(640202) && !sObjectMgr->GetItemTemplate(9908839))
+    {
+        auto visage = _appearances.at(47636);
+        if (visage.PrimaryCategory == 22 && visage.IncarnationSpell == 499397)
+        {
+            visage.AstralVisage = true;
+            visage.TokenItem = 9908839;
+            _appearances.emplace(640202, visage);
+            _allAppearanceIds.push_back(640202);
+        }
+    }
+    // Additional Area 52 elemental choice. Keep the original lodestone mapping intact.
+    if (Area52MysticRealm::UsesFreePickEngine() && _appearances.contains(180038) &&
+        _appearances.at(180038).CreatureEntry == 13130038 && !_appearances.contains(640201) &&
+        !_petTokens.contains(9908838) && sObjectMgr->GetCreatureTemplate(230020) &&
+        sObjectMgr->GetItemTemplate(9908838))
+    {
+        auto horror = _appearances.at(180038);
+        horror.CreatureEntry = horror.SourceItem = horror.EnchantId = 230020;
+        horror.TokenItem = 9908838;
+        _appearances.emplace(640201, horror);
+        _allAppearanceIds.push_back(640201);
+        _petTokens.emplace(9908838, 640201);
+        std::array<uint32, 17> row{640201, 9908838, 0, 230020, 0, 37, 0, 0, 230020, 0, 0, 100};
+        for (uint32 i = 0; i < horror.Realms.size(); ++i)
+            row[12+i] = horror.Realms[i];
+        _serverPetAppearancePatches.push_back(row);
+    }
 
     ClientDBC itemAppearances;
     bool itemAppearancesLoaded =
@@ -9186,6 +9216,11 @@ static bool LoadsCollectionsForBot(Player *player) {
     uint32 GetIncarnationFormDisplay(Player* player, ShapeshiftForm form)
     {
         AppearanceInfo const* appearance = GetActiveFormIncarnation(player, form);
+        // Astral Form keeps Moonkin mechanics and the existing celestial overlay.
+        if (form == FORM_MOONKIN && appearance && appearance->AstralVisage && appearance->IncarnationSpell == 499397 &&
+            AscensionFreePick::Applies(player))
+            return player->GetNativeDisplayId();
+
         if (appearance && appearance->CreatureDisplay)
             return appearance->CreatureDisplay;
 
@@ -9614,7 +9649,8 @@ private:
                 WorldPacket known(SMSG_PATCH_CREATURE, 6 * sizeof(uint32) + creature->Name.size());
                 known << entry << uint32(0) << uint32(model ? model->CreatureDisplayID : 0) << uint32(0) << uint32(0)
                       << uint32(0) << uint32(creature->Name.size());
-                known.append(reinterpret_cast<uint8 const*>(creature->Name.data()), creature->Name.size());
+                if (!creature->Name.empty())
+                    known.append(reinterpret_cast<uint8 const*>(creature->Name.data()), creature->Name.size());
                 player->GetSession()->SendPacket(&known);
             }
 
@@ -9628,7 +9664,8 @@ private:
             for (std::string const* text : { &token->Name1, &token->Description })
             {
                 addon << uint32(text->size());
-                addon.append(reinterpret_cast<uint8 const*>(text->data()), text->size());
+                if (!text->empty())
+                    addon.append(reinterpret_cast<uint8 const*>(text->data()), text->size());
             }
             player->GetSession()->SendPacket(&addon);
         }
@@ -10139,6 +10176,12 @@ private:
           accountId));
     }
 
+    if (AscensionFreePick::Applies(player) && state.CollectedAppearances.contains(180038) &&
+        _appearances.contains(640201) && _appearances.at(640201).CreatureEntry == 230020)
+        state.CollectedAppearances.insert(640201);
+    if (AscensionFreePick::Applies(player) && state.CollectedAppearances.contains(47636) &&
+        _appearances.contains(640202) && _appearances.at(640202).AstralVisage)
+        state.CollectedAppearances.insert(640202);
     GrantStarterVanityItems(player, state);
     SynchronizeOwnedFeaturedAuraAppearances(player, state);
   }
@@ -10391,6 +10434,25 @@ private:
         SendAscensionRunemasterEchoesCooldown(player);
         AscensionDisplayPatchService::Instance().SendPatchStream(player);
         SendServerPetAppearances(player);
+        if (AscensionFreePick::Applies(player) && _appearances.contains(640202) &&
+            _appearances.at(640202).AstralVisage)
+        {
+            std::string const name = "Incarnation: Astral Visage";
+            std::string const description = "Keep your normal appearance with a celestial effect while in Moonkin Form.";
+            WorldPacket addon(SMSG_PATCH_ITEM_ADDON, 18 * sizeof(uint32) + name.size() + description.size());
+            for (uint32 value : {9908839u, 0u, 0u, 6u, 0x800000u, 0u, 0u, uint32(-499397),
+                                 0u, 40u, 0u, 0u, 0u, 0u, 1u})
+                addon << value;
+            for (auto text : {&name, &description})
+            {
+                addon << uint32(text->size());
+                if (!text->empty())
+                    addon.append(reinterpret_cast<uint8 const*>(text->data()), text->size());
+            }
+            player->GetSession()->SendPacket(&addon);
+            SendAppearancePatches(player, {{640202, 9908839, 0, 499397, 0, 22, 0, 0,
+                uint32(-499397), 0, 0, 80, 1, 1, 1, 1, 1}}, "APPEARANCE_DISPLAY_TYPE_SPELL");
+        }
         if (!AscensionFreePick::Applies(player))
           SendSpecializationEquipmentSets(player);
         RefreshAscensionLfgObjectiveDungeon(player);
@@ -11036,6 +11098,16 @@ private:
 
   void SendAppearanceAdded(Player *player, uint32 appearanceId,
                            uint32 sourceItem) {
+    if (appearanceId == 47636 && AscensionFreePick::Applies(player) &&
+        _appearances.contains(640202) && _appearances.at(640202).AstralVisage)
+        if (auto state = GetState(player); state && state->CollectedAppearances.contains(47636) &&
+            state->CollectedAppearances.insert(640202).second)
+            SendAppearanceAdded(player, 640202, 9908839);
+    if (appearanceId == 180038 && AscensionFreePick::Applies(player) &&
+        _appearances.contains(640201) && _appearances.at(640201).CreatureEntry == 230020)
+        if (auto state = GetState(player); state && state->CollectedAppearances.contains(180038) &&
+            state->CollectedAppearances.insert(640201).second)
+            SendAppearanceAdded(player, 640201, 9908838);
     WorldPacket packet(SMSG_APPEARANCE_ADDED, sizeof(uint32) * 2);
     packet << appearanceId << sourceItem;
     player->GetSession()->SendPacket(&packet);

@@ -1003,7 +1003,8 @@ void Spell::EffectAscensionModifyAuraDuration(SpellEffIndex effIndex)
         return;
 
     Aura* aura = target->GetAuraOfRankedSpell(effect.MiscValue, m_caster->GetGUID());
-    if (!aura && m_spellInfo->Id != 270663)
+    bool const ownBeacon = m_spellInfo->Id == 977990 && AscensionFreePick::Applies(m_caster->ToPlayer());
+    if (!aura && m_spellInfo->Id != 270663 && !ownBeacon)
         aura = target->GetAuraOfRankedSpell(effect.MiscValue);
     if (aura)
     {
@@ -3319,6 +3320,10 @@ void Spell::EffectEnergizePct(SpellEffIndex effIndex)
     if (maxPower == 0)
         return;
 
+    if (m_spellInfo->Id == 827792 && power == POWER_MANA &&
+        AscensionFreePick::Applies(unitTarget->ToPlayer()))
+        maxPower -= std::min(maxPower, unitTarget->GetPower(power));
+
     uint32 gain = CalculatePct(maxPower, damage);
     m_caster->EnergizeBySpell(unitTarget, m_spellInfo->Id, gain, power);
 }
@@ -4472,6 +4477,8 @@ void Spell::EffectEnchantItemTmp(SpellEffIndex effIndex)
 
     if (AscensionFreePick::Applies(p_caster))
     {
+        if (sSpellMgr->GetSpellTwinSource(sSpellMgr->GetFirstSpellInChain(m_spellInfo->Id)) == 51730)
+            duration = 7200;
         switch (m_spellInfo->Id)
         {
             case 13977922: case 13977923: case 13977924: case 13977925:

@@ -1,0 +1,3 @@
+from pathlib import Path
+import runpy
+for name in ['totem.py','dispel.py']:runpy.run_path(str(Path(__file__).with_name(name)),run_name='__main__')

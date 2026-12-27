@@ -33,6 +33,7 @@
 #include "../../../coa/AscensionMysticEnchantCatalog.h"
 #include "../../../coa/AscensionMysticEnchant.h"
 #include "../../../coa/AscensionFreePick.h"
+#include "../../../coa/Area52Dawnkeeper.h"
 #include "../../../coa/Area52WrathPetEffects.h"
 #include "../../../coa/Area52HolyContracts.h"
 #include "../../../coa/Area52CrusaderAbilityRules.h"
@@ -5025,7 +5026,20 @@ float Unit::GetUnitCriticalChance(WeaponAttackType attackType, Unit const* victi
     if (attackType == RANGED_ATTACK)
         crit += victim->GetTotalAuraModifier(SPELL_AURA_MOD_ATTACKER_RANGED_CRIT_CHANCE);
     else
+    {
         crit += victim->GetTotalAuraModifier(SPELL_AURA_MOD_ATTACKER_MELEE_CRIT_CHANCE);
+        if (AscensionFreePick::Applies(victim->ToPlayer()) && victim->HasAura(215012) && !victim->HasAura(831830))
+            for (CurrentSpellTypes slot : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL})
+                if (Spell const* cast = victim->GetCurrentSpell(slot))
+                    if ((cast->getState() == SPELL_STATE_PREPARING || cast->getState() == SPELL_STATE_CASTING) &&
+                        (cast->GetSpellInfo()->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY) &&
+                        Area52Holy::HealingSpell(cast->GetSpellInfo()))
+                    {
+                        if (SpellInfo const* protection = sSpellMgr->GetSpellInfo(831830))
+                            crit += protection->Effects[EFFECT_0].CalcValue();
+                        break;
+                    }
+    }
 
     crit += victim->GetTotalAuraModifier(SPELL_AURA_MOD_CRIT_CHANCE_FOR_CASTER, [this](AuraEffect const* aurEff)
     {
@@ -12202,7 +12216,20 @@ uint32 Unit::SpellCriticalHealingBonus(Unit const* caster, SpellInfo const* spel
         damage += crit_bonus;
 
     if (caster)
-        damage = int32(float(damage) * caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_CRITICAL_HEALING_AMOUNT));
+    {
+        float multiplier;
+        if (AscensionFreePick::Applies(caster->ToPlayer()))
+            multiplier = caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_CRITICAL_HEALING_AMOUNT,
+                [spellProto](AuraEffect const* effect)
+            {
+                uint32 const id = effect->GetId();
+                return (id != 20359 && id != 20360 && id != 20361) ||
+                    (spellProto->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY);
+            });
+        else
+            multiplier = caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_CRITICAL_HEALING_AMOUNT);
+        damage = int32(float(damage) * multiplier);
+    }
 
     return damage;
 }
@@ -12237,6 +12264,9 @@ float Unit::SpellPctHealingModsDone(Unit* victim, SpellInfo const* spellProto, D
             {
                 uint32 const id = effect->GetId();
                 uint32 const school = spellProto->GetSchoolMask();
+                if ((id == 47586 || id == 47587 || id == 47588 || id == 52802 || id == 52803) &&
+                    !(school & SPELL_SCHOOL_MASK_HOLY))
+                    return false;
                 if ((id == 33142 || id == 33145 || id == 33146) && !(school & SPELL_SCHOOL_MASK_HOLY))
                     return false;
                 return (id != 33186 && id != 33190) || (school & (SPELL_SCHOOL_MASK_HOLY | SPELL_SCHOOL_MASK_SHADOW));
@@ -12441,6 +12471,12 @@ uint32 Unit::SpellHealingBonusDone(Unit* victim, SpellInfo const* spellProto, ui
                     AddPct(heal, spell->m_area52FavorHealingPct);
     }
 
+    if (victim && victim != this && victim->HealthBelowPct(35) &&
+        AscensionFreePick::Applies(ToPlayer()) && HasAura(53576) && !HasAura(986033) &&
+        sSpellMgr->GetSpellTwinSource(sSpellMgr->GetFirstSpellInChain(spellProto->Id)) == 25914)
+        if (AuraEffect const* dawn = GetAuraEffect(979164, EFFECT_0))
+            AddPct(heal, dawn->GetAmount());
+
     return uint32(std::max(heal, 0.0f));
 }
 
@@ -12505,6 +12541,8 @@ uint32 Unit::SpellHealingBonusTaken(Unit* caster, SpellInfo const* spellProto, u
 
     if (damagetype == DOT)
     {
+        if (Area52Dawnkeeper::HolyFireActive(this))
+            TakenTotalMod *= 0.7f;
         // Healing over time taken percent
         float minval_hot = float(GetMaxNegativeAuraModifier(SPELL_AURA_MOD_HOT_PCT));
         if (minval_hot)
@@ -15032,6 +15070,11 @@ int32 Unit::ModSpellDuration(SpellInfo const* spellProto, Unit const* target, in
             if (new_durationMod_not_stack < durationMod_not_stack)
                 durationMod_not_stack = new_durationMod_not_stack;
         }
+
+        if ((mechanic & (1ULL << MECHANIC_POLYMORPH)) && AscensionFreePick::Applies(target->ToPlayer()) &&
+            target->HasAura(31821, target->GetGUID()))
+            if (AuraEffect const* mastery = target->GetAuraEffect(831821, EFFECT_0, target->GetGUID()))
+                durationMod_not_stack = std::min(durationMod_not_stack, mastery->GetAmount());
 
         // Select strongest negative mod
         if (durationMod_always > durationMod_not_stack)

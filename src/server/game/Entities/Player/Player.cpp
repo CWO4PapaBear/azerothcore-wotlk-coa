@@ -10956,7 +10956,8 @@ bool Player::IsAffectedBySpellmod(SpellInfo const* spellInfo, SpellModifier* mod
             Area52Shadowseer::InnerFocusBlocks(const_cast<Player*>(this), spellInfo, spell))
             return false;
         if (mod->spellId == 17322 || mod->spellId == 17323 || mod->spellId == 817323 ||
-            mod->spellId == 16819 || mod->spellId == 16820 || mod->spellId == 816819)
+            mod->spellId == 16819 || mod->spellId == 16820 || mod->spellId == 816819 ||
+            mod->spellId == 27789 || mod->spellId == 27790 || mod->spellId == 827790)
         {
             if (mod->op != SPELLMOD_RANGE || !spellInfo->RangeEntry || spellInfo->RangeEntry->RangeMax[0] <= 0)
                 return false;
@@ -11135,6 +11136,7 @@ void Player::ApplyTargetedSpellModTrackingDamage(uint32 spellId, SpellModOp op, 
                 {
                     case 17322: case 17323: case 817323:
                     case 16819: case 16820: case 816819:
+                    case 27789: case 27790: case 827790:
                         shadowReach = std::max(shadowReach, flatValue);
                         flatValue = 0;
                         break;

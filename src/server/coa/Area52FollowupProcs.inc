@@ -24,6 +24,17 @@ class spell_area52_followup_proc : public AuraScript
         facts.Healing = event.GetHealInfo() != nullptr;
         facts.Critical = (event.GetHitMask() & PROC_HIT_CRITICAL) != 0;
         facts.Root = event.GetSpellInfo() ? event.GetSpellInfo()->GetFirstRankSpell()->Id : 0;
+        if (facts.FreePick && event.GetSpellInfo())
+        {
+            if (GetId() == 760191)
+            {
+                facts.Healing = event.GetHealInfo() && event.GetHealInfo()->GetHeal();
+                if (owner->MatchesSpellInteraction(event.GetSpellInfo()->Id, 760106))
+                    facts.Root = 760106;
+            }
+            else if (GetId() == 20361 && owner->MatchesSpellInteraction(event.GetSpellInfo()->Id, 954500))
+                facts.Root = 954500;
+        }
         if (facts.FreePick && event.GetSpellInfo() &&
             (GetId() == 44400 || GetId() == 44402 || GetId() == 44403) &&
             !Area52FollowupProcs::Trigger(GetId(), facts))
@@ -134,7 +145,10 @@ public:
             hit.missCondition != SPELL_MISS_NONE)
             return;
         if (AuraEffect* dawn = target->GetAuraEffect(760192, EFFECT_0, player->GetGUID()))
-            if (dawn->IsAffectedOnSpell(spell->GetSpellInfo()))
+            if (dawn->IsAffectedOnSpell(spell->GetSpellInfo()) ||
+                player->MatchesSpellInteraction(spell->GetSpellInfo()->Id, 635) ||
+                player->MatchesSpellInteraction(spell->GetSpellInfo()->Id, 19750) ||
+                player->MatchesSpellInteraction(spell->GetSpellInfo()->Id, 25914))
             {
                 AddPct(hit.damage, dawn->GetAmount());
                 dawn->GetBase()->Remove();

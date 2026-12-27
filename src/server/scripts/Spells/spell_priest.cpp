@@ -17,6 +17,7 @@
 
 #include "Config.h"
 #include "../../coa/AscensionFreePick.h"
+#include "../../coa/Area52Dawnkeeper.h"
 #include "AscensionBattlegroundCombat.h"
 #include "CellImpl.h"
 #include "../../coa/AscensionMysticEnchantCatalog.h"
@@ -219,11 +220,45 @@ class spell_pri_divine_aegis : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
+        if (AscensionFreePick::Applies(GetTarget()->ToPlayer()))
+        {
+            HealInfo const* heal = eventInfo.GetHealInfo();
+            SpellInfo const* info = eventInfo.GetSpellInfo();
+            return heal && heal->GetHeal() && eventInfo.GetActor() == GetTarget() &&
+                eventInfo.GetProcTarget() && info && (info->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY) &&
+                (eventInfo.GetHitMask() & PROC_HIT_CRITICAL);
+        }
+
         return eventInfo.GetProcTarget();
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
+        if (AscensionFreePick::Applies(GetTarget()->ToPlayer()))
+        {
+            PreventDefaultAction();
+            Unit* target = eventInfo.GetProcTarget();
+            HealInfo const* heal = eventInfo.GetHealInfo();
+            double const effective = heal->GetEffectiveHeal();
+            double const overheal = heal->GetHeal() > heal->GetEffectiveHeal() ?
+                heal->GetHeal() - heal->GetEffectiveHeal() : 0;
+            double amount = (effective + overheal * 0.25) * aurEff->GetAmount() / 100.0;
+            if (eventInfo.GetSpellInfo()->IsAffectingArea())
+                amount *= 0.5;
+            SpellInfo const* shield = sSpellMgr->GetSpellInfo(SPELL_PRIEST_DIVINE_AEGIS);
+            if (!shield)
+                return;
+            amount = Area52Dawnkeeper::ModifiedAbsorbAmount(target, shield, float(amount));
+            if (AuraEffect const* existing = target->GetAuraEffect(SPELL_PRIEST_DIVINE_AEGIS, EFFECT_0,
+                GetTarget()->GetGUID()))
+                amount += existing->GetAmount();
+            int32 const absorb = int32(std::min<double>(amount, CalculatePct(target->GetMaxHealth(), 10)));
+            if (absorb > 0)
+                GetTarget()->CastCustomSpell(SPELL_PRIEST_DIVINE_AEGIS, SPELLVALUE_BASE_POINT0, absorb,
+                    target, true, nullptr, aurEff);
+            return;
+        }
+
         PreventDefaultAction();
 
         Unit* target = eventInfo.GetProcTarget();
@@ -874,10 +909,9 @@ class spell_pri_prayer_of_mending_heal : public SpellScript
                 AddPct(heal, aurEff->GetAmount());
             }
 
-            if (AuraEffect* aurEff = caster->GetAuraEffectOfRankedSpell(SPELL_PRIEST_TWIN_DISCIPLINE_R1, EFFECT_0))
-            {
-                AddPct(heal, aurEff->GetAmount());
-            }
+            if (!AscensionFreePick::Applies(caster->ToPlayer()))
+                if (AuraEffect* aurEff = caster->GetAuraEffectOfRankedSpell(SPELL_PRIEST_TWIN_DISCIPLINE_R1, EFFECT_0))
+                    AddPct(heal, aurEff->GetAmount());
             if (AuraEffect* aurEff = caster->GetAuraEffectOfRankedSpell(SPELL_PRIEST_SPIRITUAL_HEALING_R1, EFFECT_0))
             {
                 AddPct(heal, aurEff->GetAmount());

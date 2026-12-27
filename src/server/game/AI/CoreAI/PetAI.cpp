@@ -28,6 +28,63 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Util.h"
+#include "CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "../../../coa/AscensionFreePick.h"
+
+// Ranked autocast policies. Zero withholds this automatic action only.
+namespace PetTactics
+{
+    enum class Role { Legacy, Opener, MaintainArea, HealOwner, Stop };
+    struct Situation
+    {
+        float ownerHealth = 100;
+        bool opening = false;
+        bool safeArea = false;
+        bool missing = false;
+        bool playerControlled = false;
+        bool casting = false;
+        bool fleeing = false;
+        bool immune = false;
+    };
+
+    constexpr int Score(Role role, Situation const& state)
+    {
+        switch (role)
+        {
+            case Role::HealOwner:
+                return state.ownerHealth < 50 ? 100 : state.ownerHealth < 80 ? 70 : 0;
+            case Role::Stop:
+                return state.playerControlled || state.immune ? 0 : state.casting ? 90 : state.fleeing ? 80 : 0;
+            case Role::Opener:
+                return state.opening ? 60 : 10;
+            case Role::MaintainArea:
+                return state.safeArea && state.missing ? 50 : 0;
+            default:
+                return 1;
+        }
+    }
+
+    constexpr Role Rule(bool enabled, unsigned entry, unsigned id)
+    {
+        if (enabled && entry == 230020)
+            switch (id)
+            {
+                case 987501: return Role::Opener;
+                case 987502: return Role::MaintainArea;
+                case 987503: return Role::HealOwner;
+                case 987505: return Role::Stop;
+            }
+        return Role::Legacy;
+    }
+
+    constexpr bool StopCast(int duration, int remaining, bool channel)
+    {
+        return remaining > 0 && (channel || (duration > 0 && (duration <= 1000 || remaining <= duration / 2)));
+    }
+}
+
 
 int32 PetAI::Permissible(Creature const* creature)
 {
@@ -168,6 +225,9 @@ void PetAI::UpdateAI(uint32 diff)
 
     Unit* owner = me->GetCharmerOrOwner();
 
+    if (!me->GetVictim())
+        m_opened = false;
+    m_areaCheck = diff >= m_areaCheck ? 0 : m_areaCheck - diff;
     if (m_updateAlliesTimer <= diff)
         // UpdateAllies self set update timer
         UpdateAllies();
@@ -250,6 +310,11 @@ void PetAI::UpdateAI(uint32 diff)
 
         typedef std::vector<std::pair<Unit*, Spell*> > TargetSpellList;
         TargetSpellList targetSpellStore;
+        int bestScore = 0;
+        uint32 bestIndex = 0;
+        bool const useTactics = me->GetEntry() == 230020 && me->IsPet() &&
+            me->ToPet()->getPetType() == HUNTER_PET && owner && owner->IsPlayer() &&
+            AscensionFreePick::Applies(owner->ToPlayer());
 
         for (uint8 i = 0; i < me->GetPetAutoSpellSize(); ++i)
         {
@@ -267,6 +332,84 @@ void PetAI::UpdateAI(uint32 diff)
             // check spell cooldown, this should be checked in CheckCast...
             if (me->HasSpellCooldown(spellInfo->Id))
                 continue;
+
+            using namespace PetTactics;
+            Role const role = Rule(useTactics, me->GetEntry(), spellID);
+            if (role != Role::Legacy)
+            {
+                Unit* victim = me->GetVictim();
+                if (!victim || !spellInfo->CanBeUsedInCombat())
+                    continue;
+
+                Unit* target = role == Role::HealOwner ? owner : victim;
+                if (target == victim && !CanAttack(victim, spellInfo))
+                    continue;
+
+                Situation state;
+                state.opening = !m_opened;
+                state.ownerHealth = owner->GetHealthPct();
+                if (role == Role::Stop)
+                {
+                    state.playerControlled = victim->IsCharmedOwnedByPlayerOrPlayer();
+                    if (state.playerControlled || victim->HasUnitState(UNIT_STATE_STUNNED))
+                        continue;
+                    if (Creature* npc = victim->ToCreature(); npc && npc->HasSearchedAssistance())
+                    {
+                        auto motion = npc->GetMotionMaster()->GetCurrentMovementGeneratorType();
+                        state.fleeing = motion == ASSISTANCE_MOTION_TYPE ||
+                            ((motion == FLEEING_MOTION_TYPE || motion == TIMED_FLEEING_MOTION_TYPE) &&
+                            !npc->HasAuraType(SPELL_AURA_MOD_FEAR));
+                    }
+                    for (auto slot : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
+                        if (Spell* cast = victim->GetCurrentSpell(slot))
+                            if (cast->getState() != SPELL_STATE_FINISHED && StopCast(cast->GetCastTime(), cast->GetCastTimeRemaining(), slot == CURRENT_CHANNELED_SPELL))
+                                state.casting = true;
+                    state.immune = victim->IsImmunedToSpell(spellInfo, me);
+                }
+                if (role == Role::MaintainArea)
+                {
+                    if (m_areaCheck || !me->IsWithinDistInMap(victim, 30.0f))
+                        continue;
+                    m_areaCheck = 250;
+                    std::list<Unit*> nearby;
+                    Acore::AnyUnfriendlyUnitInObjectRangeCheck check(victim, me, 8.0f);
+                    Acore::UnitListSearcher<Acore::AnyUnfriendlyUnitInObjectRangeCheck> search(victim, nearby, check);
+                    Cell::VisitObjects(victim, search, 8.0f);
+                    state.safeArea = true;
+                    state.missing = !victim->HasAura(spellID, me->GetGUID());
+                    for (Unit* unit : nearby)
+                    {
+                        if (unit == victim || !me->IsValidAttackTarget(unit))
+                            continue;
+                        if ((!unit->IsInCombatWith(me) && !unit->IsInCombatWith(owner)) ||
+                            unit->HasBreakableByDamageCrowdControlAura())
+                        {
+                            state.safeArea = false;
+                            break;
+                        }
+                        if (!unit->HasAura(spellID, me->GetGUID()))
+                            state.missing = true;
+                    }
+                }
+
+                int const score = Score(role, state);
+                if (!score)
+                    continue;
+                Spell* action = new Spell(me, spellInfo, TRIGGERED_NONE);
+                action->LoadScripts();
+                if (action->CanAutoCast(target))
+                {
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestIndex = targetSpellStore.size();
+                    }
+                    targetSpellStore.emplace_back(target, action);
+                }
+                else
+                    delete action;
+                continue;
+            }
 
             if (spellInfo->IsPositive())
             {
@@ -343,7 +486,7 @@ void PetAI::UpdateAI(uint32 diff)
         //found units to cast on to
         if (!targetSpellStore.empty())
         {
-            uint32 index = urand(0, targetSpellStore.size() - 1);
+            uint32 index = bestScore ? bestIndex : urand(0, targetSpellStore.size() - 1);
 
             Spell* spell  = targetSpellStore[index].second;
             Unit*  target = targetSpellStore[index].first;
@@ -365,6 +508,8 @@ void PetAI::UpdateAI(uint32 diff)
 
             me->AddSpellCooldown(spell->m_spellInfo->Id, 0, 0);
 
+            if (useTactics && spell->GetSpellInfo()->Id == 987501)
+                m_opened = true;
             spell->prepare(&targets);
         }
 

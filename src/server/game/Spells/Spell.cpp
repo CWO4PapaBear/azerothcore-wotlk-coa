@@ -25,6 +25,7 @@
 #include "../../coa/AscensionMysticEnchantCatalog.h"
 #include "../../coa/AscensionPowerSurge.h"
 #include "Spell.h"
+#include "../../coa/AscensionFreePick.h"
 #include "../../coa/AscensionWhiteWalkerSupportRules.h"
 #include "DungeonHealth.h"
 #include "ArenaSpectator.h"
@@ -7825,7 +7826,15 @@ bool Spell::CanAutoCast(Unit* target)
         for (Unit::AuraEffectList::const_iterator auraIt = auras.begin(); auraIt != auras.end(); ++auraIt)
         {
             if (GetSpellInfo()->Id == (*auraIt)->GetSpellInfo()->Id)
+            {
+                // PetAI already checked every nearby hostile for its own area bleed.
+                // A covered primary can still be the center of an eligible burst.
+                if (GetSpellInfo()->Id == 987502 && m_caster->GetEntry() == 230020 &&
+                    m_caster->IsPet() && m_caster->ToPet()->getPetType() == HUNTER_PET &&
+                    m_caster->GetOwner() && AscensionFreePick::Applies(m_caster->GetOwner()->ToPlayer()))
+                    continue;
                 return false;
+            }
 
             switch (sSpellMgr->CheckSpellGroupStackRules(GetSpellInfo(), (*auraIt)->GetSpellInfo()))
             {
