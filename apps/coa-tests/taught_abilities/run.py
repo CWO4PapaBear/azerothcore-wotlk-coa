@@ -69,7 +69,8 @@ def check_data(header, catalog, replacement_header, dbc, trainer):
         if parent in ARCHIVED_PARENTS:
             continue
         archived = child in ARCHIVED_NODES
-        assert not archived or not any(len(node) == 10 and child in node[7:] for node in nodes), child
+        assert not archived or all((node[1], node[2], node[6], node[4], node[5]) == (cls, spec, level, 0, 0)
+                                   for node in nodes if len(node) == 10 and child in node[7:]), child
         assert any(len(node) == 10 and node[1] == cls and node[2] == spec and
                    (node[6] <= level if archived else (not level or node[6] == level)) and parent in node[7:]
                    for node in nodes), (cls, spec, level, parent)

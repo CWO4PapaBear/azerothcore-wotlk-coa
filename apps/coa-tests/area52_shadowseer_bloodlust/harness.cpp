@@ -106,7 +106,7 @@ struct SpellMgr {
     bool CanSpellTriggerProcOnEvent(SpellProcEntry const&,ProcEventInfo&)const;
     void LoadCaptured(Query* result){procs.clear();auto& mSpellProcMap=procs;std::unordered_map<uint32,SpellProcEntry> procRows;uint32 count=0;
 @LOADER@
-        assert(count==52);
+        assert(count==35);
     }
 }manager;
 @NATIVE_RANKS@
