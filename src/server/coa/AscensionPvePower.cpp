@@ -50,6 +50,8 @@ unsigned HealingPower(Unit const* caster)
 
 Player const* AttackingPlayer(Unit const* attacker, SpellInfo const* spell)
 {
+    if (spell && spell->AscensionInheritsPowerScaling)
+        return nullptr;
     if (Player const* player = attacker->ToPlayer())
         return player;
     if (spell && spell->AscensionInheritsResolvedAmount)
@@ -112,15 +114,17 @@ public:
     void OnBeforeHealAbsorb(HealInfo& healInfo) override
     {
         auto const* spell = healInfo.GetSpellInfo();
-        if (spell && spell->SpellFamilyName != SPELLFAMILY_POTION)
+        if (spell && spell->SpellFamilyName != SPELLFAMILY_POTION && !spell->AscensionInheritsPowerScaling)
             healInfo.SetHeal(PvpPower::Scale(healInfo.GetHeal(), HealingPower(healInfo.GetHealer()),
                 HealingBasisPoints));
     }
 
     void OnAfterAuraEffectCalculateAmount(AuraEffect const* effect, Unit* caster, int32& amount) override
     {
-        if (amount > 0 && (effect->GetAuraType() == SPELL_AURA_SCHOOL_ABSORB
-            || effect->GetAuraType() == SPELL_AURA_MANA_SHIELD))
+        SpellInfo const* spell = effect->GetSpellInfo();
+        if (amount > 0 && (!spell || !spell->AscensionInheritsPowerScaling) &&
+            (effect->GetAuraType() == SPELL_AURA_SCHOOL_ABSORB
+             || effect->GetAuraType() == SPELL_AURA_MANA_SHIELD))
             amount = int32(PvpPower::Scale(uint32(amount), HealingPower(caster), HealingBasisPoints));
     }
 };

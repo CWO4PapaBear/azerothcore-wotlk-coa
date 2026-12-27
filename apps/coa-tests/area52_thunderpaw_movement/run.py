@@ -1,0 +1,34 @@
+from pathlib import Path
+import json,subprocess,tempfile
+root=Path(__file__).resolve().parents[3]
+def block(s,key):
+ a=s.index(key);b=s.index('{',a)+1;n=1
+ while n:n+=(s[b]=='{')-(s[b]=='}');b+=1
+ return s[a:b]
+s=(root/'src/server/game/Spells/Spell.cpp').read_text();u=(root/'src/server/game/Entities/Unit/Unit.cpp').read_text();i=(root/'src/server/game/Spells/SpellInfo.cpp').read_text()
+prepare=block(s,'    if ((m_spellInfo->IsChanneled() || m_casttime)')
+update=block(s,'    if ((m_caster->IsPlayer() && m_timer != 0)')
+channel=block(block(u,'void Unit::RemoveAurasWithInterruptFlags('),'    if (Spell* spell = m_currentSpells[CURRENT_CHANNELED_SPELL])')
+move=block(u,'bool Unit::IsMovementPreventedByCasting() const')
+setup=''
+for r in json.loads(Path(__file__).with_name('movement-records.json').read_text()):setup+='Run('+','.join(str(r[k]) for k in ['id','attributesEx','attributesEx2','attributesEx5','interrupt','aura_interrupt','channel_interrupt','effect0','casttime'])+');'
+code=r"""
+#include <cassert>
+#include <cstdint>
+#include <initializer_list>
+using uint32=unsigned;using SpellCastResult=int;
+constexpr unsigned SPELL_ATTR1_IS_CHANNELED=4,SPELL_ATTR1_IS_SELF_CHANNELED=64,SPELL_ATTR5_ALLOW_ACTION_DURING_CHANNEL=1,SPELL_INTERRUPT_FLAG_MOVEMENT=1,SPELL_FAILED_MOVING=1,SPELL_CAST_OK=0,SPELL_STATE_PREPARING=1,SPELL_STATE_CASTING=2,SPELL_STATE_FINISHED=3,SPELL_EFFECT_STUCK=84,MOVEMENTFLAG_FALLING_FAR=1,UNIT_STATE_CASTING=1,CURRENT_GENERIC_SPELL=0,CURRENT_CHANNELED_SPELL=1,AURA_INTERRUPT_FLAG_MOVE=8,AURA_INTERRUPT_FLAG_TURNING=16,SPELL_ATTR2_DO_NOT_RESET_COMBAT_TIMERS=0x20000;
+struct SpellInfo{unsigned Id=0,AttributesEx=0,AttributesEx2=0,AttributesEx5=0,InterruptFlags=0,AuraInterruptFlags=0,ChannelInterruptFlags=0;struct Effect{unsigned Effect=0;}Effects[3];bool HasAttribute(unsigned a)const{return a==SPELL_ATTR5_ALLOW_ACTION_DURING_CHANNEL?(AttributesEx5&a):(AttributesEx2&a);}bool IsChanneled()const;bool IsActionAllowedChannel()const;};
+@INFO@
+struct Spell;struct Unit{bool player=true,moving=false,grace=false,allowed=false,falling=false,casting=true;Spell*m_currentSpells[2]={};unsigned interrupted=0;bool IsPlayer(){return player;}bool isMoving(){return moving;}bool HasManastormMovementGrace(){return grace;}bool CanCastSpellWhileMoving(SpellInfo const*)const{return allowed;}bool HasUnitMovementFlag(unsigned){return falling;}bool HasUnitState(unsigned)const{return casting;}bool IsMovementPreventedByCasting()const;bool CanCastDuringChannel(SpellInfo const*){return false;}void InterruptNonMeleeSpells(bool,unsigned);void ChannelDecision(unsigned flag,unsigned except,bool isAutoshot,SpellInfo const*bySpell){@CHANNEL@}};
+struct Spell{Unit*m_caster;SpellInfo*m_spellInfo;unsigned m_casttime=0,m_timer=100,m_spellState=SPELL_STATE_PREPARING;bool triggered=false,melee=false,autoRepeat=false,active=true;unsigned canceled=0,finished=0,failed=0;bool IsTriggered(){return triggered;}bool IsNextMeleeSwingSpell(){return melee;}bool IsAutoRepeat(){return autoRepeat;}unsigned getState(){return m_spellState;}bool IsChannelActive(){return active;}SpellInfo const*GetSpellInfo(){return m_spellInfo;}void SendCastResult(unsigned){++failed;}void finish(bool){++finished;}void cancel(bool){++canceled;m_spellState=SPELL_STATE_FINISHED;m_timer=0;}int PrepareMovement(){@PREPARE@ return SPELL_CAST_OK;}void UpdateMovement(){@UPDATE@}};
+void Unit::InterruptNonMeleeSpells(bool,unsigned){++interrupted;if(auto*s=m_currentSpells[1]){s->m_spellState=SPELL_STATE_FINISHED;s->active=false;s->m_timer=0;}}
+@MOVE@
+void Run(unsigned id,unsigned ex,unsigned ex2,unsigned ex5,unsigned interrupt,unsigned auraInterrupt,unsigned channelInterrupt,unsigned effect,unsigned casttime){SpellInfo info;info.Id=id;info.AttributesEx=ex;info.AttributesEx2=ex2;info.AttributesEx5=ex5;info.InterruptFlags=interrupt;info.AuraInterruptFlags=auraInterrupt;info.ChannelInterruptFlags=channelInterrupt;info.Effects[0].Effect=effect;Unit owner;Spell cast{&owner,&info,casttime};owner.m_currentSpells[0]=&cast;assert(cast.PrepareMovement()==0);owner.moving=true;bool denies=(info.IsChanneled()||casttime)&&(interrupt&1)&&(casttime||!info.IsActionAllowedChannel());assert(cast.PrepareMovement()==int(denies));for(bool permission:{false,true}){owner.allowed=permission;cast.m_spellState=1;cast.m_timer=100;cast.canceled=0;cast.UpdateMovement();bool cancel=(interrupt&1)&&!permission;assert(bool(cast.canceled)==cancel);if(cancel)assert(!cast.m_timer&&cast.m_spellState==3);}owner.allowed=false;cast.triggered=true;assert(cast.PrepareMovement()==0);cast.canceled=0;cast.m_spellState=1;cast.UpdateMovement();assert(!cast.canceled);cast.triggered=false;owner.grace=true;assert(cast.PrepareMovement()==0);owner.grace=false;owner.player=false;assert(cast.PrepareMovement()==0);owner.player=true;owner.m_currentSpells[0]=nullptr;owner.m_currentSpells[1]=&cast;cast.m_spellState=2;cast.active=true;for(unsigned flag:{8u,16u,1u})for(bool permission:{false,true}){owner.allowed=permission;cast.m_spellState=2;cast.active=true;cast.m_timer=100;owner.interrupted=0;owner.ChannelDecision(flag,0,false,nullptr);bool stop=(channelInterrupt&(permission?flag&~24u:flag))!=0;assert(bool(owner.interrupted)==stop);if(stop)assert(!cast.m_timer&&!cast.active);cast.m_spellState=2;cast.active=true;assert(owner.IsMovementPreventedByCasting()==!(permission||info.IsActionAllowedChannel()));}owner.casting=false;assert(!owner.IsMovementPreventedByCasting());if(id==56641||id==34120||id==49051||id==49052){assert(!(interrupt&1));owner.moving=true;cast.triggered=false;assert(cast.PrepareMovement()==0);} }
+int main(){@CASES@}
+"""
+for k,v in [('INFO',block(i,'bool SpellInfo::IsChanneled() const')+'\n'+block(i,'bool SpellInfo::IsActionAllowedChannel() const')),('PREPARE',prepare),('UPDATE',update),('CHANNEL',channel),('MOVE',move),('CASES',setup)]:code=code.replace('@'+k+'@',v)
+start=code.index('void ChannelDecision(');end=code.index('}};',start)+1;decl=code[start:end];code=code[:start]+'void ChannelDecision(unsigned flag,unsigned except,bool isAutoshot,SpellInfo const*bySpell);'+code[end:];where=code.index('void Unit::InterruptNonMeleeSpells');code=code[:where]+decl.replace('void ChannelDecision(','void Unit::ChannelDecision(',1)+'\n'+code[where:]
+with tempfile.TemporaryDirectory() as t:
+ p=Path(t);(p/'check.cpp').write_text(code);subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror',str(p/'check.cpp'),'-o',str(p/'check')],check=True);subprocess.run([str(p/'check')],check=True)
+print('PASS actual prepare movement gate, cast-update cancellation, channel-interrupt decision, IsMovementPreventedByCasting and native channel/action predicates against all captured selected/dependency/replacement records. moving/stationary/player/NPC/trigger/grace/permission/turning/damage boundaries executed. Mobile permission source and cancellation transport/tick removal are explicit adapters; actualautoshot/camera/possession/tame effects tested separately.')

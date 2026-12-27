@@ -14,6 +14,7 @@
 #include "AscensionRulesets.h"
 #include "Bag.h"
 #include "Chat.h"
+#include "CoAEconomyLog.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
 #include "Errors.h"
@@ -23,6 +24,7 @@
 #include "LFGMgr.h"
 #include "LootMgr.h"
 #include "Map.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -36,6 +38,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace HighRisk
@@ -438,9 +441,18 @@ void ClaimItem(Player* player, GameObject* object, uint8 slot)
 
     uint32 entry = item->GetEntry();
     uint32 count = item->GetCount();
+    ObjectGuid::LowType const itemGuid = item->GetGUID().GetCounter();
     item->SetState(ITEM_UNCHANGED);
     auto transaction = CharacterDatabase.BeginTransaction();
     player->MoveItemToInventory(destination, item.release(), true);
+    CoAEconomyRow claimed;
+    claimed.event = CoAEconomyEvent::HighRiskClaim;
+    claimed.itemEntry = entry;
+    claimed.itemGuid = itemGuid;
+    claimed.itemCount = count;
+    claimed.source = uint32(chest->id);
+    claimed.otherGuid = chest->owner;
+    CoAEconomyLog::Queue(player, claimed);
     player->SaveInventoryAndGoldToDB(transaction);
     transaction->Append(
         "UPDATE highrisk_chest_item SET claimant={},claimed_at=CURRENT_TIMESTAMP WHERE chest_id={} AND slot={} "
@@ -515,6 +527,12 @@ void ClaimGold(Player* player, GameObject* object)
     }
     else
         Commit(transaction);
+    CoAEconomyRow claimed;
+    claimed.event = CoAEconomyEvent::HighRiskClaim;
+    claimed.gold = int64(gold);
+    claimed.source = uint32(chest->id);
+    claimed.otherGuid = chest->owner;
+    CoAEconomyLog::Queue(player, claimed);
     chest->gold = 0;
     object->loot.gold = 0;
     object->loot.NotifyMoneyRemoved();
@@ -528,12 +546,72 @@ void ClaimGold(Player* player, GameObject* object)
     }
 }
 
+constexpr char KillNoteKey[] = "highrisk.kill_note";
+constexpr char OutOfLevelRangeKillerText[] =
+    "You've killed a player that wasn't in your level range (5 levels), no items were dropped.";
+constexpr char AcrossMaxLevelKillerText[] =
+    "High-Risk loot only drops when both players are max level or both are below it, no items were dropped.";
+constexpr char RefusedVictimText[] =
+    "You were killed by a player, but no items were dropped: High-Risk loot only drops when both players are "
+    "max level or both are below it and within 5 levels of each other.";
+
+struct KillRecord
+{
+    ObjectGuid killer;
+    KillVerdict verdict = KillVerdict::Drops;
+};
+
+struct KillNote : DataMap::Base
+{
+    KillRecord record;
+};
+
+void NoteKill(Player* victim, Player* killer)
+{
+    if (!killer || killer == victim)
+    {
+        victim->CustomData.Erase(KillNoteKey);
+        return;
+    }
+    KillNote* note = victim->CustomData.GetDefault<KillNote>(KillNoteKey);
+    note->record.killer = killer->GetGUID();
+    note->record.verdict = Verdict(killer->GetLevel(), victim->GetLevel(), killer->IsMaxLevel(),
+        victim->IsMaxLevel());
+}
+
+std::optional<KillRecord> TakeKillNote(Player* victim)
+{
+    KillNote const* note = victim->CustomData.Get<KillNote>(KillNoteKey);
+    if (!note)
+        return std::nullopt;
+    KillRecord const record = note->record;
+    victim->CustomData.Erase(KillNoteKey);
+    return record;
+}
+
+bool RefuseKillLoot(Player* victim, std::optional<KillRecord> const& kill)
+{
+    if (!kill || kill->verdict == KillVerdict::Drops)
+        return false;
+    ChatHandler(victim->GetSession()).SendSysMessage(RefusedVictimText);
+    if (Player* killer = ObjectAccessor::FindPlayer(kill->killer); killer && killer->GetSession())
+        ChatHandler(killer->GetSession()).SendSysMessage(kill->verdict == KillVerdict::OutOfLevelRange
+            ? OutOfLevelRangeKillerText : AcrossMaxLevelKillerText);
+    LOG_INFO("server.worldserver", "High Risk death for {}: killer {} outside the loot rules ({}); no chest",
+        victim->GetGUID().ToString(), kill->killer.ToString(),
+        kill->verdict == KillVerdict::OutOfLevelRange ? "level range" : "max level");
+    return true;
+}
+
 void Drop(Player* player)
 {
+    std::optional<KillRecord> const kill = TakeKillNote(player);
     if (!enabled || !loaded || !OpenWorld(player) || player->GetLevel() < MinimumLevel
         || player->GetSession()->IsBot())
         return;
     if (!Eligible(player->GetLevel(), InHighRisk(player), !OpenWorld(player), player->GetSession()->IsBot()))
+        return;
+    if (RefuseKillLoot(player, kill))
         return;
 
     bool const wallet = bool(player->GetAccountWalletState());
@@ -673,6 +751,13 @@ void Drop(Player* player)
             "INSERT INTO highrisk_chest_item (chest_id,slot,item_guid,entry,count) VALUES ({},{},{},{},{})",
             chest.id, uint32(slot), stored.guid, stored.entry, stored.count);
         chest.items.emplace(slot++, stored);
+        CoAEconomyRow dropped;
+        dropped.event = CoAEconomyEvent::HighRiskDrop;
+        dropped.itemEntry = stored.entry;
+        dropped.itemGuid = stored.guid;
+        dropped.itemCount = stored.count;
+        dropped.source = uint32(chest.id);
+        CoAEconomyLog::Queue(player, dropped);
     }
     if (wallet)
     {
@@ -700,6 +785,14 @@ void Drop(Player* player)
         Commit(transaction);
     }
     FelCommutation::ReportLoss(player, insuranceFee, gold);
+    if (chest.gold)
+    {
+        CoAEconomyRow dropped;
+        dropped.event = CoAEconomyEvent::HighRiskDrop;
+        dropped.gold = -int64(chest.gold);
+        dropped.source = uint32(chest.id);
+        CoAEconomyLog::Queue(player, dropped);
+    }
     for (Item* item : losses)
         delete item;
     auto [found, inserted] = chests.emplace(chest.id, std::move(chest));
@@ -794,6 +887,18 @@ public:
         WorldPacket query(CMSG_GAMEOBJECT_QUERY, 12);
         query << uint32(ChestEntry) << ObjectGuid::Empty;
         player->GetSession()->HandleGameObjectQueryOpcode(query);
+    }
+};
+
+class RiskKills final : public UnitScript
+{
+public:
+    RiskKills() : UnitScript("highrisk_kills", true, {UNITHOOK_ON_UNIT_DEATH}) { }
+
+    void OnUnitDeath(Unit* unit, Unit* killer) override
+    {
+        if (Player* victim = unit ? unit->ToPlayer() : nullptr)
+            NoteKill(victim, killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr);
     }
 };
 
@@ -938,6 +1043,7 @@ void AddSC_AscensionHighRisk()
 {
     new HighRisk::RiskWorld();
     new HighRisk::RiskPlayer();
+    new HighRisk::RiskKills();
     new HighRisk::RiskQueues();
     new HighRisk::RiskMaps();
     new HighRisk::RiskChest();

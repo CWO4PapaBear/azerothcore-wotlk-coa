@@ -13,11 +13,20 @@
 #include "Area52VanityPurchase.h"
 #include "AscensionReaperTalents.h"
 #include "AccountMgr.h"
+#include "ArenaSeasonMgr.h"
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
+#include "AscensionBattlegroundCatchUp.h"
+#include "AscensionBattlegroundCombat.h"
+#include "AscensionClassTuningConfig.h"
 #include "AscensionCoATalentState.h"
+#include "AscensionEquippedGearLoot.h"
+#include "AscensionHighRiskMaterials.h"
+#include "AscensionItemLadder.h"
 #include "AscensionItemScaling.h"
 #include "AscensionNativeItemScaling.h"
+#include "AscensionPersonalBank.h"
+#include "AscensionPingConfig.h"
 #include "AscensionQuestLog.h"
 #include "AscensionSpecialization.h"
 #include "AscensionVanityOwnership.h"
@@ -33,7 +42,12 @@
 #include "CharmInfo.h"
 #include "Chat.h"
 #include "ClientDBC.h"
+#include "CoAChatLog.h"
 #include "CoACreatureScaling.h"
+#include "CoADungeonSpellDamage.h"
+#include "CoADungeonTuning.h"
+#include "CoAEconomyLog.h"
+#include "CoAFishingEvents.h"
 #include "CoAPtrCharacterCopy.h"
 #include "Config.h"
 #include "AscensionFreePick.h"
@@ -41,7 +55,9 @@
 #include "CreatureAI.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "CellImpl.h"
 #include "DynamicObject.h"
+#include "GridNotifiersImpl.h"
 #include "GameEventMgr.h"
 #include "GameObject.h"
 #include "GameTime.h"
@@ -52,6 +68,7 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Guild.h"
+#include "GuildMgr.h"
 #include "InstanceScript.h"
 #include "Item.h"
 #include "LFGMgr.h"
@@ -75,8 +92,10 @@
 #include "Player.h"
 #include "ReputationMgr.h"
 #include "QuestDef.h"
+#include "QuestLogExtended.h"
 #include "QueryCallback.h"
 #include "ScriptMgr.h"
+#include "SocialMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
@@ -118,6 +137,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <unordered_map>
@@ -136,6 +156,21 @@ using CoAGameplay::StepRequest;
 
 std::set<ObjectGuid> NoRegenerationActors;
 
+using FishingPoolSpawn = std::tuple<uint32, uint32, ObjectGuid>;
+thread_local std::vector<FishingPoolSpawn>* CapturedFishingPools = nullptr;
+
+class ScopedFishingPoolCapture
+{
+public:
+    explicit ScopedFishingPoolCapture(std::vector<FishingPoolSpawn>& pools)
+        : _previous(std::exchange(CapturedFishingPools, &pools)) { }
+
+    ~ScopedFishingPoolCapture() { CapturedFishingPools = _previous; }
+
+private:
+    std::vector<FishingPoolSpawn>* _previous;
+};
+
 class CoAGameplayTestRegeneration final : public PlayerScript
 {
 public:
@@ -147,7 +182,7 @@ public:
         return !NoRegenerationActors.contains(player->GetGUID());
     }
 };
-constexpr uint32 MaximumCreatures = 12;
+constexpr uint32 MaximumCreatures = 16;
 constexpr uint32 MeleeHitSamples = 2000;
 
 uint32 MaximumPlayers(uint32 schema)
@@ -158,7 +193,7 @@ uint32 MaximumPlayers(uint32 schema)
 uint32 MaximumTimeoutMs(uint32 schema, bool accelerated)
 {
     if (accelerated)
-        return 3600000;
+        return 7200000;
     return schema == 2 ? 1200000 : 600000;
 }
 
@@ -168,6 +203,7 @@ constexpr uint16 KnownEntriesUploadOpcode = 0x0727;
 constexpr uint16 KnownEntriesOpcode = 0x0726;
 constexpr uint16 UpdateEntriesResultOpcode = 0x072C;
 constexpr uint32 TalentRequestWindowMs = 2000;
+constexpr std::size_t QuestQueryTypeOffset = 20;
 constexpr std::size_t QuestQueryFlagsOffset = 80;
 constexpr std::size_t QuestQueryFirstChoiceItemOffset = 136;
 constexpr uint32 AverageItemLevelAddonField = 5;
@@ -176,6 +212,17 @@ void Require(bool condition, std::string const& message)
 {
     if (!condition)
         throw std::runtime_error(message);
+}
+
+std::pair<uint8, uint64> BankMoneyOwner(Player* player, Tree const& step)
+{
+    std::string const kind = step.get<std::string>("bank_kind");
+    Require(kind == "personal" || kind == "realm", "bank_kind must be personal or realm");
+    uint8 const ownerKind =
+        kind == "realm" ? uint8(AscensionPersonalBank::REALM) : uint8(AscensionPersonalBank::PERSONAL);
+    uint64 const owner = ownerKind == AscensionPersonalBank::REALM ? uint64(player->GetSession()->GetAccountId())
+                                                                  : uint64(player->GetGUID().GetCounter());
+    return {ownerKind, step.get<uint64>("owner_id", owner)};
 }
 
 std::list<GameObject*> OwnedGameObjects(Player* player, uint32 entry)
@@ -188,6 +235,21 @@ std::list<GameObject*> OwnedGameObjects(Player* player, uint32 entry)
         return !object->IsInWorld() || object->GetOwnerGUID() != player->GetGUID() || !player->InSamePhase(object);
     });
     return objects;
+}
+
+GameObject* ChosenGameObject(Player* player, std::list<GameObject*> const& objects, bool nearest,
+    std::string const& refusal)
+{
+    if (!nearest)
+    {
+        Require(objects.size() == 1, refusal);
+        return objects.front();
+    }
+    Require(!objects.empty(), "Nearest gameobject use needs at least one object");
+    return *std::min_element(objects.begin(), objects.end(), [player](GameObject* left, GameObject* right)
+    {
+        return player->GetExactDistSq(left) < player->GetExactDistSq(right);
+    });
 }
 
 uint8 OpenLootSlotForItem(Player* player, uint32 entry)
@@ -580,6 +642,27 @@ bool RunConsoleCommand(std::string const& command, std::string& output)
     return handler.ParseCommands(command) && !handler.HasSentErrorMessage();
 }
 
+class ArenaSeasonOverride
+{
+public:
+    ArenaSeasonOverride() : _original(sArenaSeasonMgr->GetSeasonState()) { }
+    ArenaSeasonOverride(ArenaSeasonOverride const&) = delete;
+    ArenaSeasonOverride& operator=(ArenaSeasonOverride const&) = delete;
+
+    ~ArenaSeasonOverride()
+    {
+        sArenaSeasonMgr->SetSeasonState(_original, false);
+    }
+
+    void Set(bool active)
+    {
+        sArenaSeasonMgr->SetSeasonState(active ? ARENA_SEASON_STATE_IN_PROGRESS : ARENA_SEASON_STATE_DISABLED, false);
+    }
+
+private:
+    ArenaSeasonState const _original;
+};
+
 class ConsoleRestores
 {
 public:
@@ -622,6 +705,8 @@ public:
         Set(CONFIG_ALLOW_TWO_SIDE_INTERACTION_MAIL, settings.get<bool>("mail", false));
         if (auto group = settings.get_optional<bool>("group"))
             Set(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP, *group);
+        if (auto auction = settings.get_optional<bool>("auction"))
+            Set(CONFIG_ALLOW_TWO_SIDE_INTERACTION_AUCTION, *auction);
     }
 
     TwoSideConfig(TwoSideConfig const&) = delete;
@@ -643,6 +728,247 @@ private:
     std::map<ServerConfigs, bool> _original;
 };
 
+class ChatLogConfig
+{
+public:
+    explicit ChatLogConfig(std::optional<uint32> maxPending) : _original(CoAChatLog::SetEnabled(true)),
+        _droppedAtStart(CoAChatLog::Dropped())
+    {
+        if (maxPending)
+            _originalMaxPending = CoAChatLog::SetMaxPending(*maxPending);
+    }
+
+    ChatLogConfig(ChatLogConfig const&) = delete;
+    ChatLogConfig& operator=(ChatLogConfig const&) = delete;
+
+    ~ChatLogConfig()
+    {
+        CoAChatLog::Flush(true);
+        CoAChatLog::SetEnabled(_original);
+        if (_originalMaxPending)
+            CoAChatLog::SetMaxPending(*_originalMaxPending);
+    }
+
+    uint64 Dropped() const { return CoAChatLog::Dropped() - _droppedAtStart; }
+
+private:
+    bool _original;
+    uint64 _droppedAtStart;
+    std::optional<std::size_t> _originalMaxPending;
+};
+
+class BattlegroundKillXpConfig
+{
+public:
+    BattlegroundKillXpConfig() : _original(sWorld->getBoolConfig(CONFIG_BG_XP_FOR_KILL))
+    {
+        sWorld->setBoolConfig(CONFIG_BG_XP_FOR_KILL, true);
+    }
+
+    BattlegroundKillXpConfig(BattlegroundKillXpConfig const&) = delete;
+    BattlegroundKillXpConfig& operator=(BattlegroundKillXpConfig const&) = delete;
+
+    ~BattlegroundKillXpConfig()
+    {
+        sWorld->setBoolConfig(CONFIG_BG_XP_FOR_KILL, _original);
+    }
+
+private:
+    bool _original;
+};
+
+class HighRiskMaterialsGuaranteedConfig
+{
+public:
+    HighRiskMaterialsGuaranteedConfig() : _original(HighRiskMaterials::ForceGuaranteedForTests())
+    {
+        HighRiskMaterials::SetForceGuaranteedForTests(true);
+    }
+
+    HighRiskMaterialsGuaranteedConfig(HighRiskMaterialsGuaranteedConfig const&) = delete;
+    HighRiskMaterialsGuaranteedConfig& operator=(HighRiskMaterialsGuaranteedConfig const&) = delete;
+
+    ~HighRiskMaterialsGuaranteedConfig()
+    {
+        HighRiskMaterials::SetForceGuaranteedForTests(_original);
+    }
+
+private:
+    bool _original;
+};
+
+class FishingEventsConfig
+{
+public:
+    explicit FishingEventsConfig(boost::property_tree::ptree const& config)
+        : _original(CoAFishingEvents::SetSettingsOverride(CoAFishingEvents::Settings{
+            config.get<bool>("enable", false), config.get<float>("chance", 0.0f),
+            config.get<float>("contest_chance", 0.0f), config.get<uint32>("cooldown_seconds", 0),
+            config.get<uint32>("pity_catches", 0) }))
+    {
+    }
+
+    FishingEventsConfig(FishingEventsConfig const&) = delete;
+    FishingEventsConfig& operator=(FishingEventsConfig const&) = delete;
+
+    ~FishingEventsConfig()
+    {
+        CoAFishingEvents::SetSettingsOverride(_original);
+    }
+
+private:
+    std::optional<CoAFishingEvents::Settings> _original;
+};
+
+class ToggleXpDisabledConfig
+{
+public:
+    ToggleXpDisabledConfig() : _original(sWorld->getBoolConfig(CONFIG_TOGGLE_XP_ENABLED))
+    {
+        sWorld->setBoolConfig(CONFIG_TOGGLE_XP_ENABLED, false);
+    }
+
+    ToggleXpDisabledConfig(ToggleXpDisabledConfig const&) = delete;
+    ToggleXpDisabledConfig& operator=(ToggleXpDisabledConfig const&) = delete;
+
+    ~ToggleXpDisabledConfig()
+    {
+        sWorld->setBoolConfig(CONFIG_TOGGLE_XP_ENABLED, _original);
+    }
+
+private:
+    bool _original;
+};
+
+class BattlegroundRankCatchUpConfig
+{
+public:
+    explicit BattlegroundRankCatchUpConfig(boost::property_tree::ptree const& settings)
+        : _original(AscensionBattlegroundCombat::SetRankCatchUpDirections(
+              AscensionBattlegroundBracketsPolicy::RankCatchUpDirections{ settings.get<bool>("raise_below_top", false),
+                  settings.get<bool>("lower_above_top", false) }))
+    {
+    }
+
+    BattlegroundRankCatchUpConfig(BattlegroundRankCatchUpConfig const&) = delete;
+    BattlegroundRankCatchUpConfig& operator=(BattlegroundRankCatchUpConfig const&) = delete;
+
+    ~BattlegroundRankCatchUpConfig()
+    {
+        AscensionBattlegroundCombat::SetRankCatchUpDirections(_original);
+    }
+
+private:
+    AscensionBattlegroundBracketsPolicy::RankCatchUpDirections _original;
+};
+
+class BattlegroundClassTuningLiftConfig
+{
+public:
+    explicit BattlegroundClassTuningLiftConfig(bool enabled)
+        : _original(AscensionBattlegroundCatchUp::SetClassTuningFollowsLiftLevel(enabled))
+    {
+    }
+
+    BattlegroundClassTuningLiftConfig(BattlegroundClassTuningLiftConfig const&) = delete;
+    BattlegroundClassTuningLiftConfig& operator=(BattlegroundClassTuningLiftConfig const&) = delete;
+
+    ~BattlegroundClassTuningLiftConfig()
+    {
+        AscensionBattlegroundCatchUp::SetClassTuningFollowsLiftLevel(_original);
+    }
+
+private:
+    bool _original;
+};
+
+class ClassTuningOverridesConfig
+{
+public:
+    explicit ClassTuningOverridesConfig(boost::property_tree::ptree const& settings)
+    {
+        Require(!settings.empty() && settings.data().empty(), "class_tuning_overrides must be a non-empty object");
+        std::vector<std::pair<std::string, std::string>> entries;
+        for (auto const& [key, node] : settings)
+        {
+            Require(node.empty(), "class_tuning_overrides values must be strings");
+            entries.emplace_back(key, node.get_value<std::string>());
+        }
+
+        std::string error;
+        _original = AscensionClassTuningConfig::ApplyOverridesForTest(entries, error);
+        Require(error.empty(), error);
+        _active = true;
+    }
+
+    ClassTuningOverridesConfig(ClassTuningOverridesConfig const&) = delete;
+    ClassTuningOverridesConfig& operator=(ClassTuningOverridesConfig const&) = delete;
+
+    ~ClassTuningOverridesConfig()
+    {
+        if (_active)
+            AscensionClassTuningConfig::RestoreOverridesForTest(std::move(_original));
+    }
+
+private:
+    AscensionClassTuningConfig::TestSnapshot _original;
+    bool _active = false;
+};
+
+class BattlegroundStatTermParityConfig
+{
+public:
+    explicit BattlegroundStatTermParityConfig(bool enabled)
+        : _original(AscensionBattlegroundCombat::SetStatTermParity(enabled))
+    {
+    }
+
+    BattlegroundStatTermParityConfig(BattlegroundStatTermParityConfig const&) = delete;
+    BattlegroundStatTermParityConfig& operator=(BattlegroundStatTermParityConfig const&) = delete;
+
+    ~BattlegroundStatTermParityConfig()
+    {
+        AscensionBattlegroundCombat::SetStatTermParity(_original);
+    }
+
+private:
+    bool _original;
+};
+
+class EconomyLogConfig
+{
+public:
+    EconomyLogConfig() : _original(CoAEconomyLog::SetEnabled(true)) { }
+
+    EconomyLogConfig(EconomyLogConfig const&) = delete;
+    EconomyLogConfig& operator=(EconomyLogConfig const&) = delete;
+
+    ~EconomyLogConfig()
+    {
+        CoAEconomyLog::SetEnabled(_original);
+    }
+
+private:
+    bool _original;
+};
+
+class EconomyLogKeepDays
+{
+public:
+    explicit EconomyLogKeepDays(uint32 original) : _original(original) { }
+
+    EconomyLogKeepDays(EconomyLogKeepDays const&) = delete;
+    EconomyLogKeepDays& operator=(EconomyLogKeepDays const&) = delete;
+
+    ~EconomyLogKeepDays()
+    {
+        CoAEconomyLog::SetKeepDays(_original, uint32(GameTime::GetGameTime().count()));
+    }
+
+private:
+    uint32 _original;
+};
+
 class QuestLogSizeConfig
 {
 public:
@@ -657,6 +983,53 @@ public:
     ~QuestLogSizeConfig()
     {
         sWorld->setIntConfig(CONFIG_QUEST_LOG_SIZE, _original);
+    }
+
+private:
+    uint32 _original;
+};
+
+class LfgMailItemOnFullInventoryConfig
+{
+public:
+    explicit LfgMailItemOnFullInventoryConfig(uint32 mode)
+        : _original(sWorld->getIntConfig(CONFIG_LFG_MAIL_ITEM_ON_FULL_INVENTORY))
+    {
+        sWorld->setIntConfig(CONFIG_LFG_MAIL_ITEM_ON_FULL_INVENTORY, mode);
+    }
+
+    LfgMailItemOnFullInventoryConfig(LfgMailItemOnFullInventoryConfig const&) = delete;
+    LfgMailItemOnFullInventoryConfig& operator=(LfgMailItemOnFullInventoryConfig const&) = delete;
+
+    ~LfgMailItemOnFullInventoryConfig()
+    {
+        sWorld->setIntConfig(CONFIG_LFG_MAIL_ITEM_ON_FULL_INVENTORY, _original);
+    }
+
+private:
+    uint32 _original;
+};
+
+uint32 StartupMaxPlayerLevel()
+{
+    static uint32 const level = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
+    return level;
+}
+
+class MaxPlayerLevelConfig
+{
+public:
+    explicit MaxPlayerLevelConfig(uint32 level) : _original(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL))
+    {
+        sWorld->setIntConfig(CONFIG_MAX_PLAYER_LEVEL, level);
+    }
+
+    MaxPlayerLevelConfig(MaxPlayerLevelConfig const&) = delete;
+    MaxPlayerLevelConfig& operator=(MaxPlayerLevelConfig const&) = delete;
+
+    ~MaxPlayerLevelConfig()
+    {
+        sWorld->setIntConfig(CONFIG_MAX_PLAYER_LEVEL, _original);
     }
 
 private:
@@ -696,6 +1069,9 @@ public:
     {
         _counts.clear();
         _casts.clear();
+        _directCasts.clear();
+        _ownedEntryCasts.clear();
+        _ownedEntryDirectCasts.clear();
         _enabled = true;
     }
 
@@ -711,10 +1087,29 @@ public:
         return itr == _counts.end() ? 0 : itr->second;
     }
 
-    static void RecordCast(Unit const* unit, uint32 spell)
+    static void RecordCast(Unit const* unit, uint32 spell, bool triggered = false)
     {
         if (_enabled)
-            ++_casts[{ OwnerOf(unit), spell }];
+        {
+            Owner const owner = OwnerOf(unit);
+            ++_casts[{ owner, spell }];
+            if (!triggered)
+                ++_directCasts[{ owner, spell }];
+            if (Creature const* creature = unit->ToCreature())
+            {
+                ObjectGuid creatureOwner = creature->GetOwnerGUID();
+                if (creatureOwner.IsEmpty() && creature->IsSummon())
+                    creatureOwner = creature->ToTempSummon()->GetSummonerGUID();
+                if (creatureOwner.IsEmpty())
+                    creatureOwner = creature->GetCreatorGUID();
+                if (!creatureOwner.IsEmpty())
+                {
+                    ++_ownedEntryCasts[{ creatureOwner, creature->GetEntry(), spell }];
+                    if (!triggered)
+                        ++_ownedEntryDirectCasts[{ creatureOwner, creature->GetEntry(), spell }];
+                }
+            }
+        }
     }
 
     static uint32 CastCount(Unit const* unit, uint32 spell)
@@ -723,22 +1118,69 @@ public:
         return itr == _casts.end() ? 0 : itr->second;
     }
 
+    static uint32 TotalCastCount(Unit const* unit, uint32 spell, bool includeTriggered)
+    {
+        auto const& map = includeTriggered ? _casts : _directCasts;
+        Owner const owner = OwnerOf(unit);
+        if (spell)
+        {
+            auto itr = map.find({ owner, spell });
+            return itr == map.end() ? 0 : itr->second;
+        }
+        uint32 total = 0;
+        for (auto const& [key, count] : map)
+            if (key.first == owner)
+                total += count;
+        return total;
+    }
+
+    static uint32 OwnedEntryCastCount(ObjectGuid owner, uint32 entry, uint32 spell, bool includeTriggered)
+    {
+        auto const& map = includeTriggered ? _ownedEntryCasts : _ownedEntryDirectCasts;
+        if (spell)
+        {
+            auto itr = map.find({ owner, entry, spell });
+            return itr == map.end() ? 0 : itr->second;
+        }
+        uint32 total = 0;
+        for (auto const& [key, count] : map)
+            if (std::get<0>(key) == owner && std::get<1>(key) == entry)
+                total += count;
+        return total;
+    }
+
     static void Forget(std::set<Owner> const& owners)
     {
         auto const owned = [&owners](auto const& entry) { return owners.contains(entry.first.first); };
         std::erase_if(_counts, owned);
         std::erase_if(_casts, owned);
+        std::erase_if(_directCasts, owned);
+        std::set<ObjectGuid> ownerGuids;
+        for (Owner const& owner : owners)
+            ownerGuids.insert(std::get<ObjectGuid>(owner));
+        auto const ownedEntry = [&ownerGuids](auto const& entry)
+        {
+            return ownerGuids.contains(std::get<0>(entry.first));
+        };
+        std::erase_if(_ownedEntryCasts, ownedEntry);
+        std::erase_if(_ownedEntryDirectCasts, ownedEntry);
     }
 
 private:
     static bool _enabled;
     static std::map<std::pair<Owner, uint32>, uint32> _counts;
     static std::map<std::pair<Owner, uint32>, uint32> _casts;
+    static std::map<std::pair<Owner, uint32>, uint32> _directCasts;
+    static std::map<std::tuple<ObjectGuid, uint32, uint32>, uint32> _ownedEntryCasts;
+    static std::map<std::tuple<ObjectGuid, uint32, uint32>, uint32> _ownedEntryDirectCasts;
 };
 
 bool ProcCounter::_enabled = false;
 std::map<std::pair<ProcCounter::Owner, uint32>, uint32> ProcCounter::_counts;
 std::map<std::pair<ProcCounter::Owner, uint32>, uint32> ProcCounter::_casts;
+std::map<std::pair<ProcCounter::Owner, uint32>, uint32> ProcCounter::_directCasts;
+std::map<std::tuple<ObjectGuid, uint32, uint32>, uint32> ProcCounter::_ownedEntryCasts;
+std::map<std::tuple<ObjectGuid, uint32, uint32>, uint32> ProcCounter::_ownedEntryDirectCasts;
 
 class AuraApplyCounter
 {
@@ -773,6 +1215,65 @@ private:
 
 bool AuraApplyCounter::_enabled = false;
 std::map<std::pair<ObjectGuid, uint32>, uint32> AuraApplyCounter::_counts;
+
+class UnownedFixtureSummons
+{
+public:
+    static void Begin(uint32 phase)
+    {
+        std::lock_guard lock(_mutex);
+        _byPhase.try_emplace(phase);
+    }
+
+    static void TrackPhase(uint32 phase, uint32 newPhase)
+    {
+        if (newPhase <= PHASEMASK_NORMAL || newPhase == phase)
+            return;
+        std::lock_guard lock(_mutex);
+        if (auto itr = _byPhase.find(phase); itr != _byPhase.end())
+            itr->second.additionalPhases.insert(newPhase);
+    }
+
+    static void Record(Creature const* creature)
+    {
+        if (!creature || !creature->IsSummon() || !creature->GetSummonerGUID().IsEmpty())
+            return;
+        std::lock_guard lock(_mutex);
+        uint32 const phase = creature->GetPhaseMask();
+        if (auto itr = _byPhase.find(phase); itr != _byPhase.end())
+        {
+            itr->second.summons.insert(ProcCounter::OwnerOf(creature));
+            return;
+        }
+        TrackedCase* owner = nullptr;
+        for (auto& [casePhase, tracked] : _byPhase)
+            if (tracked.additionalPhases.contains(phase))
+            {
+                if (owner)
+                    return;
+                owner = &tracked;
+            }
+        if (owner)
+            owner->summons.insert(ProcCounter::OwnerOf(creature));
+    }
+
+    static std::set<ProcCounter::Owner> Take(uint32 phase)
+    {
+        std::lock_guard lock(_mutex);
+        auto entry = _byPhase.extract(phase);
+        return entry.empty() ? std::set<ProcCounter::Owner>{} : std::move(entry.mapped().summons);
+    }
+
+private:
+    struct TrackedCase
+    {
+        std::set<uint32> additionalPhases;
+        std::set<ProcCounter::Owner> summons;
+    };
+
+    static inline std::mutex _mutex;
+    static inline std::map<uint32, TrackedCase> _byPhase;
+};
 
 class SummonCounter
 {
@@ -930,7 +1431,7 @@ uint32 TimelineRecorder::_phaseMask = 0;
 ObjectGuid TimelineRecorder::_boss;
 CoAGameplay::Timeline TimelineRecorder::_timeline;
 
-using TimelineEventNames = std::array<std::pair<char const*, CoAGameplay::TimelineEventKind>, 8>;
+using TimelineEventNames = std::array<std::pair<char const*, CoAGameplay::TimelineEventKind>, 9>;
 
 TimelineEventNames const& TimelineEvents()
 {
@@ -938,7 +1439,7 @@ TimelineEventNames const& TimelineEvents()
     static TimelineEventNames const names{{
         { "cast", Kind::Cast }, { "aura_applied", Kind::AuraApplied }, { "aura_removed", Kind::AuraRemoved },
         { "death", Kind::Death }, { "enter_combat", Kind::EnterCombat }, { "evade", Kind::Evade },
-        { "spawn", Kind::Spawn }, { "boss_state", Kind::BossState } }};
+        { "spawn", Kind::Spawn }, { "boss_state", Kind::BossState }, { "aura_stack", Kind::AuraStack } }};
     return names;
 }
 
@@ -993,6 +1494,12 @@ enum class ActorStage
     Ready
 };
 
+struct ClientCooldown
+{
+    uint64 endMs = 0;
+    uint32 category = 0;
+};
+
 struct SpellCastEvent
 {
     ObjectGuid caster;
@@ -1009,6 +1516,8 @@ struct SpellDamageEvent
     bool critical = false;
     bool blocked = false;
     bool resisted = false;
+    bool periodic = false;
+    int32 schoolMask = -1;
     uint32 casterEntry = 0;
     uint64 atMs = 0;
 };
@@ -1022,6 +1531,7 @@ struct SpellLogEvent
     uint32 absorb = 0;
     uint32 resist = 0;
     bool critical = false;
+    bool periodic = false;
 };
 
 struct SpellHealEvent
@@ -1031,6 +1541,7 @@ struct SpellHealEvent
     uint32 spell = 0;
     uint32 heal = 0;
     uint32 overheal = 0;
+    uint32 absorb = 0;
     bool critical = false;
     uint32 casterEntry = 0;
     uint64 atMs = 0;
@@ -1054,6 +1565,13 @@ struct MeleeHitEvent
     uint64 atMs = 0;
 };
 
+struct IncomingBlockEvent
+{
+    uint32 blockedAmount = 0;
+    uint32 damage = 0;
+    uint8 victimState = 0;
+};
+
 struct MeleeOutcomes
 {
     uint32 swings = 0;
@@ -1062,6 +1580,7 @@ struct MeleeOutcomes
     uint32 plain = 0;
     uint32 blocked = 0;
     uint64 plainDamage = 0;
+    uint64 critDamage = 0;
     uint64 damage = 0;
     uint32 attackerEntry = 0;
     uint32 avoided = 0;
@@ -1072,6 +1591,7 @@ struct Actor
     bool walletSeeded = false;
     Tree definition;
     std::string account;
+    uint32 accountFlags = 0;
     std::string name;
     std::map<std::string, uint32> whoClasses;
     std::map<uint32, uint32> learnedAlerts;
@@ -1127,6 +1647,7 @@ struct Actor
     std::map<uint32, int32> vendorStock;
     uint32 vendorPriceSum = 0;
     uint32 whoResponses = 0;
+    std::map<std::pair<uint64, uint8>, uint32> friendNotices;
     uint32 lootReceived = 0;
     std::array<uint32, 2> meleeAttacksByHand{};
     std::array<uint32, 2> meleeMissesDealtByHand{};
@@ -1134,21 +1655,33 @@ struct Actor
     std::array<uint32, 2> meleeParriesDealtByHand{};
     std::map<ObjectGuid, uint32> meleeAttacksTakenFrom;
     std::map<std::pair<ObjectGuid, uint8>, uint32> meleeVictimStatesTakenFrom;
+    std::map<ObjectGuid, uint32> meleeMissesTakenFrom;
+    std::vector<IncomingBlockEvent> meleeBlocksTaken;
+    std::map<uint8, uint64> meleeLastTakenMsByVictimState;
+    std::optional<uint64> meleeLastTakenMs;
     std::map<ObjectGuid, MeleeOutcomes> meleeOutcomesByAttacker;
     std::array<uint32, 2> meleeDamageByHand{};
     std::array<uint64, 2> meleeDamageTotalByHand{};
     std::vector<MeleeHitEvent> meleeHits;
     uint64 castPushbackMs = 0;
     std::vector<SpellCastEvent> spellCasts;
+    std::map<uint32, ClientCooldown> clientCooldowns;
+    std::map<uint32, uint32> clientCooldownClears;
+    std::map<uint32, uint32> clientCooldownBlockedCasts;
+    std::map<uint32, bool> clientReadyAtAttempt;
     std::vector<SpellDamageEvent> spellDamage;
     std::vector<SpellLogEvent> spellLogs;
     std::vector<SpellHealEvent> spellHeals;
+    std::vector<SpellHealEvent> spellHealLogs;
     std::vector<SpellEnergizeEvent> spellEnergizes;
     Tree castFailures;
     std::map<uint32, uint8> castFailureReason;
     std::map<uint32, uint32> spellCooldownPacketMs;
+    std::map<uint32, uint32> spellCooldownModifyPackets;
     uint32 itemLootReleases = 0;
     std::map<uint32, std::array<int32, MAX_SPELL_EFFECTS>> sentAuraAmounts;
+    std::map<uint64, std::map<uint8, std::pair<uint32, uint8>>> seenAuras;
+    std::map<uint64, std::map<uint8, uint32>> seenGroupAuras;
     uint32 bankShows = 0;
     uint32 systemMessages = 0;
     uint32 monsterChats = 0;
@@ -1156,14 +1689,17 @@ struct Actor
     std::vector<std::pair<ObjectGuid, std::string>> whispers;
     uint32 notifications = 0;
     std::vector<std::string> notificationTexts;
+    std::vector<std::string> areaMessageTexts;
     uint32 challengeStartResponses = 0;
     uint32 challengeStartLastCode = 0;
     std::map<uint64, std::map<uint16, uint32>> unitValues;
+    std::map<uint16, uint32> questLogSentAtExtendedState;
     std::map<uint32, uint32> creatureQueryRank;
     std::map<uint32, std::vector<uint32>> creatureQueryQuestItems;
     std::map<uint32, uint32> clientCastTimeMs;
     std::map<uint32, uint32> clientAttributes;
     std::map<uint32, uint32> clientSpellTargets;
+    std::map<uint32, int32> spellStartUnitTarget;
     std::map<uint32, uint32> questQueryFlags;
     std::map<uint32, uint32> questQueryFirstChoiceItem;
     std::map<uint32, std::string> questQueryResponse;
@@ -1172,7 +1708,9 @@ struct Actor
     uint32 lastStableResult = 0;
     uint32 lfgProposalId = 0;
     std::map<uint16, uint32> extensionPackets;
+    std::unordered_map<uint32, uint32> worldStates;
     std::map<uint32, uint32> addonFieldUpdates;
+    std::map<std::pair<uint64, uint32>, uint32> latestAddonFields;
     std::map<uint16, std::vector<std::string>> extensionPayloads;
     std::map<std::pair<uint16, uint32>, std::string> selectedPacketRows;
     std::map<std::pair<uint16, uint32>, uint32> selectedPacketRowCounts;
@@ -1220,6 +1758,7 @@ struct Target
     uint32 map;
     uint32 instance;
     ObjectGuid guid;
+    bool bound = false;
 };
 
 uint32 ResolveLiveEntry(Player* player, ObjectGuid const& guid)
@@ -1232,8 +1771,42 @@ uint32 ResolveLiveEntry(Player* player, ObjectGuid const& guid)
     return guid.GetEntry();
 }
 
+bool ClientCooldownReady(Actor const& actor, uint32 spell, uint64 now)
+{
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spell);
+    uint32 const category = info ? info->GetCategory() : 0;
+    for (auto const& [id, cooldown] : actor.clientCooldowns)
+        if (cooldown.endMs > now && (id == spell || (category && cooldown.category == category)))
+            return false;
+    return true;
+}
+
+void ObserveSpellStartTarget(Actor& actor, WorldPacket const& packet)
+{
+    WorldPacket start(packet);
+    ObjectGuid itemOrCaster;
+    ObjectGuid caster;
+    uint32 spell;
+    uint32 targetMask;
+    start >> itemOrCaster.ReadAsPacked() >> caster.ReadAsPacked();
+    start.read_skip<uint8>();
+    start >> spell;
+    start.read_skip<uint32>();
+    start.read_skip<int32>();
+    start >> targetMask;
+    ObjectGuid target;
+    if (targetMask & TARGET_FLAG_UNIT)
+        start >> target.ReadAsPacked();
+    actor.spellStartUnitTarget[spell] = target ? 1 : 0;
+}
+
 void ObserveSpellCasts(Actor& actor, WorldPacket const& packet)
 {
+    if (packet.GetOpcode() == SMSG_SPELL_START)
+    {
+        ObserveSpellStartTarget(actor, packet);
+        return;
+    }
     if (packet.GetOpcode() != SMSG_SPELL_GO)
         return;
     WorldPacket response(packet);
@@ -1244,6 +1817,20 @@ void ObserveSpellCasts(Actor& actor, WorldPacket const& packet)
     response >> event.spell;
     event.atMs = GameNowMs();
     actor.spellCasts.push_back(event);
+    if (event.caster != actor.guid || !actor.clientSpells.count(event.spell))
+        return;
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(event.spell);
+    if (!info)
+        return;
+    auto const attempt = actor.clientReadyAtAttempt.find(event.spell);
+    bool const ready = attempt != actor.clientReadyAtAttempt.end() ? attempt->second :
+        ClientCooldownReady(actor, event.spell, event.atMs);
+    if (attempt != actor.clientReadyAtAttempt.end())
+        actor.clientReadyAtAttempt.erase(attempt);
+    if (!ready)
+        ++actor.clientCooldownBlockedCasts[event.spell];
+    if (uint32 duration = std::max(info->RecoveryTime, info->CategoryRecoveryTime))
+        actor.clientCooldowns[event.spell] = { event.atMs + duration, info->GetCategory() };
 }
 
 void ObserveSpellDamage(Actor& actor, WorldPacket const& packet, Player* player)
@@ -1258,7 +1845,9 @@ void ObserveSpellDamage(Actor& actor, WorldPacket const& packet, Player* player)
     {
         response >> event.damage;
         response.read_skip<uint32>();
-        response.read_skip<uint8>();
+        uint8 schoolMask;
+        response >> schoolMask;
+        event.schoolMask = schoolMask;
         uint32 absorb;
         uint32 resist;
         response >> absorb >> resist;
@@ -1271,7 +1860,7 @@ void ObserveSpellDamage(Actor& actor, WorldPacket const& packet, Player* player)
         event.blocked = blocked != 0;
         event.resisted = resist != 0;
         actor.spellLogs.push_back(
-            {event.caster, event.target, event.spell, event.damage, absorb, resist, event.critical});
+            {event.caster, event.target, event.spell, event.damage, absorb, resist, event.critical, false});
     }
     else
     {
@@ -1283,11 +1872,15 @@ void ObserveSpellDamage(Actor& actor, WorldPacket const& packet, Player* player)
         response >> event.damage;
         response.read_skip<uint32>();
         response.read_skip<uint32>();
-        response.read_skip<uint32>();
-        response.read_skip<uint32>();
+        uint32 absorb;
+        uint32 resist;
+        response >> absorb >> resist;
         uint8 critical;
         response >> critical;
         event.critical = critical != 0;
+        event.periodic = true;
+        actor.spellLogs.push_back(
+            {event.caster, event.target, event.spell, event.damage, absorb, resist, event.critical, true});
     }
     if (event.damage)
     {
@@ -1313,18 +1906,19 @@ void ObserveSpellHealing(Actor& actor, WorldPacket const& packet, Player* player
         if (aura != SPELL_AURA_PERIODIC_HEAL && aura != SPELL_AURA_OBS_MOD_HEALTH)
             return;
     }
-    response >> event.heal >> event.overheal;
-    response.read_skip<uint32>();
+    response >> event.heal >> event.overheal >> event.absorb;
     uint8 critical;
     response >> critical;
     event.critical = critical != 0;
     Require(event.overheal <= event.heal, "Native overhealing exceeds healing");
-    if (event.heal)
+    if (event.heal || event.absorb)
     {
         event.casterEntry = ResolveLiveEntry(player, event.caster);
         event.atMs = GameNowMs();
-        actor.spellHeals.push_back(event);
+        actor.spellHealLogs.push_back(event);
     }
+    if (event.heal)
+        actor.spellHeals.push_back(event);
 }
 
 void ObserveSpellEnergize(Actor& actor, WorldPacket const& packet)
@@ -1389,6 +1983,72 @@ void ObserveUnitValues(Actor& actor, WorldPacket const& packet)
     }
 }
 
+double QuestPoiCount(Actor const& actor, uint32 questId)
+{
+    auto const found = actor.extensionPayloads.find(SMSG_QUEST_POI_QUERY_RESPONSE);
+    if (found == actor.extensionPayloads.end() || found->second.empty())
+        return -1.0;
+
+    std::string const& payload = found->second.back();
+    std::size_t offset = 0;
+    auto const read = [&payload, &offset](uint32& value)
+    {
+        if (payload.size() - offset < sizeof(uint32))
+            return false;
+        value = 0;
+        for (std::size_t byte = 0; byte < sizeof(uint32); ++byte)
+            value |= uint32(uint8(payload[offset + byte])) << (byte * 8);
+        offset += sizeof(uint32);
+        return true;
+    };
+
+    constexpr uint32 PoiHeaderFields = 7;
+    uint32 quests = 0;
+    if (!read(quests))
+        return -1.0;
+    for (uint32 quest = 0; quest < quests; ++quest)
+    {
+        uint32 id = 0, pois = 0;
+        if (!read(id) || !read(pois))
+            return -1.0;
+        if (id == questId)
+            return double(pois);
+        for (uint32 poi = 0; poi < pois; ++poi)
+        {
+            uint32 field = 0, points = 0;
+            for (uint32 header = 0; header < PoiHeaderFields; ++header)
+                if (!read(field))
+                    return -1.0;
+            if (!read(points))
+                return -1.0;
+            for (uint32 coordinate = 0; coordinate < points * 2; ++coordinate)
+                if (!read(field))
+                    return -1.0;
+        }
+    }
+    return -1.0;
+}
+
+void ObserveWorldStates(Actor& actor, WorldPacket const& packet)
+{
+    constexpr std::size_t StatePairSize = 2 * sizeof(uint32);
+    if (packet.GetOpcode() == SMSG_UPDATE_WORLD_STATE && packet.size() >= StatePairSize)
+    {
+        actor.worldStates[packet.read<uint32>(0)] = packet.read<uint32>(sizeof(uint32));
+        return;
+    }
+
+    constexpr std::size_t InitHeaderSize = 3 * sizeof(uint32) + sizeof(uint16);
+    if (packet.GetOpcode() != SMSG_INIT_WORLD_STATES || packet.size() < InitHeaderSize)
+        return;
+
+    actor.worldStates.clear();
+    std::size_t const count = packet.read<uint16>(3 * sizeof(uint32));
+    for (std::size_t index = 0, offset = InitHeaderSize; index < count && offset + StatePairSize <= packet.size();
+        ++index, offset += StatePairSize)
+        actor.worldStates[packet.read<uint32>(offset)] = packet.read<uint32>(offset + sizeof(uint32));
+}
+
 void ObserveExtensionPacket(Actor& actor, WorldPacket const& packet)
 {
     if (packet.size() >= sizeof(uint32))
@@ -1418,12 +2078,24 @@ void ObserveExtensionPacket(Actor& actor, WorldPacket const& packet)
         packet.GetOpcode() != SMSG_TOTEM_CREATED &&
         packet.GetOpcode() != SMSG_MIRRORIMAGE_DATA && packet.GetOpcode() != SMSG_TRIGGER_MOVIE &&
         packet.GetOpcode() != SMSG_ATTACKSTOP && packet.GetOpcode() != SMSG_GOSSIP_COMPLETE &&
-        packet.GetOpcode() != SMSG_SPELLDAMAGESHIELD)
+        packet.GetOpcode() != SMSG_SPELLDAMAGESHIELD && packet.GetOpcode() != SMSG_PLAY_SPELL_VISUAL &&
+        packet.GetOpcode() != SMSG_MOVE_FEATHER_FALL && packet.GetOpcode() != SMSG_MOVE_NORMAL_FALL &&
+        packet.GetOpcode() != SMSG_MOVE_SET_HOVER && packet.GetOpcode() != SMSG_MOVE_UNSET_HOVER &&
+        packet.GetOpcode() != SMSG_START_MIRROR_TIMER && packet.GetOpcode() != SMSG_FORCE_MOVE_ROOT &&
+        packet.GetOpcode() != SMSG_INVENTORY_CHANGE_FAILURE && packet.GetOpcode() != SMSG_QUEST_POI_QUERY_RESPONSE &&
+        packet.GetOpcode() != SMSG_AUCTION_LIST_RESULT && packet.GetOpcode() != SMSG_SPELLLOGEXECUTE &&
+        packet.GetOpcode() != SMSG_LOOT_START_ROLL && packet.GetOpcode() != SMSG_LOOT_ROLL &&
+        packet.GetOpcode() != SMSG_GUILD_BANK_LIST && packet.GetOpcode() != SMSG_TAXINODE_STATUS)
         return;
 
     ++actor.extensionPackets[packet.GetOpcode()];
     if (packet.GetOpcode() == AscensionQuestLog::UpdateObjectAddonOpcode && packet.size() == 16)
-        ++actor.addonFieldUpdates[packet.read<uint32>(8)];
+    {
+        uint64 const guid = packet.read<uint64>(0);
+        uint32 const field = packet.read<uint32>(8);
+        ++actor.addonFieldUpdates[field];
+        actor.latestAddonFields[{ guid, field }] = packet.read<uint32>(12);
+    }
     std::vector<std::string>& payloads = actor.extensionPayloads[packet.GetOpcode()];
     if (payloads.size() < MaxPayloadsPerOpcode)
         payloads.emplace_back(packet.empty() ? std::string()
@@ -1461,6 +2133,41 @@ std::unordered_map<uint32, uint32> const& NativeCustomAttributes()
     return attributes;
 }
 
+struct NativeNotableTable
+{
+    bool loaded = false;
+    std::unordered_map<uint32, uint32> attributes;
+};
+
+NativeNotableTable const& NativeNotableAttributes()
+{
+    static NativeNotableTable const state = []
+    {
+        NativeNotableTable result;
+        ClientDBC table;
+        if (!table.Load(sWorld->GetDataPath() + "dbc/SpellCustomAttr.dbc", 11))
+            return result;
+        result.loaded = true;
+        for (uint32 index = 0; index < table.GetRecordCount(); ++index)
+        {
+            ClientDBC::Record const row = table.GetRecord(index);
+            result.attributes[row.GetUInt32(1)] = row.GetUInt32(4);
+        }
+        return result;
+    }();
+    return state;
+}
+
+bool IsClientNotable(Actor const& actor, uint32 spell)
+{
+    if (auto const found = actor.clientNotable.find(spell); found != actor.clientNotable.end())
+        return found->second;
+    NativeNotableTable const& table = NativeNotableAttributes();
+    Require(table.loaded, "SpellCustomAttr.dbc could not be loaded for native notable check");
+    auto const native = table.attributes.find(spell);
+    return native != table.attributes.end() && (native->second & 0x400) != 0;
+}
+
 std::unordered_map<uint32, uint32> const& NativeCustomAttrRowIds()
 {
     static std::unordered_map<uint32, uint32> const rowIds = []
@@ -1480,7 +2187,22 @@ std::unordered_map<uint32, uint32> const& NativeCustomAttrRowIds()
 
 void ObservePacket(Actor& actor, WorldPacket const& packet)
 {
+    ObserveWorldStates(actor, packet);
     ObserveExtensionPacket(actor, packet);
+    if (packet.GetOpcode() == QuestLogExtended::StateOpcode)
+    {
+        actor.questLogSentAtExtendedState.clear();
+        auto const self = actor.unitValues.find(actor.guid.GetRawValue());
+        if (self != actor.unitValues.end())
+            for (uint16 slot = 0; slot < NATIVE_QUEST_LOG_SIZE; ++slot)
+            {
+                auto const value = self->second.find(PLAYER_QUEST_LOG_1_1 + slot * MAX_QUEST_OFFSET + QUEST_ID_OFFSET);
+                if (value != self->second.end())
+                    actor.questLogSentAtExtendedState[slot] = value->second;
+            }
+    }
+    if (packet.GetOpcode() == SMSG_FRIEND_STATUS && packet.size() >= sizeof(uint8) + sizeof(uint64))
+        ++actor.friendNotices[{ packet.read<uint64>(sizeof(uint8)), packet.read<uint8>(0) }];
     if (packet.GetOpcode() == SMSG_CHAR_CREATE && packet.size() == sizeof(uint8))
         actor.charCreateResult = packet.read<uint8>(0);
     if (packet.GetOpcode() == SMSG_STABLE_RESULT && packet.size() == sizeof(uint8))
@@ -1490,6 +2212,14 @@ void ObservePacket(Actor& actor, WorldPacket const& packet)
         actor.lfgProposalId = packet.read<uint32>(LfgProposalIdOffset);
     Player* observer = actor.session ? actor.session->GetPlayer() : nullptr;
     ObserveSpellCasts(actor, packet);
+    if (packet.GetOpcode() == SMSG_CLEAR_COOLDOWN && packet.size() >= sizeof(uint32))
+    {
+        uint32 const spell = packet.read<uint32>(0);
+        auto const cooling = actor.clientCooldowns.find(spell);
+        if (cooling != actor.clientCooldowns.end() && cooling->second.endMs > GameNowMs())
+            ++actor.clientCooldownClears[spell];
+        actor.clientCooldowns.erase(spell);
+    }
     ObserveSpellDamage(actor, packet, observer);
     ObserveSpellHealing(actor, packet, observer);
     ObserveSpellEnergize(actor, packet);
@@ -1529,6 +2259,15 @@ void ObservePacket(Actor& actor, WorldPacket const& packet)
                 actor.spellCooldownPacketMs[spell] = cooldown;
         }
     }
+    if (packet.GetOpcode() == SMSG_MODIFY_COOLDOWN && packet.size() >= 4 + 8 + 4)
+    {
+        WorldPacket response(packet);
+        uint32 spell;
+        ObjectGuid unit;
+        response >> spell >> unit;
+        if (unit == actor.guid)
+            ++actor.spellCooldownModifyPackets[spell];
+    }
 
     if (packet.GetOpcode() == SMSG_LOOT_RELEASE_RESPONSE && packet.size() >= sizeof(uint64))
     {
@@ -1537,6 +2276,73 @@ void ObservePacket(Actor& actor, WorldPacket const& packet)
         response >> released;
         if (released.IsItem())
             ++actor.itemLootReleases;
+    }
+
+    if (packet.GetOpcode() == SMSG_AURA_UPDATE || packet.GetOpcode() == SMSG_AURA_UPDATE_ALL)
+    {
+        WorldPacket update(packet);
+        uint64 unit = 0;
+        update.readPackGUID(unit);
+        auto& seen = actor.seenAuras[unit];
+        if (packet.GetOpcode() == SMSG_AURA_UPDATE_ALL)
+            seen.clear();
+        while (update.rpos() < update.size())
+        {
+            uint8 const slot = update.read<uint8>();
+            uint32 const spell = update.read<uint32>();
+            if (!spell)
+            {
+                seen.erase(slot);
+                continue;
+            }
+            uint8 const flags = update.read<uint8>();
+            update.read_skip<uint8>();
+            uint8 const count = update.read<uint8>();
+            if (!(flags & AFLAG_CASTER))
+            {
+                uint64 caster = 0;
+                update.readPackGUID(caster);
+            }
+            if (flags & AFLAG_DURATION)
+                update.read_skip(2 * sizeof(uint32));
+            seen[slot] = { spell, count };
+        }
+    }
+    if (packet.GetOpcode() == SMSG_PARTY_MEMBER_STATS || packet.GetOpcode() == SMSG_PARTY_MEMBER_STATS_FULL)
+    {
+        WorldPacket stats(packet);
+        bool const full = packet.GetOpcode() == SMSG_PARTY_MEMBER_STATS_FULL;
+        if (full)
+            stats.read_skip<uint8>();
+        uint64 member = 0;
+        stats.readPackGUID(member);
+        uint32 const mask = stats.read<uint32>();
+        static constexpr std::array<std::pair<uint32, uint8>, 9> LEADING_FIELDS = {{
+            { GROUP_UPDATE_FLAG_STATUS, 2 }, { GROUP_UPDATE_FLAG_CUR_HP, 4 }, { GROUP_UPDATE_FLAG_MAX_HP, 4 },
+            { GROUP_UPDATE_FLAG_POWER_TYPE, 1 }, { GROUP_UPDATE_FLAG_CUR_POWER, 2 },
+            { GROUP_UPDATE_FLAG_MAX_POWER, 2 }, { GROUP_UPDATE_FLAG_LEVEL, 2 }, { GROUP_UPDATE_FLAG_ZONE, 2 },
+            { GROUP_UPDATE_FLAG_POSITION, 4 } }};
+        for (auto const& [flag, size] : LEADING_FIELDS)
+            if (mask & flag)
+                stats.read_skip(size);
+        if (mask & GROUP_UPDATE_FLAG_AURAS)
+        {
+            auto& seen = actor.seenGroupAuras[member];
+            if (full)
+                seen.clear();
+            uint64 const listed = stats.read<uint64>();
+            for (uint8 slot = 0; slot < MAX_AURAS_GROUP_UPDATE; ++slot)
+            {
+                if (!(listed & (uint64(1) << slot)))
+                    continue;
+                uint32 const spell = stats.read<uint32>();
+                stats.read_skip<uint8>();
+                if (spell)
+                    seen[slot] = spell;
+                else
+                    seen.erase(slot);
+            }
+        }
     }
 
     constexpr uint16 AscensionAuraAmountOpcode = 0x0673;
@@ -1591,6 +2397,15 @@ void ObservePacket(Actor& actor, WorldPacket const& packet)
         std::string text;
         notice >> text;
         actor.notificationTexts.push_back(text);
+    }
+    if (packet.GetOpcode() == SMSG_AREA_TRIGGER_MESSAGE)
+    {
+        WorldPacket notice(packet);
+        uint32 length = 0;
+        notice >> length;
+        std::string text;
+        notice >> text;
+        actor.areaMessageTexts.push_back(text);
     }
     if (packet.GetOpcode() == SMSG_COA_CHALLENGE_START_RESPONSE)
     {
@@ -1666,10 +2481,22 @@ void ObservePacket(Actor& actor, WorldPacket const& packet)
             response.read_skip(size_t(subDamages) * sizeof(uint32));
         uint8 victimState = 0;
         response >> victimState;
+        uint32 unknownAttackerState = 0;
+        uint32 meleeSpellId = 0;
+        response >> unknownAttackerState >> meleeSpellId;
+        uint32 blockedAmount = 0;
+        if (hitInfo & HITINFO_BLOCK)
+            response >> blockedAmount;
         if (victim == actor.guid)
         {
             ++actor.meleeAttacksTakenFrom[attacker];
             ++actor.meleeVictimStatesTakenFrom[{ attacker, victimState }];
+            actor.meleeLastTakenMsByVictimState[victimState] = GameNowMs();
+            actor.meleeLastTakenMs = GameNowMs();
+            if (hitInfo & HITINFO_MISS)
+                ++actor.meleeMissesTakenFrom[attacker];
+            if (hitInfo & HITINFO_BLOCK)
+                actor.meleeBlocksTaken.push_back({ blockedAmount, damage, victimState });
         }
         MeleeOutcomes& outcome = actor.meleeOutcomesByAttacker[attacker];
         outcome.attackerEntry = ResolveLiveEntry(observer, attacker);
@@ -1678,7 +2505,10 @@ void ObservePacket(Actor& actor, WorldPacket const& packet)
             ++outcome.avoided;
         outcome.damage += damage;
         if (hitInfo & HITINFO_CRITICALHIT)
+        {
             ++outcome.crits;
+            outcome.critDamage += damage;
+        }
         else if (hitInfo & HITINFO_GLANCING)
             ++outcome.glancing;
         else if (damage)
@@ -1914,8 +2744,7 @@ void ObservePacket(Actor& actor, WorldPacket const& packet)
         actor.clientSpellbookCopies.erase(previous);
         actor.clientSpells.insert(replacement);
         ++actor.clientSpellbookCopies[replacement];
-        auto const notable = actor.clientNotable.find(replacement);
-        if (notable == actor.clientNotable.end() || notable->second)
+        if (IsClientNotable(actor, replacement))
             ++actor.loudSupersedes[replacement];
         if (!isEntry(previous) && !isEntry(replacement) && !flagged(actor.clientSpellHidden, replacement))
             ++actor.chatLines[replacement];
@@ -2079,7 +2908,11 @@ class GameplayCase
 public:
     GameplayCase(std::string runId, std::string resultPath, uint32 phase = CoAGameplay::LanePhase(0),
         CoAGameplay::NameAllocator* names = nullptr) : _phase(phase), _runId(std::move(runId)),
-        _resultPath(std::move(resultPath)), _names(names), _admitted(Clock::now()) { }
+        _resultPath(std::move(resultPath)), _names(names), _admitted(Clock::now())
+    {
+        if (_phase > PHASEMASK_NORMAL)
+            UnownedFixtureSummons::Begin(_phase);
+    }
 
     void PlaceInBatch(std::string const& batchId, uint32 sequence, std::string const& clock, uint32 lane)
     {
@@ -2103,6 +2936,62 @@ public:
         Require(_timeout > 0 && _timeout <= MaximumTimeoutMs(_schema, accelerated), "Invalid scenario timeout");
         if (_scenario.get<bool>("creature_scaling", false))
             _creatureScaling.emplace();
+        if (auto difficulty = _scenario.get_child_optional("dungeon_difficulty"))
+        {
+            auto parseTier = [](Tree const& root, char const* name,
+                DungeonTuning::TierSettings& out, std::optional<int32>& trashCap)
+            {
+                auto child = root.get_child_optional(name);
+                if (!child)
+                    return;
+                out.global.health = child->get<float>("health", out.global.health);
+                out.global.physicalDamage = child->get<float>("physical_damage", out.global.physicalDamage);
+                out.global.magicDamage = child->get<float>("magic_damage", out.global.magicDamage);
+                out.boss.health = child->get<float>("boss_health", out.boss.health);
+                out.boss.physicalDamage = child->get<float>("boss_physical_damage", out.boss.physicalDamage);
+                out.boss.magicDamage = child->get<float>("boss_magic_damage", out.boss.magicDamage);
+                if (auto cap = child->get_optional<int32>("trash_spell_cap"))
+                    trashCap = *cap;
+                if (auto maps = child->get_child_optional("maps"))
+                    for (auto const& [mapKey, node] : *maps)
+                    {
+                        uint32 const mapId = uint32(std::stoul(mapKey));
+                        auto parseScopeMap = [&node, mapId](char const* healthKey, char const* physKey,
+                            char const* magicKey, std::map<uint32, DungeonTuning::TierMapPercentages>& target)
+                        {
+                            DungeonTuning::TierMapPercentages entry;
+                            bool any = false;
+                            if (auto value = node.get_optional<float>(healthKey))
+                            {
+                                entry.health = *value;
+                                any = true;
+                            }
+                            if (auto value = node.get_optional<float>(physKey))
+                            {
+                                entry.physicalDamage = *value;
+                                any = true;
+                            }
+                            if (auto value = node.get_optional<float>(magicKey))
+                            {
+                                entry.magicDamage = *value;
+                                any = true;
+                            }
+                            if (any)
+                                target[mapId] = entry;
+                        };
+                        parseScopeMap("health", "physical_damage", "magic_damage", out.maps);
+                        parseScopeMap("boss_health", "boss_physical_damage", "boss_magic_damage", out.bossMaps);
+                    }
+            };
+            DungeonTuning::DifficultyOverrides overrides;
+            DungeonSpellDamage::TrashCaps caps;
+            parseTier(*difficulty, "heroic", overrides.heroic, caps.heroic);
+            parseTier(*difficulty, "mythic", overrides.mythic, caps.mythic);
+            overrides.applyToMythicPlus = difficulty->get<bool>("mythic.apply_to_mythic_plus", true);
+            _dungeonDifficulty.emplace(overrides);
+            if (caps.heroic || caps.mythic)
+                _dungeonTrashCaps.emplace(caps);
+        }
         if (_scenario.get<bool>("ptr_character_copy", false))
         {
             std::string const interruption = _scenario.get<std::string>("ptr_character_copy_interruption", "");
@@ -2122,12 +3011,49 @@ public:
         }
         if (auto twoSide = _scenario.get_child_optional("two_side"))
             _twoSide.emplace(*twoSide);
+        if (_scenario.get<bool>("chat_log", false))
+        {
+            auto const maxPending = _scenario.get_optional<uint32>("chat_log_max_pending");
+            _chatLog.emplace(maxPending ? std::optional<uint32>(*maxPending) : std::nullopt);
+        }
+        if (_scenario.get<bool>("battleground_kill_xp", false))
+            _battlegroundKillXp.emplace();
+        if (_scenario.get<bool>("high_risk_materials_guaranteed", false))
+            _highRiskMaterialsGuaranteed.emplace();
+        if (_scenario.get<bool>("toggle_xp_disabled", false))
+            _toggleXpDisabled.emplace();
+        if (auto fishingEvents = _scenario.get_child_optional("fishing_events"))
+            _fishingEvents.emplace(*fishingEvents);
+        if (auto rankCatchUp = _scenario.get_child_optional("battleground_rank_catch_up"))
+            _battlegroundRankCatchUp.emplace(*rankCatchUp);
+        if (auto followLift = _scenario.get_optional<bool>("battleground_class_tuning_follow_lift"))
+            _battlegroundClassTuningLift.emplace(*followLift);
+        if (auto classTuningOverrides = _scenario.get_child_optional("class_tuning_overrides"))
+            _classTuningOverrides.emplace(*classTuningOverrides);
+        if (auto statTermParity = _scenario.get_optional<bool>("battleground_stat_term_parity"))
+            _battlegroundStatTermParity.emplace(*statTermParity);
+        if (_scenario.get<bool>("economy_log", false))
+            _economyLog.emplace();
         if (auto questLogSize = _scenario.get_optional<uint32>("quest_log_size"))
         {
             Require(*questLogSize >= NATIVE_QUEST_LOG_SIZE && *questLogSize <= MAX_QUEST_LOG_SIZE,
                 "Invalid quest log size");
             _questLogSize.emplace(*questLogSize);
         }
+        if (auto maxPlayerLevel = _scenario.get_optional<uint32>("max_player_level"))
+        {
+            Require(*maxPlayerLevel >= 1 && *maxPlayerLevel <= StartupMaxPlayerLevel(),
+                "Invalid max player level");
+            _maxPlayerLevel.emplace(*maxPlayerLevel);
+        }
+        if (auto mailMode = _scenario.get_optional<uint32>("lfg_mail_item_on_full_inventory"))
+        {
+            Require(*mailMode <= MAIL_ITEM_ON_FULL_INVENTORY_EVERYWHERE,
+                "Invalid LFG mail-on-full-inventory mode");
+            _lfgMailItemOnFullInventory.emplace(*mailMode);
+        }
+        if (auto pingEnabled = _scenario.get_optional<bool>("ping_enabled"))
+            _pingConfig.emplace(*pingEnabled);
         _report.put("schema", 1);
         _report.put("run_id", _runId);
         _report.put("scenario", _scenario.get<std::string>("name"));
@@ -2161,9 +3087,13 @@ public:
                 Require(owner != _actors.end() && owner->first != id && !owner->second.account.empty(),
                     "account_of must reference an earlier player");
                 actor.account = owner->second.account;
+                actor.accountFlags = owner->second.accountFlags;
             }
             else
+            {
                 actor.account = "CT" + _runId + std::to_string(index);
+                actor.accountFlags = entry.second.get<bool>("trial_account", false) ? ACCOUNT_FLAG_TRIAL : 0;
+            }
             actor.legacyName = char('a' + index);
             actor.name = FixtureName(entry.second, index++);
             actor.generatedName = _names && !entry.second.get_optional<std::string>("name");
@@ -2228,12 +3158,9 @@ public:
         request.activity = LaneActivity::Stepping;
         if (!_stepStarted || _nextStep == _steps.end())
             return request;
-        Tree const& step = _nextStep->second;
-        bool const waiting = step.get<std::string>("action", "") == "wait";
-        uint64 const window = waiting ? step.get<uint32>("ms", 0) : step.get<uint32>("within_ms", 0);
         uint64 const elapsed = GameElapsed(_stepTime);
-        request.activity = waiting ? LaneActivity::Waiting : LaneActivity::Polling;
-        request.remaining = Milliseconds(Milliseconds::rep(window > elapsed ? window - elapsed : 0));
+        request.activity = _stepWaiting ? LaneActivity::Waiting : LaneActivity::Polling;
+        request.remaining = Milliseconds(Milliseconds::rep(_stepWindow > elapsed ? _stepWindow - elapsed : 0));
         return request;
     }
 
@@ -2464,11 +3391,17 @@ public:
         }
         std::set<ProcCounter::Owner> units;
         RemoveFixtureDescendants(units);
+        for (auto const& [mapId, instanceId, guid] : _fishingPools)
+            if (Map* map = sMapMgr->FindMap(mapId, instanceId))
+                if (GameObject* pool = map->GetGameObject(guid))
+                    pool->Delete();
+        _fishingPools.clear();
         for (auto const& [id, target] : _targets)
         {
-            if (Map* map = sMapMgr->FindMap(target.map, target.instance))
-                if (Creature* creature = map->GetCreature(target.guid))
-                    creature->DespawnOrUnsummon();
+            if (!target.bound)
+                if (Map* map = sMapMgr->FindMap(target.map, target.instance))
+                    if (Creature* creature = map->GetCreature(target.guid))
+                        creature->DespawnOrUnsummon();
             units.insert(ProcCounter::OwnerOf(target.guid, target.map, target.instance));
         }
         bool ungrouped = true;
@@ -2476,9 +3409,23 @@ public:
             if (Player* player = actor.session ? actor.session->GetPlayer() : nullptr)
             {
                 player->RemoveAurasDueToSpell(SpellModMutantOwnerAura);
+                if (auto const block = _blockRatingFixtures.find(player->GetGUID()); block != _blockRatingFixtures.end())
+                {
+                    if (block->second)
+                        player->ApplyRatingMod(CR_BLOCK, block->second, false);
+                    _blockRatingFixtures.erase(block);
+                }
                 if (leaveGroups)
                     ungrouped = LeaveGroups(player) && ungrouped;
+                if (!player->IsAlive())
+                {
+                    player->ResurrectPlayer(1.0f);
+                    player->SpawnCorpseBones();
+                }
                 actor.session->LogoutPlayer(false);
+                actor.clientNotable.clear();
+                actor.clientQuiet.clear();
+                actor.clientNoPlace.clear();
             }
         for (auto& [id, actor] : _actors)
         {
@@ -2538,12 +3485,34 @@ private:
         for (auto const& [id, target] : _targets)
             if (Map* map = sMapMgr->FindMap(target.map, target.instance))
                 fixtureRoots[map].insert(target.guid);
+        for (auto const& [id, actor] : _actors)
+            if (Player* player = actor.session ? actor.session->GetPlayer() : nullptr)
+                if (Map* map = player->FindMap())
+                    fixtureRoots[map];
+        std::map<Map*, std::vector<Creature*>> unowned;
+        for (auto const& [mapId, instanceId, guid] : UnownedFixtureSummons::Take(_phase))
+            if (Map* map = sMapMgr->FindMap(mapId, instanceId))
+                if (Creature* creature = map->GetCreature(guid))
+                    if (creature->IsSummon() && creature->GetSummonerGUID().IsEmpty()
+                        && fixtureRoots[map].insert(guid).second)
+                    {
+                        unowned[map].push_back(creature);
+                        units.insert(ProcCounter::OwnerOf(creature));
+                    }
         for (auto& [map, parents] : fixtureRoots)
         {
             FixtureSummonCollector collector;
             TypeContainerVisitor<FixtureSummonCollector, MapStoredObjectTypesContainer> visitor(collector);
             visitor.Visit(map->GetObjectsStore());
-            std::vector<Creature*> descendants;
+            std::vector<Creature*> descendants = std::move(unowned[map]);
+            if (_phase > PHASEMASK_NORMAL)
+                for (Creature* creature : collector.summons)
+                    if (creature->GetPhaseMask() == _phase && creature->GetSummonerGUID().IsEmpty()
+                        && parents.insert(creature->GetGUID()).second)
+                    {
+                        descendants.push_back(creature);
+                        units.insert(ProcCounter::OwnerOf(creature));
+                    }
             bool added;
             do
             {
@@ -2635,8 +3604,12 @@ private:
         {
             if (result)
             {
-                _actors.at(id).accountId = result->Fetch()[0].Get<uint32>();
-                _actors.at(id).reached.emplace_back(ActorStage::Account, Clock::now());
+                Actor& actor = _actors.at(id);
+                actor.accountId = result->Fetch()[0].Get<uint32>();
+                if (actor.accountFlags)
+                    LoginDatabase.DirectExecute("UPDATE account SET Flags = Flags | {} WHERE id = {}",
+                        actor.accountFlags, actor.accountId);
+                actor.reached.emplace_back(ActorStage::Account, Clock::now());
             }
             else
                 LookUpAccount(id);
@@ -2873,7 +3846,8 @@ private:
         uint32 const security = actor.definition.get<uint32>("security", uint32(SEC_PLAYER));
         Require(security <= uint32(SEC_ADMINISTRATOR),
             "Player security must be 0..3 (SEC_PLAYER..SEC_ADMINISTRATOR)");
-        actor.session = std::make_unique<WorldSession>(actor.accountId, std::string(actor.account), 0, nullptr,
+        actor.session = std::make_unique<WorldSession>(actor.accountId, std::string(actor.account),
+            actor.accountFlags, nullptr,
             AccountTypes(security), uint8(expansion), 0, LOCALE_enUS, 0, false, false, 0,
             actor.definition.get<bool>("bot", false));
         actor.session->SetAscensionCompatEnabled(actor.definition.get<bool>("ascension_client", false));
@@ -3035,6 +4009,8 @@ private:
     {
         auto itr = _actors.find(id);
         Require(itr != _actors.end(), "Unknown player: " + id);
+        if (itr->second.session && itr->second.stage == ActorStage::Ready)
+            CompleteTransfer(itr->second);
         Player* player = ObjectAccessor::FindPlayer(itr->second.guid);
         Require(player && player->FindMap() && !player->IsBeingTeleported(), "Player unavailable: " + id);
         return player;
@@ -3070,6 +4046,21 @@ private:
                 return creature;
 
         return nullptr;
+    }
+
+    std::vector<Creature*> GetOwnedCreaturesSorted(Player* player, uint32 entry)
+    {
+        std::list<Creature*> listed;
+        player->GetCreatureListWithEntryInGrid(listed, entry, 100.0f);
+        std::vector<Creature*> creatures;
+        for (Creature* creature : listed)
+            if (IsLivingSummonOf(player, creature))
+                creatures.push_back(creature);
+        std::sort(creatures.begin(), creatures.end(), [](Creature const* left, Creature const* right)
+        {
+            return left->GetGUID().GetRawValue() < right->GetGUID().GetRawValue();
+        });
+        return creatures;
     }
 
     static AscensionWildcard::Slot WildcardSlot(Player const* player, uint32 slot)
@@ -3147,8 +4138,11 @@ private:
     template <typename Value>
     double SentAddonField(Player const* player, Tree const& step, uint32 field) const
     {
-        std::vector<ByteBuffer> updates = SentAddonFieldUpdates(player, step, field);
-        return updates.empty() ? -1 : updates.back().read<Value>();
+        auto const& latest = _actors.at(step.get<std::string>("actor")).latestAddonFields;
+        auto const found = latest.find({ player->GetGUID().GetRawValue(), field });
+        if (found == latest.end())
+            return -1.0;
+        return double(std::bit_cast<Value>(found->second));
     }
 
     double SentQuestLogField(Player const* player, Tree const& step, uint32 firstField) const
@@ -3326,6 +4320,8 @@ private:
             entry.put("spell", event.spell);
             entry.put("target", TimelineTargetName(event.target));
             entry.put("value", event.value);
+            if (event.kind == CoAGameplay::TimelineEventKind::AuraStack)
+                entry.put("previous", event.previous);
             events.push_back({ "", entry });
         }
         return events;
@@ -3369,6 +4365,14 @@ private:
 
     static Battleground* InvitedBattleground(Player* player)
     {
+        if (Battleground* battleground = FindInvitedBattleground(player))
+            return battleground;
+
+        throw std::runtime_error("Packet invited battleground type requires a battleground invitation");
+    }
+
+    static Battleground* FindInvitedBattleground(Player* player)
+    {
         for (uint32 slot = 0; slot < PLAYER_MAX_BATTLEGROUND_QUEUES; ++slot)
         {
             BattlegroundQueueTypeId const queueType = player->GetBattlegroundQueueTypeId(slot);
@@ -3383,7 +4387,7 @@ private:
                     return battleground;
         }
 
-        throw std::runtime_error("Packet invited battleground type requires a battleground invitation");
+        return nullptr;
     }
 
     WorldObject* GetQuestGiver(Player* player, Tree const& step)
@@ -3440,7 +4444,13 @@ private:
                 Require(!_actors.count(id) && !_targets.count(id), "Duplicate actor id");
                 Player* player = GetPlayer(owner);
                 Position position = player->GetPosition();
-                position.m_positionX += definition.get<float>("distance", 3);
+                if (definition.get_optional<float>("dx") || definition.get_optional<float>("dy"))
+                {
+                    position.m_positionX += definition.get<float>("dx", 0.0f);
+                    position.m_positionY += definition.get<float>("dy", 0.0f);
+                }
+                else
+                    position.m_positionX += definition.get<float>("distance", 3);
                 TempSummon* creature = player->SummonCreature(definition.get<uint32>("entry"), position);
                 Require(creature != nullptr, "Could not summon fixture creature: " + id);
                 _targets.emplace(id, Target{ creature->GetMapId(), creature->GetInstanceId(), creature->GetGUID() });
@@ -3475,6 +4485,16 @@ private:
                 }
                 if (auto bonus = definition.get_optional<float>("spell_hit_bonus"))
                     creature->m_modSpellHitChance = *bonus;
+                if (auto bonus = definition.get_optional<float>("melee_hit_bonus"))
+                    creature->m_modMeleeHitChance = *bonus;
+                if (definition.get<bool>("face_caster", false))
+                {
+                    float const angle = creature->GetAngle(player);
+                    creature->SetOrientation(angle);
+                    creature->SetFacingToObject(player);
+                    creature->SetHomePosition(creature->GetPositionX(), creature->GetPositionY(),
+                        creature->GetPositionZ(), angle);
+                }
             }
         }
         _targetsCreated = true;
@@ -3503,8 +4523,15 @@ private:
             return unit->GetCreateHealth();
         if (metric == "combo_points")
             return unit->GetComboPoints();
+        if (metric == "creature_cast_result")
+        {
+            auto const found = _creatureCastResults.find({ step.get<std::string>("actor"), spell });
+            return found == _creatureCastResults.end() ? -1.0 : double(found->second);
+        }
         if (metric == "victim")
             return unit->GetVictim() == GetUnit(step.get<std::string>("target")) ? 1.0 : 0.0;
+        if (metric == "unit_target")
+            return unit->GetTarget() == GetUnit(step.get<std::string>("target"))->GetGUID() ? 1.0 : 0.0;
         if (metric == "has_redirects")
             return unit->GetThreatMgr().HasRedirects() ? 1.0 : 0.0;
         if (metric == "player_name")
@@ -3560,10 +4587,20 @@ private:
             Require(unit->IsPlayer(), "Free-for-all PvP state needs a player");
             return unit->IsFFAPvP();
         }
+        if (metric == "pvp_flagged")
+            return unit->IsPvP();
+        if (metric == "reaction_to")
+            return double(unit->GetReactionTo(GetUnit(step.get<std::string>("target"))));
         if (metric == "creature_type")
             return unit->GetCreatureType();
         if (metric == "display_id")
             return unit->GetDisplayId();
+        if (metric == "display_of_creature")
+        {
+            CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(step.get<uint32>("entry"));
+            Require(info != nullptr, "Unknown creature entry in metric");
+            return info->GetModelWithDisplayId(unit->GetDisplayId()) != nullptr;
+        }
         if (metric == "target_entry")
         {
             Unit* target = ObjectAccessor::GetUnit(*unit, unit->GetTarget());
@@ -3571,6 +4608,11 @@ private:
         }
         if (metric == "mount_display_id")
             return unit->GetMountID();
+        if (metric == "vehicle_base_entry")
+        {
+            Unit const* base = unit->GetVehicleBase();
+            return base ? base->GetEntry() : 0;
+        }
         if (metric == "can_fly")
             return unit->CanFly();
         if (metric == "unit_scale")
@@ -3598,6 +4640,8 @@ private:
         }
         if (metric == "alive")
             return unit->IsAlive();
+        if (metric == "lootable")
+            return unit->HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
         if (metric == "map_id")
             return unit->GetMapId();
         if (metric == "spell_power_cost")
@@ -3622,7 +4666,7 @@ private:
         {
             Unit* target = GetUnit(step.get<std::string>("target"));
             uint32 const probe = step.get<uint32>("id") - 1;
-            Require(probe <= 5, "Unknown native avoidance probe");
+            Require(probe <= 6, "Unknown native avoidance probe");
             SpellInfo const* info = sSpellMgr->GetSpellInfo(step.get<uint32>("spell", 78));
             Require(info != nullptr, "Avoidance probe spell missing");
             uint32 count = 0;
@@ -3642,6 +4686,8 @@ private:
                     SpellMissInfo const outcome = unit->MeleeSpellHitResult(target, info);
                     count += outcome == SPELL_MISS_DODGE || outcome == SPELL_MISS_PARRY || outcome == SPELL_MISS_BLOCK;
                 }
+                else if (probe == 6)
+                    count += unit->MagicSpellHitResult(target, info) == SPELL_MISS_DEFLECT;
                 else
                     count += unit->isSpellBlocked(target, info);
             }
@@ -3653,12 +4699,21 @@ private:
             return unit->GetPositionY();
         if (metric == "position_z")
             return unit->GetPositionZ();
+        if (metric == "object_scale")
+            return unit->GetObjectScale();
         if (metric == "combat")
             return unit->IsInCombat();
         if (metric == "can_attack")
         {
+            Player* owner = unit->ToPlayer();
+            Unit* attacker = unit;
+            if (step.get<bool>("pet", false))
+                attacker = owner ? owner->GetGuardianPet() : nullptr;
+            if (auto entry = step.get_optional<uint32>("owned_entry"))
+                attacker = owner ? GetOwnedCreature(owner, *entry) : nullptr;
+            Require(attacker != nullptr, "Attack check needs a present attacker");
             auto spell = step.get_optional<uint32>("spell");
-            return unit->IsValidAttackTarget(GetUnit(step.get<std::string>("target")),
+            return attacker->IsValidAttackTarget(GetUnit(step.get<std::string>("target")),
                 spell ? sSpellMgr->GetSpellInfo(*spell) : nullptr);
         }
         if (metric == "channel_object_entry")
@@ -3695,6 +4750,12 @@ private:
             return unit->GetExactDist2d(GetUnit(step.get<std::string>("target")));
         if (metric == "point_distance_2d")
             return unit->GetExactDist2d(step.get<float>("x"), step.get<float>("y"));
+        if (metric == "point_line_of_sight")
+        {
+            Require(sWorld->getBoolConfig(CONFIG_VMAP_ENABLE_LOS)
+                && VMAP::VMapFactory::createOrGetVMapMgr()->isLineOfSightCalcEnabled(), "VMap line of sight is disabled");
+            return unit->IsWithinLOS(step.get<float>("x"), step.get<float>("y"), step.get<float>("z")) ? 1.0 : 0.0;
+        }
         if (metric == "cast_remaining_ms")
         {
             for (CurrentSpellTypes type : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL})
@@ -3703,7 +4764,8 @@ private:
                         return std::max(0, current->GetCastTimeRemaining());
             return 0;
         }
-        if (metric == "xp" || metric == "next_level_xp" || metric == "skill_value" || metric == "skill_maximum")
+        if (metric == "xp" || metric == "next_level_xp" || metric == "skill_value" || metric == "skill_maximum" ||
+            metric == "skill_bonus")
         {
             Player* player = unit->ToPlayer();
             Require(player != nullptr, "XP/skill metric needs a player");
@@ -3711,6 +4773,12 @@ private:
                 return player->GetPureSkillValue(step.get<uint32>("skill"));
             if (metric == "skill_maximum")
                 return player->GetPureMaxSkillValue(step.get<uint32>("skill"));
+            if (metric == "skill_bonus")
+            {
+                uint32 const skill = step.get<uint32>("skill");
+                Require(player->HasSkill(skill), "Skill bonus needs a known skill line");
+                return player->GetSkillPermBonusValue(skill) + player->GetSkillTempBonusValue(skill);
+            }
             return player->GetUInt32Value(metric == "xp" ? PLAYER_XP : PLAYER_NEXT_LEVEL_XP);
         }
         if (metric == "level")
@@ -3753,6 +4821,27 @@ private:
             Require(item != nullptr, "LFG Need metric needs a known item");
             return player->CanRollForItemInLFG(item, player) == EQUIP_ERR_OK ? 1 : 0;
         }
+        if (metric == "item_usable")
+        {
+            Player* player = unit->ToPlayer();
+            Require(player != nullptr, "Item usability metric needs a player");
+            ItemTemplate const* item = sObjectMgr->GetItemTemplate(step.get<uint32>("item"));
+            Require(item != nullptr, "Item usability metric needs a known item");
+            return player->CanUseItem(item) == EQUIP_ERR_OK ? 1 : 0;
+        }
+        if (metric == "battleground_status")
+        {
+            Player* player = unit->ToPlayer();
+            Require(player != nullptr, "Battleground status metric needs a player");
+            Battleground const* battleground = player->GetBattleground();
+            return battleground ? double(battleground->GetStatus()) : -1;
+        }
+        if (metric == "arena_points")
+        {
+            Player* player = unit->ToPlayer();
+            Require(player != nullptr, "Arena points metric needs a player");
+            return player->GetArenaPoints();
+        }
         if (metric == "in_arena")
         {
             Player* player = unit->ToPlayer();
@@ -3781,8 +4870,58 @@ private:
             ArenaTeamStats const& stats = team->GetStats();
             return metric == "arena_team_season_games" ? stats.SeasonGames : stats.SeasonWins;
         }
+        if (metric == "battleground_output_ratio")
+        {
+            Unit* subject = unit;
+            if (auto entry = step.get_optional<uint32>("entry"))
+            {
+                Player* owner = unit->ToPlayer();
+                Require(owner != nullptr, "Output ratio of an owned creature needs a player");
+                subject = GetOwnedCreature(owner, *entry);
+                Require(subject != nullptr, "Output ratio needs a present owned creature");
+            }
+            else if (step.get<bool>("pet", false))
+            {
+                Player* owner = unit->ToPlayer();
+                Require(owner != nullptr, "Output ratio of a pet needs a player");
+                subject = owner->GetPet();
+                Require(subject != nullptr, "Output ratio needs a present pet");
+            }
+            return AscensionBattlegroundCatchUp::OutputRatio(subject);
+        }
+        if (metric == "scaled_output")
+        {
+            SpellInfo const* info = nullptr;
+            if (spell)
+            {
+                info = sSpellMgr->GetSpellInfo(spell);
+                Require(info != nullptr, "Scaled output needs a known spell");
+            }
+            return AscensionBattlegroundCatchUp::ScaledOutput(unit, GetUnit(step.get<std::string>("target")),
+                step.get<uint32>("amount"), info, step.get<bool>("healing", false), step.get<bool>("absorb", false));
+        }
         if (metric == "view_level")
             return GetUnit(step.get<std::string>("target"))->getLevelForTarget(unit);
+        if (metric == "level_for_target" || metric == "reward_level_for_target" ||
+            metric == "weapon_skill_for_target" || metric == "defense_skill_for_target")
+        {
+            Unit* other = GetUnit(step.get<std::string>("target"));
+            if (metric == "level_for_target")
+                return unit->getLevelForTarget(other);
+            if (metric == "reward_level_for_target")
+                return unit->getRewardLevelForTarget(other);
+            if (metric == "defense_skill_for_target")
+                return unit->GetDefenseSkillValue(other);
+            uint32 const hand = step.get<uint32>("hand", 0);
+            Require(hand <= RANGED_ATTACK, "Weapon skill metric needs hand 0, 1 or 2");
+            return unit->GetWeaponSkillValue(WeaponAttackType(hand), other);
+        }
+        if (metric == "honor_points")
+        {
+            Player* player = unit->ToPlayer();
+            Require(player != nullptr, "Honor metric needs a player");
+            return player->GetHonorPoints();
+        }
         if (metric == "sent_level" || metric == "sent_max_health" || metric == "sent_faction")
         {
             Actor& actor = _actors.at(step.get<std::string>("actor"));
@@ -3835,6 +4974,16 @@ private:
                 return -1;
             return itr->second.find(step.get<std::string>("text")) != std::string::npos ? 1 : 0;
         }
+        if (metric == "quest_query_type")
+        {
+            Actor& actor = _actors.at(step.get<std::string>("actor"));
+            auto itr = actor.questQueryResponse.find(step.get<uint32>("quest"));
+            if (itr == actor.questQueryResponse.end() || itr->second.size() < QuestQueryTypeOffset + sizeof(uint32))
+                return -1;
+            uint32 type = 0;
+            std::memcpy(&type, itr->second.data() + QuestQueryTypeOffset, sizeof(type));
+            return int64(type);
+        }
         if (metric == "creature_query_rank")
         {
             Actor& actor = _actors.at(step.get<std::string>("actor"));
@@ -3855,6 +5004,12 @@ private:
             Actor& actor = _actors.at(step.get<std::string>("actor"));
             auto itr = actor.clientCastTimeMs.find(step.get<uint32>("spell"));
             return itr == actor.clientCastTimeMs.end() ? -1 : int64(itr->second);
+        }
+        if (metric == "spell_start_unit_target")
+        {
+            Actor& actor = _actors.at(step.get<std::string>("actor"));
+            auto itr = actor.spellStartUnitTarget.find(step.get<uint32>("spell"));
+            return itr == actor.spellStartUnitTarget.end() ? -1 : itr->second;
         }
         if (metric == "client_spell_targets")
         {
@@ -3913,12 +5068,14 @@ private:
             Require(target != nullptr, "aura_state metric needs a target");
             return target->HasAuraState(AuraStateType(state)) ? 1.0 : 0.0;
         }
-        if (metric == "weapon_damage_min")
+        if (metric == "weapon_damage_min" || metric == "weapon_damage_max")
         {
             uint32 hand = step.get<uint32>("hand", BASE_ATTACK);
             Require(hand < MAX_ATTACK, "Invalid weapon damage hand");
-            uint16 field = hand == BASE_ATTACK ? UNIT_FIELD_MINDAMAGE :
-                (hand == OFF_ATTACK ? UNIT_FIELD_MINOFFHANDDAMAGE : UNIT_FIELD_MINRANGEDDAMAGE);
+            bool const minimum = metric == "weapon_damage_min";
+            uint16 field = hand == BASE_ATTACK ? (minimum ? UNIT_FIELD_MINDAMAGE : UNIT_FIELD_MAXDAMAGE) :
+                hand == OFF_ATTACK ? (minimum ? UNIT_FIELD_MINOFFHANDDAMAGE : UNIT_FIELD_MAXOFFHANDDAMAGE) :
+                (minimum ? UNIT_FIELD_MINRANGEDDAMAGE : UNIT_FIELD_MAXRANGEDDAMAGE);
             return unit->GetFloatValue(field);
         }
         if (metric == "resistance")
@@ -3949,6 +5106,8 @@ private:
             return unit->GetSpeedRate(MOVE_RUN);
         if (metric == "flight_speed_rate")
             return unit->GetSpeedRate(MOVE_FLIGHT);
+        if (metric == "swim_speed_rate")
+            return unit->GetSpeedRate(MOVE_SWIM);
         if (metric == "spell_hit_bonus_taken")
         {
             SpellInfo const* info = sSpellMgr->GetSpellInfo(spell);
@@ -3960,6 +5119,8 @@ private:
             return unit->HasUnitState(UNIT_STATE_ROOT);
         if (metric == "stunned")
             return unit->HasUnitState(UNIT_STATE_STUNNED);
+        if (metric == "distracted")
+            return unit->HasUnitState(UNIT_STATE_DISTRACTED);
         if (metric == "school_prohibited")
         {
             Creature const* creature = unit->ToCreature();
@@ -3969,7 +5130,16 @@ private:
         if (metric == "stealth_detection")
             return unit->m_stealthDetect.GetValue(STEALTH_GENERAL);
         if (metric == "can_detect")
-            return unit->CanSeeOrDetect(GetUnit(step.get<std::string>("target")));
+        {
+            Player* owner = unit->ToPlayer();
+            Unit* observer = unit;
+            if (step.get<bool>("pet", false))
+                observer = owner ? owner->GetGuardianPet() : nullptr;
+            if (auto entry = step.get_optional<uint32>("owned_entry"))
+                observer = owner ? GetOwnedCreature(owner, *entry) : nullptr;
+            Require(observer != nullptr, "Detection needs a present observer");
+            return observer->CanSeeOrDetect(GetUnit(step.get<std::string>("target")));
+        }
         if (metric == "spell_healing_taken")
         {
             SpellInfo const* info = sSpellMgr->GetSpellInfo(spell);
@@ -3996,8 +5166,9 @@ private:
             }
             uint32 count = 0;
             for (SpellCastEvent const& event : _actors.at(step.get<std::string>("actor")).spellCasts)
-                if (event.spell == spell && (entry ? event.caster.IsCreature() && event.caster.GetEntry() == *entry
-                                                   : event.caster == caster))
+                if (event.spell == spell
+                    && (entry ? event.caster.IsCreatureOrVehicle() && event.caster.GetEntry() == *entry
+                              : event.caster == caster))
                     ++count;
             return count;
         }
@@ -4068,6 +5239,12 @@ private:
             Require(entry != nullptr, "Spell has no proc entry");
             return entry->Chance;
         }
+        if (metric == "spell_proc_cooldown_ms")
+        {
+            SpellProcEntry const* entry = sSpellMgr->GetSpellProcEntry(spell);
+            Require(entry != nullptr, "Spell has no proc entry");
+            return double(entry->Cooldown.count());
+        }
         if (metric == "aura_proc_rate")
         {
             Aura* aura = unit->GetAura(spell);
@@ -4129,6 +5306,34 @@ private:
                     ++count;
             return count;
         }
+        if (metric == "aura_seen_icons" || metric == "aura_seen_count" || metric == "aura_seen_group_icons")
+        {
+            Actor const& viewer = _actors.at(step.get<std::string>("target"));
+            uint64 const carrier = unit->GetGUID().GetRawValue();
+            uint32 icons = 0;
+            uint32 count = 0;
+            if (metric == "aura_seen_group_icons")
+            {
+                if (auto const seen = viewer.seenGroupAuras.find(carrier); seen != viewer.seenGroupAuras.end())
+                    for (auto const& [slot, listed] : seen->second)
+                    {
+                        (void)slot;
+                        if (listed == spell)
+                            ++icons;
+                    }
+                return icons;
+            }
+            if (auto const seen = viewer.seenAuras.find(carrier); seen != viewer.seenAuras.end())
+                for (auto const& [slot, icon] : seen->second)
+                {
+                    (void)slot;
+                    if (icon.first != spell)
+                        continue;
+                    ++icons;
+                    count = icon.second;
+                }
+            return metric == "aura_seen_icons" ? icons : count;
+        }
         if (metric.rfind("aura", 0) == 0)
         {
             Require(metric == "aura" || metric == "aura_stacks" || metric == "aura_charges"
@@ -4183,11 +5388,13 @@ private:
         if (metric == "spell_mod_mutants")
             return SpellModMutants::Count(player);
         if (metric == "knows_spell" || metric == "spell_rank" || metric == "first_rank_spell" || metric == "cooldown_ms" || metric == "spell_charges" ||
+            metric == "vehicle_spell_cooldown_ms" ||
             metric == "spell_active" || metric == "global_cooldown_ms" || metric == "has_talent" ||
             metric == "spellbook_offers_spell" || metric == "spellbook_covers_spell" ||
             metric == "trainer_window_state" || metric == "trainer_window_ability" ||
             metric == "temporary_spell_replacement" || metric == "client_knows_spell" ||
-            metric == "client_spellbook_copies")
+            metric == "client_spellbook_copies" || metric == "client_cooldown_ready" ||
+            metric == "client_cooldown_clears" || metric == "client_cooldown_blocked_casts")
             Require(sSpellMgr->GetSpellInfo(spell) != nullptr, "Unknown spell in metric");
         if (metric == "knows_spell")
             return player->HasSpell(spell);
@@ -4228,6 +5435,16 @@ private:
         }
         if (metric == "client_knows_spell")
             return _actors.at(step.get<std::string>("actor")).clientSpells.count(spell) ? 1.0 : 0.0;
+        if (metric == "client_cooldown_ready")
+            return ClientCooldownReady(_actors.at(step.get<std::string>("actor")), spell, GameNowMs()) ? 1.0 : 0.0;
+        if (metric == "client_cooldown_clears" || metric == "client_cooldown_blocked_casts")
+        {
+            Actor const& actor = _actors.at(step.get<std::string>("actor"));
+            auto const& counts = metric == "client_cooldown_clears" ? actor.clientCooldownClears :
+                actor.clientCooldownBlockedCasts;
+            auto const found = counts.find(spell);
+            return found == counts.end() ? 0.0 : double(found->second);
+        }
         if (metric == "client_spellbook_copies")
         {
             auto const& copies = _actors.at(step.get<std::string>("actor")).clientSpellbookCopies;
@@ -4388,11 +5605,7 @@ private:
             return hidden == restored ? 1.0 : 0.0;
         }
         if (metric == "spellbook_client_notable")
-        {
-            auto const& notable = _actors.at(step.get<std::string>("actor")).clientNotable;
-            auto const found = notable.find(spell);
-            return found == notable.end() ? -1.0 : double(found->second);
-        }
+            return IsClientNotable(_actors.at(step.get<std::string>("actor")), spell) ? 1.0 : 0.0;
         if (metric == "spellbook_cues_in_last_buy")
             return double(_actors.at(step.get<std::string>("actor")).lastBuyCues);
         if (metric == "spellbook_last_buy_cued")
@@ -4458,6 +5671,23 @@ private:
         }
         if (metric == "loot_received")
             return _actors.at(step.get<std::string>("actor")).lootReceived;
+        if (metric == "loot_source_entry")
+            return player->GetLootGUID().GetEntry();
+        if (metric == "corpse_loot_template" || metric == "corpse_loot_min_gold" || metric == "corpse_loot_max_gold")
+        {
+            ObjectGuid const guid = player->GetLootGUID();
+            Creature const* corpse = guid.IsCreature() ? player->GetMap()->GetCreature(guid) : nullptr;
+            if (!corpse || corpse->IsAlive())
+                return -1;
+            CreatureTemplate const* data = corpse->GetCreatureTemplate();
+            if (metric == "corpse_loot_template")
+                return data->lootid;
+            return metric == "corpse_loot_min_gold" ? data->mingold : data->maxgold;
+        }
+        if (metric == "fishing_event_armed")
+            return CoAFishingEvents::IsArmed(player->GetGUID());
+        if (metric == "fishing_event_misses")
+            return CoAFishingEvents::CatchesWithoutEvent(player->GetGUID());
         if (metric == "voidportal_group")
             return double(Ascension::VoidPortal::ActiveGroupForTest());
         if (metric == "spawn_display")
@@ -4480,7 +5710,11 @@ private:
         {
             bool const questActiveOnly = metric == "nearby_gameobject_quest_active";
             std::list<GameObject*> objects;
-            player->GetGameObjectListWithEntryInGrid(objects, step.get<uint32>("entry"), 20.0f);
+            if (auto listed = step.get_child_optional("entries"))
+                for (auto const& [key, entry] : *listed)
+                    player->GetGameObjectListWithEntryInGrid(objects, entry.get_value<uint32>(), 20.0f);
+            else
+                player->GetGameObjectListWithEntryInGrid(objects, step.get<uint32>("entry"), 20.0f);
             objects.remove_if([player, questActiveOnly](GameObject* object)
             {
                 return !object->IsInWorld() || !player->InSamePhase(object) ||
@@ -4533,6 +5767,16 @@ private:
         {
             GameObject* object = player->FindNearestGameObject(step.get<uint32>("entry"), 20.0f);
             return object && player->HaveAtClient(object) ? 1.0 : 0.0;
+        }
+        if (metric == "nearby_gameobject_client_activate")
+        {
+            GameObject* object = player->FindNearestGameObject(step.get<uint32>("entry"), 20.0f);
+            Require(object != nullptr, "Client activate metric needs a nearby gameobject");
+            Actor const& actor = _actors.at(step.get<std::string>("actor"));
+            auto itr = actor.unitValues.find(object->GetGUID().GetRawValue());
+            if (itr == actor.unitValues.end() || !itr->second.count(GAMEOBJECT_DYNAMIC))
+                return -1;
+            return (itr->second.at(GAMEOBJECT_DYNAMIC) & GO_DYNFLAG_LO_ACTIVATE) ? 1 : 0;
         }
         if (metric == "loot_bloodforged")
         {
@@ -4587,8 +5831,11 @@ private:
                 for (LootItem const& item : loot.items)
                 {
                     ItemTemplate const* gear = sObjectMgr->GetItemTemplate(item.itemid);
-                    Require(gear && gear->DisplayInfoID && displays.contains(gear->DisplayInfoID),
-                        "Equipped gear loot does not match a visible item");
+                    Require(gear && gear->DisplayInfoID && std::any_of(displays.begin(), displays.end(),
+                        [gear](uint32 display)
+                        {
+                            return AscensionEquippedGearLoot::SameAppearance(display, gear->DisplayInfoID);
+                        }), "Equipped gear loot does not match a visible item");
                     Require(gear->RequiredLevel <= creature.GetLevel() && gear->Quality <= ITEM_QUALITY_UNCOMMON,
                         "Equipped gear loot exceeded its level or quality limit");
                     Require(gear->Bonding == NO_BIND || gear->Bonding == BIND_WHEN_EQUIPPED,
@@ -4638,20 +5885,73 @@ private:
             }
             return 100.0 * hits / rolls;
         }
-        if (metric == "item_loot_item_rate")
+        if (metric == "fishing_loot_item_rate")
         {
             uint32 const lootId = step.get<uint32>("entry");
             uint32 const wanted = step.get<uint32>("item");
+            uint32 const rolls = step.get<uint32>("rolls", 10000);
+            Require(LootTemplates_Fishing.HaveLootFor(lootId), "Unknown fishing loot template");
+            Require(rolls != 0, "fishing_loot_item_rate needs rolls");
+            uint32 hits = 0;
+            for (uint32 roll = 0; roll < rolls; ++roll)
+            {
+                Loot loot;
+                loot.FillLoot(lootId, LootTemplates_Fishing, player, true, true);
+                hits += std::any_of(loot.items.begin(), loot.items.end(), [wanted](LootItem const& item)
+                {
+                    return item.itemid == wanted;
+                });
+            }
+            return 100.0 * hits / rolls;
+        }
+        if (metric == "item_loot_item_rate")
+        {
+            uint32 const lootId = step.get<uint32>("entry");
+            std::unordered_set<uint32> wanted;
+            if (auto items = step.get_child_optional("items"))
+                for (auto const& [key, entry] : *items)
+                    wanted.insert(entry.get_value<uint32>());
+            else
+                wanted.insert(step.get<uint32>("item"));
             Require(LootTemplates_Item.HaveLootFor(lootId), "Unknown item loot template");
+            uint32 constexpr rolls = 10000;
+            uint32 hits = 0;
+            ObjectGuid container;
+            if (step.get<bool>("in_container", false))
+            {
+                Item* item = player->GetItemByEntry(lootId);
+                Require(item != nullptr, "in_container needs the container item in the player's bags");
+                container = item->GetGUID();
+            }
+            for (uint32 roll = 0; roll < rolls; ++roll)
+            {
+                Loot loot;
+                loot.containerGUID = container;
+                loot.FillLoot(lootId, LootTemplates_Item, player, true, true);
+                hits += std::any_of(loot.items.begin(), loot.items.end(), [&wanted](LootItem const& item)
+                {
+                    return wanted.count(item.itemid) > 0;
+                });
+            }
+            return 100.0 * hits / rolls;
+        }
+        if (metric == "gameobject_loot_item_rate" || metric == "gameobject_loot_visible_item_rate")
+        {
+            uint32 const lootId = step.get<uint32>("entry");
+            uint32 const wanted = step.get<uint32>("item");
+            bool const visibleOnly = metric == "gameobject_loot_visible_item_rate";
+            Require(LootTemplates_Gameobject.HaveLootFor(lootId), "Unknown gameobject loot template");
             uint32 constexpr rolls = 10000;
             uint32 hits = 0;
             for (uint32 roll = 0; roll < rolls; ++roll)
             {
                 Loot loot;
-                loot.FillLoot(lootId, LootTemplates_Item, player, true, true);
-                hits += std::any_of(loot.items.begin(), loot.items.end(), [wanted](LootItem const& item)
+                loot.FillLoot(lootId, LootTemplates_Gameobject, player, true, true);
+                hits += std::any_of(loot.items.begin(), loot.items.end(),
+                    [wanted, visibleOnly, player](LootItem const& item)
                 {
-                    return item.itemid == wanted;
+                    return item.itemid == wanted &&
+                        (!visibleOnly || item.AllowedForPlayer(player, ObjectGuid::Empty));
                 });
             }
             return 100.0 * hits / rolls;
@@ -4669,8 +5969,17 @@ private:
         }
         if (metric == "map_id")
             return player->GetMapId();
+        if (metric == "area_id")
+            return player->GetAreaId();
         if (metric == "instance_id")
             return player->GetInstanceId();
+        if (metric == "battleground_queued")
+            return player->InBattlegroundQueue() ? 1 : 0;
+        if (metric == "battleground_invited_max_level")
+        {
+            Battleground const* battleground = FindInvitedBattleground(player);
+            return battleground ? battleground->GetMaxLevel() : 0;
+        }
         if (metric == "map_difficulty")
             return player->GetMap()->GetSpawnMode();
         if (metric == "nearby_creature_max_health")
@@ -4691,6 +6000,13 @@ private:
             Require(creature != nullptr, "Creature attack metric needs a living nearby creature");
             return player->IsValidAttackTarget(creature) ? 1 : 0;
         }
+        if (metric == "nearby_creature_selectable")
+        {
+            Creature* creature = player->FindNearestCreature(step.get<uint32>("entry"), 60.0f, true);
+            if (!creature)
+                return std::numeric_limits<double>::quiet_NaN();
+            return creature->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE) ? 0 : 1;
+        }
         if (metric == "nearby_creature_at_client")
         {
             Creature* creature = player->FindNearestCreature(step.get<uint32>("entry"), 60.0f, true);
@@ -4708,6 +6024,12 @@ private:
             Creature* creature = player->FindNearestCreature(step.get<uint32>("entry"), 60.0f, true);
             Require(creature != nullptr, "Creature display metric needs a living nearby creature");
             return creature->GetDisplayId();
+        }
+        if (metric == "nearby_creature_scale")
+        {
+            Creature* creature = player->FindNearestCreature(step.get<uint32>("entry"), 60.0f, true);
+            Require(creature != nullptr, "Creature scale metric needs a living nearby creature");
+            return creature->GetObjectScale();
         }
         if (metric == "nearby_creature_aura_count")
         {
@@ -4748,7 +6070,9 @@ private:
         }
         if (metric == "spawn_respawn_remaining")
         {
-            time_t const respawn = player->GetMap()->GetCreatureRespawnTime(step.get<uint32>("spawn"));
+            SpawnObjectType const type = step.get<std::string>("spawn_type", "creature") == "gameobject"
+                ? SPAWN_TYPE_GAMEOBJECT : SPAWN_TYPE_CREATURE;
+            time_t const respawn = player->GetMap()->GetRespawnTime(type, step.get<uint32>("spawn"));
             return std::max<time_t>(0, respawn - GameTime::GetGameTime().count());
         }
         if (metric == "nearest_creature_distance")
@@ -4902,7 +6226,7 @@ private:
             }
             return offered;
         }
-        if (metric == "loot_count" || metric == "loot_entry" || metric == "loot_gold" ||
+        if (metric == "loot_count" || metric == "loot_entry" || metric == "loot_gold" || metric == "loot_unlooted_count" ||
             metric == "loot_required_level" || metric == "loot_item_level" || metric == "loot_base_entry" ||
             metric == "loot_item_armor" || metric == "loot_gear_item_level")
         {
@@ -4927,6 +6251,8 @@ private:
                 return 0;
             if (metric == "loot_gold")
                 return window->gold;
+            if (metric == "loot_unlooted_count")
+                return window->unlootedCount;
             uint32 count = 0;
             auto const wanted = step.get_optional<uint32>("item");
             for (LootItem const& item : window->items)
@@ -4965,6 +6291,22 @@ private:
                 return actor.whoClasses.size();
             auto found = actor.whoClasses.find(_actors.at(step.get<std::string>("target")).name);
             return found == actor.whoClasses.end() ? 0 : found->second;
+        }
+        if (metric == "friend_notices")
+        {
+            std::string const notice = step.get<std::string>("notice");
+            Require(notice == "online" || notice == "offline", "Friend notice must be online or offline");
+            Actor const& actor = _actors.at(step.get<std::string>("actor"));
+            uint64 const target = GetPlayer(step.get<std::string>("target"))->GetGUID().GetRawValue();
+            uint8 const result = notice == "online" ? FRIEND_ONLINE : FRIEND_OFFLINE;
+            auto const found = actor.friendNotices.find({ target, result });
+            return found == actor.friendNotices.end() ? 0 : found->second;
+        }
+        if (metric == "friend_status" || metric == "friend_area")
+        {
+            FriendInfo info;
+            SocialMgr::GetFriendInfo(player, GetPlayer(step.get<std::string>("target"))->GetGUID(), info);
+            return metric == "friend_status" ? uint32(info.Status) : info.Area;
         }
         if (metric == "cast_speed_multiplier")
             return player->GetFloatValue(UNIT_MOD_CAST_SPEED);
@@ -5009,6 +6351,31 @@ private:
             return player->GetShieldBlockValue();
         if (metric == "critical_block_chance")
             return player->GetTotalAuraModifier(SPELL_AURA_MOD_BLOCK_CRIT_CHANCE);
+        if (metric == "melee_missed_taken")
+        {
+            Actor const& actor = _actors.at(step.get<std::string>("actor"));
+            if (auto attacker = step.get_optional<std::string>("target"))
+            {
+                auto const found = actor.meleeMissesTakenFrom.find(GetUnit(*attacker)->GetGUID());
+                return found == actor.meleeMissesTakenFrom.end() ? 0 : found->second;
+            }
+            uint32 total = 0;
+            for (auto const& [attacker, count] : actor.meleeMissesTakenFrom)
+                total += count;
+            return total;
+        }
+        if (metric == "melee_attack_taken_last_ms")
+        {
+            Actor const& actor = _actors.at(step.get<std::string>("actor"));
+            double const missing = std::numeric_limits<double>::quiet_NaN();
+            if (auto state = step.get_optional<uint32>("victim_state"))
+            {
+                Require(*state <= VICTIMSTATE_DEFLECTS, "Unknown melee victim state");
+                auto const found = actor.meleeLastTakenMsByVictimState.find(uint8(*state));
+                return found == actor.meleeLastTakenMsByVictimState.end() ? missing : double(found->second);
+            }
+            return actor.meleeLastTakenMs ? double(*actor.meleeLastTakenMs) : missing;
+        }
         if (metric == "melee_attacks_taken")
         {
             Actor const& actor = _actors.at(step.get<std::string>("actor"));
@@ -5034,9 +6401,40 @@ private:
                 total += count;
             return total;
         }
+        if (metric == "melee_blocks_taken_count" || metric == "melee_blocks_taken_total")
+        {
+            Actor const& actor = _actors.at(step.get<std::string>("actor"));
+            std::string const kind = step.get<std::string>("block_kind", "all");
+            Require(kind == "all" || kind == "normal" || kind == "critical" || kind == "other" || kind == "full",
+                "Unknown block_kind in melee_blocks_taken metric");
+            Require(metric == "melee_blocks_taken_count" || kind != "full",
+                "block_kind full applies only to melee_blocks_taken_count");
+            uint32 const baseBlock = player->GetShieldBlockValue();
+            uint64 total = 0;
+            for (IncomingBlockEvent const& event : actor.meleeBlocksTaken)
+            {
+                bool match = false;
+                if (kind == "all")
+                    match = true;
+                else if (kind == "full")
+                    match = event.victimState == VICTIMSTATE_BLOCKS;
+                else if (kind == "normal")
+                    match = event.victimState != VICTIMSTATE_BLOCKS && baseBlock > 0 &&
+                        event.blockedAmount == baseBlock;
+                else if (kind == "critical")
+                    match = event.victimState != VICTIMSTATE_BLOCKS && baseBlock > 0 &&
+                        event.blockedAmount == baseBlock * 2;
+                else
+                    match = event.victimState != VICTIMSTATE_BLOCKS &&
+                        (!baseBlock || (event.blockedAmount != baseBlock && event.blockedAmount != baseBlock * 2));
+                if (match)
+                    total += metric == "melee_blocks_taken_count" ? 1 : event.blockedAmount;
+            }
+            return double(total);
+        }
         if (metric == "pet_melee_swings" || metric == "pet_melee_crits" || metric == "pet_melee_glancing" ||
             metric == "pet_melee_plain_count" || metric == "pet_melee_plain_damage" || metric == "pet_melee_damage" ||
-            metric == "pet_melee_hits" || metric == "pet_melee_blocked")
+            metric == "pet_melee_hits" || metric == "pet_melee_blocked" || metric == "pet_melee_crit_damage")
         {
             Require(unit->IsPlayer(), "Pet melee query needs a player");
             Actor const& actor = _actors.at(step.get<std::string>("actor"));
@@ -5053,6 +6451,7 @@ private:
                     sum.plain += outcome.plain;
                     sum.blocked += outcome.blocked;
                     sum.plainDamage += outcome.plainDamage;
+                    sum.critDamage += outcome.critDamage;
                     sum.damage += outcome.damage;
                 }
             if (metric == "pet_melee_swings")
@@ -5069,6 +6468,8 @@ private:
                 return sum.crits + sum.glancing + sum.plain;
             if (metric == "pet_melee_blocked")
                 return sum.blocked;
+            if (metric == "pet_melee_crit_damage")
+                return double(sum.critDamage);
             return double(sum.plainDamage);
         }
         if (metric == "melee_attack_count" || metric == "melee_damage_count" ||
@@ -5112,7 +6513,20 @@ private:
             }
             return counts[BASE_ATTACK] + counts[OFF_ATTACK];
         }
-        if (metric == "spell_damage_count" || metric == "spell_damage_total")
+        if (metric == "melee_misses_dealt" || metric == "melee_dodges_dealt" || metric == "melee_parries_dealt")
+        {
+            Actor const& actor = _actors.at(step.get<std::string>("actor"));
+            auto const& counts = metric == "melee_misses_dealt" ? actor.meleeMissesDealtByHand
+                : metric == "melee_dodges_dealt" ? actor.meleeDodgesDealtByHand : actor.meleeParriesDealtByHand;
+            if (auto hand = step.get_optional<uint32>("hand"))
+            {
+                Require(*hand < 2, "Melee hand must be main hand or off hand");
+                return counts[*hand];
+            }
+            return counts[BASE_ATTACK] + counts[OFF_ATTACK];
+        }
+        if (metric == "spell_damage_count" || metric == "spell_damage_total" ||
+            metric == "spell_damage_min" || metric == "spell_damage_max")
         {
             ObjectGuid caster = step.get<bool>("pet", false) ? player->GetPetGUID() : player->GetGUID();
             if (auto entry = step.get_optional<uint32>("entry"))
@@ -5133,23 +6547,64 @@ private:
                 !step.get_optional<std::string>("caster")), "Spell damage query selects one caster source");
             ObjectGuid target;
             if (auto id = step.get_optional<std::string>("target"))
-                target = GetUnit(*id)->GetGUID();
+                target = ActorGuid(*id);
             auto const targetEntry = step.get_optional<uint32>("target_entry");
             Require(!targetEntry || !target, "Spell damage query selects a target or a target entry");
             auto critical = step.get_optional<bool>("critical");
             auto blocked = step.get_optional<bool>("blocked");
             auto resisted = step.get_optional<bool>("resisted");
-            uint64 value = 0;
+            auto periodic = step.get_optional<bool>("periodic");
+            auto schoolMask = step.get_optional<int32>("school_mask");
+            bool const minimum = metric == "spell_damage_min";
+            bool const maximum = metric == "spell_damage_max";
+            uint64 const noMinimum = std::numeric_limits<uint64>::max();
+            uint64 value = minimum ? noMinimum : 0;
             for (SpellDamageEvent const& event : _actors.at(step.get<std::string>("actor")).spellDamage)
                 if ((casterEntry ? event.casterEntry == *casterEntry : caster && event.caster == caster) &&
                     event.spell == spell && (!target || event.target == target) &&
                     (!targetEntry || (event.target.IsCreature() && event.target.GetEntry() == *targetEntry)) &&
                     (!critical || event.critical == *critical) &&
-                    (!blocked || event.blocked == *blocked) && (!resisted || event.resisted == *resisted))
-                    value += metric == "spell_damage_count" ? 1 : event.damage;
+                    (!blocked || event.blocked == *blocked) && (!resisted || event.resisted == *resisted) &&
+                    (!periodic || event.periodic == *periodic) && (!schoolMask || event.schoolMask == *schoolMask))
+                {
+                    if (minimum)
+                        value = std::min<uint64>(value, event.damage);
+                    else if (maximum)
+                        value = std::max<uint64>(value, event.damage);
+                    else
+                        value += metric == "spell_damage_count" ? 1 : event.damage;
+                }
+            return minimum && value == noMinimum ? 0.0 : double(value);
+        }
+        if (metric == "spell_log_count" || metric == "spell_absorb_total" || metric == "spell_resist_total" ||
+            metric == "spell_damage_with_resist_total")
+        {
+            Require(sSpellMgr->GetSpellInfo(spell) != nullptr, "Unknown spell in metric");
+            ObjectGuid caster = player->GetGUID();
+            if (auto id = step.get_optional<std::string>("caster"))
+                caster = GetUnit(*id)->GetGUID();
+            ObjectGuid target;
+            if (auto id = step.get_optional<std::string>("target"))
+                target = GetUnit(*id)->GetGUID();
+            auto critical = step.get_optional<bool>("critical");
+            bool const periodic = step.get<bool>("periodic", false);
+            uint64 value = 0;
+            for (SpellLogEvent const& event : _actors.at(step.get<std::string>("actor")).spellLogs)
+                if (event.caster == caster && event.spell == spell && (!target || event.target == target) &&
+                    (!critical || event.critical == *critical) && event.periodic == periodic)
+                {
+                    if (metric == "spell_log_count")
+                        value += 1;
+                    else if (metric == "spell_absorb_total")
+                        value += event.absorb;
+                    else if (metric == "spell_resist_total")
+                        value += event.resist;
+                    else
+                        value += uint64(event.damage) + event.resist;
+                }
             return double(value);
         }
-        if (metric == "spell_log_count" || metric == "spell_absorb_total" || metric == "spell_resist_total")
+        if (metric == "spell_heal_absorb_total")
         {
             Require(sSpellMgr->GetSpellInfo(spell) != nullptr, "Unknown spell in metric");
             ObjectGuid caster = player->GetGUID();
@@ -5160,11 +6615,10 @@ private:
                 target = GetUnit(*id)->GetGUID();
             auto critical = step.get_optional<bool>("critical");
             uint64 value = 0;
-            for (SpellLogEvent const& event : _actors.at(step.get<std::string>("actor")).spellLogs)
+            for (SpellHealEvent const& event : _actors.at(step.get<std::string>("actor")).spellHealLogs)
                 if (event.caster == caster && event.spell == spell && (!target || event.target == target) &&
                     (!critical || event.critical == *critical))
-                    value += metric == "spell_log_count" ? 1 :
-                        (metric == "spell_absorb_total" ? event.absorb : event.resist);
+                    value += event.absorb;
             return double(value);
         }
         if (metric == "owned_creature_avoided_count")
@@ -5216,7 +6670,8 @@ private:
                         event.heal - (metric == "owned_creature_effective_heal_total" ? event.overheal : 0);
             return double(value);
         }
-        if (metric == "spell_heal_count" || metric == "spell_heal_total" || metric == "spell_effective_heal_total")
+        if (metric == "spell_heal_count" || metric == "spell_heal_total" ||
+            metric == "spell_heal_min" || metric == "spell_heal_max" || metric == "spell_effective_heal_total")
         {
             ObjectGuid caster = step.get<bool>("pet", false) ? player->GetPetGUID() : player->GetGUID();
             ObjectGuid target;
@@ -5233,14 +6688,24 @@ private:
             }
             auto critical = step.get_optional<bool>("critical");
             auto casterEntry = step.get_optional<uint32>("caster_entry");
-            uint64 value = 0;
+            bool const minimum = metric == "spell_heal_min";
+            bool const maximum = metric == "spell_heal_max";
+            uint64 const noMinimum = std::numeric_limits<uint64>::max();
+            uint64 value = minimum ? noMinimum : 0;
             for (SpellHealEvent const& event : _actors.at(step.get<std::string>("actor")).spellHeals)
                 if ((casterEntry ? event.casterEntry == *casterEntry : caster && event.caster == caster) &&
                     event.spell == spell &&
                     (!target || event.target == target) && (!critical || event.critical == *critical))
-                    value += metric == "spell_heal_count" ? 1 :
-                        event.heal - (metric == "spell_effective_heal_total" ? event.overheal : 0);
-            return double(value);
+                {
+                    if (minimum)
+                        value = std::min<uint64>(value, event.heal);
+                    else if (maximum)
+                        value = std::max<uint64>(value, event.heal);
+                    else
+                        value += metric == "spell_heal_count" ? 1 :
+                            event.heal - (metric == "spell_effective_heal_total" ? event.overheal : 0);
+                }
+            return minimum && value == noMinimum ? 0.0 : double(value);
         }
         if (metric == "spell_energize_count" || metric == "spell_energize_total")
         {
@@ -5258,9 +6723,12 @@ private:
                 target = victim->GetGUID();
             }
             auto power = step.get_optional<uint32>("power");
+            auto const casterEntry = step.get_optional<uint32>("caster_entry");
+            Require(!casterEntry || !step.get_optional<bool>("pet"), "Energize query selects a pet or a caster entry");
             uint64 value = 0;
             for (SpellEnergizeEvent const& event : _actors.at(step.get<std::string>("actor")).spellEnergizes)
-                if (caster && event.caster == caster && event.spell == spell &&
+                if ((casterEntry ? event.caster.IsCreatureOrVehicle() && event.caster.GetEntry() == *casterEntry
+                                 : caster && event.caster == caster) && event.spell == spell &&
                     (!target || event.target == target) && (!power || event.power == *power))
                     value += metric == "spell_energize_count" ? 1 : event.amount;
             return double(value);
@@ -5291,6 +6759,16 @@ private:
             Require(power < MAX_POWERS, "Invalid power type");
             return player->HasActivePowerType(Powers(power));
         }
+        if (metric == "unit_flag_set")
+        {
+            uint32 const field = step.get<uint32>("field");
+            Require(field == 1 || field == 2, "Unit flag field must be 1 (flags) or 2 (flags 2)");
+            uint32 const mask = step.get<uint32>("mask");
+            Require(mask != 0, "Unit flag mask must not be empty");
+            Unit* unit = GetUnit(step.get<std::string>("target"));
+            uint32 const flags = unit->GetUInt32Value(field == 1 ? UNIT_FIELD_FLAGS : UNIT_FIELD_FLAGS_2);
+            return (flags & mask) == mask ? 1.0 : 0.0;
+        }
         if (metric == "expertise")
             return player->GetUInt32Value(PLAYER_EXPERTISE);
         if (metric == "spell_uses_armor")
@@ -5310,29 +6788,23 @@ private:
             Require(school > SPELL_SCHOOL_NORMAL && school < MAX_SPELL_SCHOOL, "Invalid spell power school");
             return player->SpellBaseDamageBonusDone(SpellSchoolMask(1 << school));
         }
-        if (metric == "melee_misses_dealt" || metric == "melee_dodges_dealt" || metric == "melee_parries_dealt")
+        if (metric == "healing_power")
         {
-            Actor const& actor = _actors.at(step.get<std::string>("actor"));
-            auto const& counts = metric == "melee_misses_dealt" ? actor.meleeMissesDealtByHand
-                : metric == "melee_dodges_dealt" ? actor.meleeDodgesDealtByHand : actor.meleeParriesDealtByHand;
-            if (auto hand = step.get_optional<uint32>("hand"))
-            {
-                Require(*hand < 2, "Melee hand must be main hand or off hand");
-                return counts[*hand];
-            }
-            return counts[BASE_ATTACK] + counts[OFF_ATTACK];
-        }
-        if (metric == "combat_rating_bonus")
-        {
-            uint32 rating = step.get<uint32>("rating");
-            Require(rating < MAX_COMBAT_RATING, "Invalid combat rating");
-            return player->GetRatingBonusValue(CombatRating(rating));
+            uint32 school = step.get<uint32>("school");
+            Require(school > SPELL_SCHOOL_NORMAL && school < MAX_SPELL_SCHOOL, "Invalid healing power school");
+            return player->SpellBaseHealingBonusDone(SpellSchoolMask(1 << school));
         }
         if (metric == "combat_rating")
         {
             uint32 rating = step.get<uint32>("rating");
             Require(rating < MAX_COMBAT_RATING, "Invalid combat rating");
             return player->GetUInt32Value(static_cast<uint16>(PLAYER_FIELD_COMBAT_RATING_1) + rating);
+        }
+        if (metric == "combat_rating_bonus")
+        {
+            uint32 rating = step.get<uint32>("rating");
+            Require(rating < MAX_COMBAT_RATING, "Invalid combat rating");
+            return player->GetRatingBonusValue(CombatRating(rating));
         }
         if (metric == "spell_id_for_difficulty")
             return sSpellMgr->GetSpellIdForDifficulty(spell, GetUnit(step.get<std::string>("target")));
@@ -5355,6 +6827,9 @@ private:
                 sScriptMgr->ModifyMeleeDamage(attacker, dealer, damage);
                 return damage;
             }
+            if (metric == "script_damage_dealt")
+                return sScriptMgr->DealDamage(player, attacker, 1000,
+                    step.get<bool>("periodic", false) ? DOT : DIRECT_DAMAGE, nullptr);
             if (metric == "script_melee_damage_taken")
             {
                 uint32 damage = 1000;
@@ -5380,6 +6855,21 @@ private:
                 return total / MeleeHitSamples;
             }
             Require(info != nullptr, "Unknown spell for scripted damage taken");
+            if (metric == "script_spell_damage_dealt" || metric == "script_periodic_damage_dealt")
+            {
+                Unit* dealer = step.get<bool>("pet", false) ? static_cast<Unit*>(player->GetPet())
+                    : static_cast<Unit*>(player);
+                Require(dealer != nullptr, "Scripted spell damage dealt needs a present pet");
+                if (metric == "script_periodic_damage_dealt")
+                {
+                    uint32 damage = 1000;
+                    sScriptMgr->ModifyPeriodicDamageAurasTick(attacker, dealer, damage, info);
+                    return damage;
+                }
+                int32 damage = 1000;
+                sScriptMgr->ModifySpellDamageTaken(attacker, dealer, damage, info);
+                return damage;
+            }
             if (metric == "script_spell_damage_taken")
             {
                 int32 damage = 1000;
@@ -5633,13 +7123,35 @@ private:
             time_t expiry = objects.front()->GetRespawnTime();
             return expiry ? std::max<time_t>(0, expiry - GameTime::GetGameTime().count()) * IN_MILLISECONDS : -1;
         }
+        if (metric == "dynamic_object_count")
+        {
+            Require(sSpellMgr->GetSpellInfo(spell) != nullptr, "Unknown ground-effect spell");
+            std::list<WorldObject*> objects;
+            auto check = [player, spell](WorldObject* object)
+            {
+                DynamicObject const* ground = object->ToDynObject();
+                return ground && ground->IsInWorld() && ground->GetSpellId() == spell &&
+                    ground->GetCasterGUID() == player->GetGUID();
+            };
+            Acore::WorldObjectListSearcher<decltype(check)> search(player, objects, check,
+                GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
+            Cell::VisitObjects(player, search, SIZE_OF_GRIDS);
+            return double(objects.size());
+        }
         if (metric == "dynamic_object" || metric == "dynamic_object_duration_ms" ||
-            metric == "dynamic_object_height")
+            metric == "dynamic_object_height" || metric == "dynamic_object_radius" ||
+            metric == "dynamic_object_size")
         {
             Require(sSpellMgr->GetSpellInfo(spell) != nullptr, "Unknown ground-effect spell");
             DynamicObject* object = player->GetDynObject(spell);
             if (metric == "dynamic_object")
                 return object && object->IsInWorld();
+            if (metric == "dynamic_object_radius" || metric == "dynamic_object_size")
+            {
+                if (!object)
+                    return 0.0;
+                return metric == "dynamic_object_radius" ? object->GetRadius() : object->GetObjectSize();
+            }
             if (metric == "dynamic_object_height")
             {
                 Require(object != nullptr, "Ground-effect height needs an existing ground effect");
@@ -5706,6 +7218,21 @@ private:
                     && player->GetExactDist2d(creature) >= minDistance
                     && (!ownerDisplay || creature->GetDisplayId() == player->GetDisplayId());
             });
+        }
+        if (metric == "owned_creature_remaining_ms")
+        {
+            uint32 entry = step.get<uint32>("entry");
+            Require(sObjectMgr->GetCreatureTemplate(entry) != nullptr, "Unknown creature entry in metric");
+            std::list<Creature*> creatures;
+            player->GetCreatureListWithEntryInGrid(creatures, entry, 100.0f);
+            creatures.remove_if([player](Creature* creature) { return !IsLivingSummonOf(player, creature); });
+            Require(creatures.size() <= 1, "Remaining summon lifetime needs at most one owned creature");
+            if (creatures.empty())
+                return -1.0;
+            TempSummon* summon = creatures.front()->ToTempSummon();
+            Require(summon != nullptr && summon->GetSummonType() == TEMPSUMMON_TIMED_DESPAWN,
+                "Remaining summon lifetime needs a timed-despawn summon");
+            return summon->GetTimer();
         }
         if (metric == "owned_creature_spacing")
         {
@@ -5814,6 +7341,18 @@ private:
             Require(creature != nullptr, "Cast observation needs a present owned creature");
             return ProcCounter::CastCount(creature, spell);
         }
+        if (metric == "owned_creature_total_cast_count")
+        {
+            Require(!spell || sSpellMgr->GetSpellInfo(spell) != nullptr, "Unknown owned creature cast spell");
+            uint32 const entry = step.get<uint32>("entry");
+            bool const includeTriggered = step.get<bool>("triggered", true);
+            if (step.get<bool>("cumulative", false))
+                return ProcCounter::OwnedEntryCastCount(player->GetGUID(), entry, spell, includeTriggered);
+            Creature* creature = GetOwnedCreature(player, entry);
+            if (!creature)
+                return -1.0;
+            return ProcCounter::TotalCastCount(creature, spell, includeTriggered);
+        }
         if (metric == "owned_creature_aura_max_duration_ms")
         {
             Require(sSpellMgr->GetSpellInfo(spell) != nullptr, "Unknown owned creature aura spell");
@@ -5821,6 +7360,14 @@ private:
             Require(creature != nullptr, "Aura duration observation needs a present owned creature");
             Aura const* aura = creature->GetAura(spell);
             return aura ? aura->GetMaxDuration() : 0;
+        }
+        if (metric == "owned_creature_aura_type_count")
+        {
+            uint32 const auraType = step.get<uint32>("aura_type");
+            Require(auraType > SPELL_AURA_NONE && auraType < TOTAL_AURAS, "Invalid owned creature aura type");
+            Creature* creature = GetOwnedCreature(player, step.get<uint32>("entry"));
+            Require(creature != nullptr, "Aura type observation needs a present owned creature");
+            return static_cast<double>(creature->GetAuraEffectsByType(AuraType(auraType)).size());
         }
         if (metric == "owned_creature_applied_aura_count")
         {
@@ -5905,6 +7452,27 @@ private:
             Require(creature != nullptr, "Distance observation needs a present owned creature");
             return creature->GetExactDist2d(GetUnit(step.get<std::string>("target")));
         }
+        if (metric == "owned_creature_combat_reach" || metric == "owned_creature_position_x" ||
+            metric == "owned_creature_position_y" || metric == "owned_creature_position_z")
+        {
+            Creature* creature = GetOwnedCreature(player, step.get<uint32>("entry"));
+            Require(creature != nullptr, "Geometry observation needs a present owned creature");
+            if (metric == "owned_creature_combat_reach")
+                return double(creature->GetCombatReach());
+            return double(metric == "owned_creature_position_x" ? creature->GetPositionX() :
+                metric == "owned_creature_position_y" ? creature->GetPositionY() : creature->GetPositionZ());
+        }
+        if (metric == "owned_creature_copy_x" || metric == "owned_creature_copy_y")
+        {
+            uint32 const entry = step.get<uint32>("entry");
+            uint32 const index = step.get<uint32>("index");
+            Require(sObjectMgr->GetCreatureTemplate(entry) != nullptr, "Unknown creature entry in metric");
+            std::vector<Creature*> const creatures = GetOwnedCreaturesSorted(player, entry);
+            if (index >= creatures.size())
+                return std::numeric_limits<double>::quiet_NaN();
+            return double(metric == "owned_creature_copy_x"
+                ? creatures[index]->GetPositionX() : creatures[index]->GetPositionY());
+        }
         if (metric == "owned_creature_weapon_damage_min")
         {
             uint32 entry = step.get<uint32>("entry");
@@ -5944,6 +7512,53 @@ private:
             return std::any_of(lines.begin(), lines.end(), [&needle](std::string const& line)
                 { return line.find(needle) != std::string::npos; }) ? 1.0 : 0.0;
         }
+        if (metric == "chat_log_dropped")
+        {
+            Require(_chatLog.has_value(), "chat_log_dropped needs \"chat_log\": true");
+            return double(_chatLog->Dropped());
+        }
+        if (metric == "chat_log_rows")
+        {
+            std::optional<uint8> const type = CoAChatLog::TypeByName(step.get<std::string>("chat_type"));
+            Require(type.has_value(), "Unknown chat_log_rows type");
+            Require(CoAChatLog::Flush(true), "chat_log_rows could not write the pending rows");
+            Player* const sender = GetPlayer(step.get<std::string>("actor"));
+            auto const text = step.get_optional<std::string>("chat_text");
+            auto const channel = step.get_optional<std::string>("chat_channel");
+            auto const subject = step.get_optional<std::string>("chat_subject");
+            auto const emote = step.get_optional<uint32>("chat_emote");
+            auto const name = step.get_optional<std::string>("chat_name");
+            auto const targetName = step.get_optional<std::string>("chat_target_name");
+            std::optional<uint32> target;
+            if (auto const id = step.get_optional<std::string>("chat_target"))
+                target = GetPlayer(*id)->GetGUID().GetCounter();
+            auto const flag = [&step](char const* field) { return step.get_optional<bool>(field); };
+            auto const hasPosition = flag("chat_has_position");
+            auto const hasGroup = flag("chat_has_group");
+            auto const hasGuild = flag("chat_has_guild");
+            auto const hasMailId = flag("chat_has_mail_id");
+            QueryResult result = CharacterDatabase.Query("SELECT message, subject, channel, target_guid, x, y, z, group_id, "
+                "guild_id, mail_id, emote, name, target_name FROM coa_chat_log WHERE guid = {} AND type = {}", sender->GetGUID().GetCounter(), *type);
+            uint32 count = 0;
+            if (result)
+            {
+                do
+                {
+                    Field const* row = result->Fetch();
+                    bool const positioned = row[4].Get<float>() != 0.0f || row[5].Get<float>() != 0.0f || row[6].Get<float>() != 0.0f;
+                    if ((text && row[0].Get<std::string>() != *text) || (subject && row[1].Get<std::string>() != *subject)
+                        || (channel && row[2].Get<std::string>() != *channel) || (target && row[3].Get<uint32>() != *target)
+                        || (hasPosition && positioned != *hasPosition) || (hasGroup && (row[7].Get<uint32>() != 0) != *hasGroup)
+                        || (hasGuild && (row[8].Get<uint32>() != 0) != *hasGuild)
+                        || (hasMailId && (row[9].Get<uint32>() != 0) != *hasMailId) || (emote && row[10].Get<uint16>() != *emote)
+                        || (name && row[11].Get<std::string>() != *name)
+                        || (targetName && row[12].Get<std::string>() != *targetName))
+                        continue;
+                    ++count;
+                } while (result->NextRow());
+            }
+            return double(count);
+        }
         if (metric == "whispers_received")
         {
             ObjectGuid const from = GetPlayer(step.get<std::string>("from"))->GetGUID();
@@ -5961,6 +7576,13 @@ private:
         }
         if (metric == "notifications")
             return double(_actors.at(step.get<std::string>("actor")).notifications);
+        if (metric == "area_message_contains")
+        {
+            std::string const needle = step.get<std::string>("text");
+            auto const& lines = _actors.at(step.get<std::string>("actor")).areaMessageTexts;
+            return std::any_of(lines.begin(), lines.end(), [&needle](std::string const& line)
+                { return line.find(needle) != std::string::npos; }) ? 1.0 : 0.0;
+        }
         if (metric == "notification_contains")
         {
             std::string const needle = step.get<std::string>("text");
@@ -6008,6 +7630,12 @@ private:
             auto const& packets = _actors.at(step.get<std::string>("actor")).spellCooldownPacketMs;
             auto const found = packets.find(spell);
             return found == packets.end() ? -1.0 : double(found->second);
+        }
+        if (metric == "spell_cooldown_modify_count")
+        {
+            auto const& packets = _actors.at(step.get<std::string>("actor")).spellCooldownModifyPackets;
+            auto const found = packets.find(spell);
+            return found == packets.end() ? 0.0 : double(found->second);
         }
         if (metric == "item_loot_releases")
             return _actors.at(step.get<std::string>("actor")).itemLootReleases;
@@ -6062,7 +7690,7 @@ private:
         }
         if (metric == "pet_entry" || metric == "pet_aura_stacks" || metric == "pet_aura_amount" ||
             metric == "pet_aura_amplitude_ms" || metric == "pet_aura_duration_ms" || metric == "pet_max_health" ||
-            metric == "pet_health" ||
+            metric == "pet_health" || metric == "pet_stat" ||
             metric == "pet_attack_power" || metric == "pet_run_speed_rate" || metric == "pet_is_banker" ||
             metric == "pet_display" || metric == "pet_native_display" || metric == "pet_scale" ||
             metric == "pet_flags" || metric == "pet_mirror_image" ||
@@ -6115,6 +7743,12 @@ private:
                 return player->GetExactDist2d(pet);
             if (metric == "pet_max_health")
                 return pet->GetMaxHealth();
+            if (metric == "pet_stat")
+            {
+                uint32 stat = step.get<uint32>("stat");
+                Require(stat < MAX_STATS, "Invalid stat index");
+                return pet->GetStat(Stats(stat));
+            }
             if (metric == "pet_health")
                 return pet->GetHealth();
             if (metric == "pet_attack_power")
@@ -6139,6 +7773,11 @@ private:
         }
         if (metric == "cooldown_ms")
             return player->GetSpellCooldownDelay(spell);
+        if (metric == "vehicle_spell_cooldown_ms")
+        {
+            Creature const* base = player->GetVehicleCreatureBase();
+            return base ? base->GetSpellCooldown(spell) : 0;
+        }
         if (metric == "spell_charges")
             return player->GetSpellCharges(sSpellMgr->GetSpellInfo(spell)).Available;
         if (metric == "global_cooldown_ms")
@@ -6150,6 +7789,17 @@ private:
             Item const* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, uint8(slot));
             return item ? item->GetEntry() : 0;
         }
+        if (metric == "equip_result")
+        {
+            uint32 slot = step.get<uint32>("slot");
+            Require(slot < EQUIPMENT_SLOT_END, "Equipment observation needs a slot from 0 through 18");
+            Item* item = player->GetItemByEntry(step.get<uint32>("item"));
+            Require(item != nullptr, "Equip result observation requires a carried item");
+            uint16 destination = 0;
+            return double(player->CanEquipItem(uint8(slot), destination, item, true));
+        }
+        if (metric == "vanity_owned")
+            return AscensionVanityOwnership::OwnsItem(player, step.get<uint32>("item")) ? 1.0 : 0.0;
         if (metric == "visible_item")
         {
             uint32 slot = step.get<uint32>("slot");
@@ -6157,7 +7807,8 @@ private:
             return player->GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + slot * 2);
         }
         if (metric == "item_random_property" || metric == "item_suffix_factor" || metric == "item_enchantment" ||
-            metric == "item_guid" || metric == "item_soulbound" || metric == "item_duration")
+            metric == "item_enchantment_duration" || metric == "item_guid" || metric == "item_soulbound" ||
+            metric == "item_duration")
         {
             Item* item = player->GetItemByEntry(step.get<uint32>("item"));
             Require(item != nullptr, "Item observation requires a carried item");
@@ -6173,6 +7824,11 @@ private:
                 return item->GetItemSuffixFactor();
             uint32 slot = step.get<uint32>("slot");
             Require(slot < MAX_ENCHANTMENT_SLOT, "Invalid enchantment observation slot");
+            if (metric == "item_enchantment_duration")
+            {
+                player->UpdateEnchantmentDurations();
+                return item->GetEnchantmentDuration(EnchantmentSlot(slot));
+            }
             return item->GetEnchantmentId(EnchantmentSlot(slot));
         }
         if (metric == "physical_item_count")
@@ -6193,6 +7849,12 @@ private:
             uint32 item = step.get<uint32>("item");
             Require(sObjectMgr->GetItemTemplate(item) != nullptr, "Unknown item in metric");
             return player->GetItemCount(item);
+        }
+        if (metric == "bank_item_count")
+        {
+            uint32 item = step.get<uint32>("item");
+            Require(sObjectMgr->GetItemTemplate(item) != nullptr, "Unknown item in metric");
+            return player->GetItemCount(item, true) - player->GetItemCount(item, false);
         }
         if (metric == "token_count")
         {
@@ -6321,7 +7983,7 @@ private:
                 Require(false, "The cache has no reward pool to check against");
             return double(retired);
         }
-        if (metric == "pool_row_count" || metric == "pool_item_present")
+        if (metric == "pool_row_count" || metric == "pool_item_present" || metric == "pool_wieldable_item_count")
         {
             uint32 cache = step.get<uint32>("cache");
             std::string table = step.get<std::string>("table", "prestigious");
@@ -6333,20 +7995,29 @@ private:
                 std::string("SELECT `ItemEntry` FROM `coa_mc_fire_lord_cache_pool`") :
                 "SELECT `RewardItemId` FROM `ascension_" + table + "_cache_reward` WHERE `CacheItemId` = " +
                     std::to_string(cache);
+            auto inventoryType = step.get_optional<uint32>("inventory_type");
             uint32 rows = 0;
+            uint32 wieldable = 0;
             bool present = false;
             if (QueryResult result = WorldDatabase.Query(query.c_str()))
                 do
                 {
                     ++rows;
-                    if (wanted && result->Fetch()[0].Get<uint32>() == wanted)
+                    uint32 const itemId = result->Fetch()[0].Get<uint32>();
+                    if (wanted && itemId == wanted)
                         present = true;
+                    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+                    if (proto && (!inventoryType || proto->InventoryType == *inventoryType) &&
+                        AscensionCacheRewards::CanWield(player, proto))
+                        ++wieldable;
                 } while (result->NextRow());
             else
                 Require(false, "The cache has no reward pool to check against");
             Require(rows > 0, "The cache has an empty reward pool");
             if (metric == "pool_row_count")
                 return double(rows);
+            if (metric == "pool_wieldable_item_count")
+                return double(wieldable);
             Require(wanted != 0, "pool_item_present needs an item to look for");
             return present ? 1.0 : 0.0;
         }
@@ -6354,6 +8025,13 @@ private:
             return double(player->GetFreeInventorySpace());
         if (metric == "has_achievement")
             return player->HasAchieved(step.get<uint32>("achievement")) ? 1.0 : 0.0;
+        if (metric == "achievement_criteria_progress")
+        {
+            AchievementCriteriaEntry const* criteria = sAchievementCriteriaStore.LookupEntry(step.get<uint32>("criteria"));
+            Require(criteria != nullptr, "achievement_criteria_progress needs a criteria from Achievement_Criteria.dbc");
+            CriteriaProgress const* progress = player->GetAchievementMgr()->GetCriteriaProgress(criteria);
+            return progress ? double(progress->counter) : 0.0;
+        }
         if (metric == "has_title")
         {
             CharTitlesEntry const* title = sCharTitlesStore.LookupEntry(step.get<uint32>("title"));
@@ -6373,6 +8051,22 @@ private:
                 "JOIN characters c ON c.guid = i.owner_guid "
                 "WHERE c.account = {} AND c.guid <> {} AND i.itemEntry = {}",
                 player->GetSession()->GetAccountId(), player->GetGUID().GetCounter(), step.get<uint32>("item"));
+            return result ? double(result->Fetch()[0].Get<uint64>()) : 0.0;
+        }
+        if (metric == "personal_bank_tab_rows")
+        {
+            auto const [ownerKind, owner] = BankMoneyOwner(player, step);
+            QueryResult result = CharacterDatabase.Query(
+                "SELECT COUNT(*) FROM mod_ascension_bank_tab WHERE owner_kind = {} AND owner_id = {}", ownerKind, owner);
+            return result ? double(result->Fetch()[0].Get<uint64>()) : 0.0;
+        }
+        if (metric == "personal_bank_money" || metric == "personal_bank_money_row")
+        {
+            auto const [ownerKind, owner] = BankMoneyOwner(player, step);
+            QueryResult result = CharacterDatabase.Query(
+                "SELECT money FROM mod_ascension_bank_money WHERE owner_kind = {} AND owner_id = {}", ownerKind, owner);
+            if (metric == "personal_bank_money_row")
+                return result ? 1.0 : 0.0;
             return result ? double(result->Fetch()[0].Get<uint64>()) : 0.0;
         }
         if (metric == "account_other_bank_item_count")
@@ -6404,6 +8098,52 @@ private:
                 player->GetSession()->GetAccountId(), player->GetGUID().GetCounter(), foreignOnly);
             return result ? double(result->Fetch()[0].Get<uint64>()) : 0.0;
         }
+        if (metric == "economy_log_queued")
+            return double(CoAEconomyLog::QueuedRows(player));
+        if (metric == "economy_log_rows")
+        {
+            std::optional<CoAEconomyEvent> const event = CoAEconomyLog::EventByName(step.get<std::string>("economy_event"));
+            Require(event.has_value(), "Unknown economy_log_rows event");
+            if (step.get<bool>("economy_save", true))
+            {
+                CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+                player->SaveToDB(trans, false, false);
+                TransactionCallback saved = CharacterDatabase.AsyncCommitTransaction(trans);
+                Require(saved.m_future.get(), "economy_log_rows save transaction failed");
+            }
+            std::string filter;
+            if (uint32 const item = step.get<uint32>("item", 0))
+                filter += Acore::StringFormat(" AND item_entry = {}", item);
+            for (auto const& [field, column] : {std::pair{"economy_count", "item_count"}, std::pair{"economy_gold", "gold"},
+                     std::pair{"economy_tokens", "tokens"}, std::pair{"economy_cost_item", "cost_item"},
+                     std::pair{"economy_cost_count", "cost_count"}, std::pair{"economy_source", "source"}})
+                if (auto const value = step.get_optional<int64>(field))
+                    filter += Acore::StringFormat(" AND {} = {}", column, *value);
+            if (auto const tokens = step.get_optional<int64>("economy_min_tokens"))
+                filter += Acore::StringFormat(" AND tokens >= {}", *tokens);
+            if (auto const other = step.get_optional<std::string>("economy_other"))
+            {
+                Player* const party = GetPlayer(*other);
+                Require(party != nullptr, "economy_other needs a player actor");
+                filter += Acore::StringFormat(" AND other_guid = {}", party->GetGUID().GetCounter());
+            }
+            if (auto const other = step.get_optional<std::string>("economy_other_account"))
+            {
+                Player* const party = GetPlayer(*other);
+                Require(party != nullptr, "economy_other_account needs a player actor");
+                filter += Acore::StringFormat(" AND other_account = {}", party->GetSession()->GetAccountId());
+            }
+            if (auto const entry = step.get_optional<uint32>("economy_item_of"))
+            {
+                Item* const held = player->GetItemByEntry(*entry);
+                Require(held != nullptr, "economy_item_of needs a carried item");
+                filter += Acore::StringFormat(" AND item_guid = {}", held->GetGUID().GetCounter());
+            }
+            QueryResult result = CharacterDatabase.Query("SELECT COUNT(*) FROM coa_economy_log WHERE guid = {} AND event = {}{}",
+                player->GetGUID().GetCounter(), uint32(*event), filter);
+            Require(result != nullptr, "economy_log_rows could not read coa_economy_log");
+            return double(result->Fetch()[0].Get<uint64>());
+        }
         if (metric == "mail_count" || metric == "mail_item_count" || metric == "mail_has_item")
         {
             uint32 mails = 0, items = 0;
@@ -6425,6 +8165,23 @@ private:
                 return double(items);
             Require(wanted != 0, "mail_has_item needs the item to look for");
             return found ? 1.0 : 0.0;
+        }
+        if (metric == "mail_money" || metric == "mail_min_expire_days")
+        {
+            uint64 money = 0;
+            std::optional<int64> minExpireDays;
+            int64 const now = int64(GameTime::GetGameTime().count());
+            for (Mail* mail : player->GetMails())
+            {
+                if (!mail->money)
+                    continue;
+                money += mail->money;
+                int64 const days = (int64(mail->expire_time) - now + DAY - 1) / DAY;
+                minExpireDays = minExpireDays ? std::min(*minExpireDays, days) : days;
+            }
+            if (metric == "mail_money")
+                return double(money);
+            return double(minExpireDays.value_or(0));
         }
         if (metric == "cache_token_count" || metric == "cache_token_stage" ||
             metric == "cache_token_present")
@@ -6464,13 +8221,17 @@ private:
                 std::string table = step.get<std::string>("table", "prestigious");
                 Require(table == "callboard" || table == "prestigious" || table == "loot",
                     "Unknown cache reward table");
-                std::string key = table + ":" + std::to_string(cache);
+                uint32 const reference = step.get<uint32>("reference", 0);
+                std::string key = table + ":" + std::to_string(cache) + ":" + std::to_string(reference);
                 auto found = pools.find(key);
                 if (found == pools.end())
                 {
                     std::unordered_set<uint32> ids;
                     std::string const entry = std::to_string(cache);
-                    std::string query = table == "loot"
+                    std::string query = reference
+                        ? "SELECT `Item` FROM `reference_loot_template` WHERE `Reference` = 0 AND `Entry` = " +
+                            std::to_string(reference)
+                        : table == "loot"
                         ? "SELECT `Item` FROM `item_loot_template` WHERE `Reference` = 0 AND `Entry` = " + entry +
                             " UNION SELECT `r`.`Item` FROM `reference_loot_template` `r` JOIN `item_loot_template` `i`"
                             " ON `r`.`Entry` = `i`.`Reference` WHERE `r`.`Reference` = 0 AND `i`.`Entry` = " + entry
@@ -6494,6 +8255,7 @@ private:
             auto quality = step.get_optional<uint32>("quality");
             auto belowArmorClass = step.get_optional<uint32>("below_armor_class");
             bool const unwearable = step.get<bool>("unwearable", false);
+            bool const tankStats = step.get<bool>("tank_stats", false);
             auto strongestAttributes = [](ItemTemplate const* proto)
             {
                 std::array<int32, ITEM_MOD_SPIRIT + 1> attributes{};
@@ -6512,10 +8274,32 @@ private:
             };
             uint32 count = 0;
             auto countItem = [player, pool, &count, &excluded, minRequiredLevel, maxRequiredLevel, &dominantStat,
-                &offStat, &quality, &belowArmorClass, unwearable, &strongestAttributes](Item* item)
+                &offStat, &quality, &belowArmorClass, unwearable, tankStats, &strongestAttributes](Item* item)
             {
                 if (excluded && item->GetEntry() == *excluded)
                     return;
+                if (tankStats)
+                {
+                    ItemTemplate const* proto = item->GetTemplate();
+                    bool tank = false;
+                    for (uint32 index = 0; index < proto->StatsCount && index < MAX_ITEM_PROTO_STATS; ++index)
+                    {
+                        switch (proto->ItemStat[index].ItemStatType)
+                        {
+                            case ITEM_MOD_DEFENSE_SKILL_RATING:
+                            case ITEM_MOD_DODGE_RATING:
+                            case ITEM_MOD_PARRY_RATING:
+                            case ITEM_MOD_BLOCK_RATING:
+                            case ITEM_MOD_BLOCK_VALUE:
+                                tank = tank || proto->ItemStat[index].ItemStatValue > 0;
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                    if (!tank)
+                        return;
+                }
                 if (unwearable && (!item->GetSkill() || player->GetSkillValue(item->GetSkill())))
                     return;
                 uint32 const requiredLevel = item->GetTemplate()->RequiredLevel;
@@ -6636,6 +8420,14 @@ private:
             }
             return -1.0;
         }
+        if (metric == "quest_log_sent_slot_at_extended_state")
+        {
+            auto const& sent = _actors.at(step.get<std::string>("actor")).questLogSentAtExtendedState;
+            auto const found = sent.find(uint16(step.get<uint32>("slot")));
+            return found == sent.end() ? -1.0 : double(found->second);
+        }
+        if (metric == "quest_poi_count")
+            return QuestPoiCount(_actors.at(step.get<std::string>("actor")), step.get<uint32>("quest"));
         if (metric == "quest_log_has_room")
             return double(player->SatisfyQuestLog(false));
         if (metric == "quest_objective_count")
@@ -6764,7 +8556,40 @@ private:
             });
             return selected == known.end() ? 0 : selected->Rank;
         }
-        if (metric == "server_packet_u8" || metric == "server_packet_u32" || metric == "server_packet_float")
+        if (metric == "world_state")
+        {
+            Actor const& actor = _actors.at(step.get<std::string>("actor"));
+            auto const found = actor.worldStates.find(step.get<uint32>("variable"));
+            return found == actor.worldStates.end() ? -1 : int64(found->second);
+        }
+        if (metric == "server_packet_guid_of" || metric == "server_packet_position_of")
+        {
+            Actor const& actor = _actors.at(step.get<std::string>("actor"));
+            auto const found = actor.extensionPayloads.find(uint16(step.get<uint32>("opcode")));
+            if (found == actor.extensionPayloads.end() || found->second.empty())
+                return -1;
+            std::string const& last = found->second.back();
+            ByteBuffer payload;
+            payload.append(reinterpret_cast<uint8 const*>(last.data()), last.size());
+            std::size_t const offset = step.get<uint32>("offset", 0);
+            Unit* target = GetUnit(step.get<std::string>("target"));
+            if (metric == "server_packet_guid_of")
+            {
+                if (payload.size() < offset + sizeof(uint64))
+                    return -1;
+                return payload.read<uint64>(offset) == target->GetGUID().GetRawValue() ? 1.0 : 0.0;
+            }
+            if (payload.size() < offset + sizeof(uint32) + 3 * sizeof(float))
+                return -1;
+            float const x = payload.read<float>(offset + 4);
+            float const y = payload.read<float>(offset + 8);
+            float const z = payload.read<float>(offset + 12);
+            return payload.read<uint32>(offset) == target->GetMapId()
+                && std::fabs(x - target->GetPositionX()) < 0.05f && std::fabs(y - target->GetPositionY()) < 0.05f
+                && std::fabs(z - target->GetPositionZ()) < 0.05f ? 1.0 : 0.0;
+        }
+        if (metric == "server_packet_u8" || metric == "server_packet_u16" || metric == "server_packet_u32"
+            || metric == "server_packet_float")
         {
             Actor const& actor = _actors.at(step.get<std::string>("actor"));
             uint16 const opcode = uint16(step.get<uint32>("opcode"));
@@ -6792,7 +8617,8 @@ private:
                     return -1;
                 ++offset;
             }
-            std::size_t const fieldSize = metric == "server_packet_u8" ? sizeof(uint8) : sizeof(uint32);
+            std::size_t const fieldSize = metric == "server_packet_u8" ? sizeof(uint8)
+                : metric == "server_packet_u16" ? sizeof(uint16) : sizeof(uint32);
             offset += std::size_t(index) * fieldSize;
             if (metric == "server_packet_float" && step.get<bool>("from_end", false))
             {
@@ -6828,6 +8654,10 @@ private:
             return SentAddonField<float>(player, step, AverageItemLevelAddonField);
         if (metric == "sent_average_item_level_count")
             return double(SentAddonFieldUpdates(player, step, AverageItemLevelAddonField).size());
+        if (metric == "sent_loot_preview_flag")
+            return SentAddonField<uint32>(player, step, ItemLadder::PreviewAddonField);
+        if (metric == "sent_loot_preview_flag_count")
+            return double(SentAddonFieldUpdates(player, step, ItemLadder::PreviewAddonField).size());
         if (metric == "server_packet_contains")
         {
             Actor const& actor = _actors.at(step.get<std::string>("actor"));
@@ -6847,33 +8677,6 @@ private:
         throw std::runtime_error("Unknown metric: " + metric);
     }
 
-    bool AttackUntilSwings(Tree const& step, Tree& record)
-    {
-        std::string const actorId = step.get<std::string>("actor");
-        Actor const& actor = _actors.at(actorId);
-        Player* player = GetPlayer(actorId);
-        Unit* target = GetUnit(step.get<std::string>("target"));
-        uint32 const wanted = step.get<uint32>("swings");
-        uint64 const timeoutMs = step.get<uint32>("timeout_ms");
-        uint32 const hand = step.get<uint32>("hand", 0);
-        Require(wanted > 0 && hand < 2, "Invalid attack_until_swings parameters");
-        if (!_swingWaitStarted)
-        {
-            Require(player->IsValidAttackTarget(target), "Invalid melee attack target");
-            _swingWaitStarted = true;
-            _swingStartCount = actor.meleeAttacksByHand[hand];
-            SubmitAttackSwing(player, target);
-        }
-        uint32 const done = actor.meleeAttacksByHand[hand] - _swingStartCount;
-        if (done < wanted && GameElapsed(_stepTime) < timeoutMs)
-            return false;
-        WorldPacket packet(CMSG_ATTACKSTOP, 0);
-        player->GetSession()->HandleAttackStopOpcode(packet);
-        record.put("swings", done);
-        record.put("stopped", done >= wanted ? "swings" : "timeout");
-        return true;
-    }
-
     void RunStep(Tree const& step)
     {
         if (!_stepStarted)
@@ -6881,7 +8684,14 @@ private:
             _stepStarted = true;
             _swingWaitStarted = false;
             _stepTime = GameTime::Now();
+            std::string const stepAction = step.get<std::string>("action", "");
+            _stepWaiting = stepAction == "wait";
+            _stepWindow = _stepWaiting ? step.get<uint32>("ms", 0) : stepAction == "cast_until_aura"
+                ? uint64(step.get<uint32>("every_ms", 0)) * step.get<uint32>("max_casts", 0)
+                : step.get<uint32>("within_ms", 0);
         }
+        if (_stepWaiting && GameElapsed(_stepTime) < _stepWindow)
+            return;
         std::string action = step.get<std::string>("action");
         Tree record;
         record.put("index", _completed);
@@ -6921,11 +8731,6 @@ private:
             if (GameElapsed(_stepTime) < step.get<uint32>("ms"))
                 return;
         }
-        else if (action == "attack_until_swings")
-        {
-            if (!AttackUntilSwings(step, record))
-                return;
-        }
         else if (action == "client_packet")
         {
             Player* player = GetPlayer(step.get<std::string>("actor"));
@@ -6957,6 +8762,14 @@ private:
                             request << value.get_value<uint32>();
                         else if (kind == "u64")
                             request << value.get_value<uint64>();
+                        else if (kind == "f32")
+                            request << value.get_value<float>();
+                        else if (kind == "actor_point")
+                        {
+                            Unit* unit = GetUnit(value.get<std::string>("actor"));
+                            request << unit->GetMapId() << unit->GetPositionX() + value.get<float>("dx", 0.0f)
+                                << unit->GetPositionY() << unit->GetPositionZ();
+                        }
                         else if (kind == "string")
                             request << value.get_value<std::string>();
                         else if (kind == "published_build")
@@ -7047,6 +8860,27 @@ private:
                             Require(found != nullptr, "Packet mail field requires a mail carrying the item");
                             request << (kind == "mail_id" ? found->messageID : uint32(foundItem->item_guid));
                         }
+                        else if (kind == "money_mail_id")
+                        {
+                            uint32 const wanted = value.get_value<uint32>();
+                            Mail const* found = nullptr;
+                            for (Mail const* mail : player->GetMails())
+                                if (!found && mail->items.empty() && mail->money == wanted)
+                                    found = mail;
+                            Require(found != nullptr, "Packet money mail id requires a mail with that money and no items");
+                            request << found->messageID;
+                        }
+                        else if (kind == "auction_id")
+                        {
+                            uint32 const wanted = value.get_value<uint32>();
+                            uint32 newest = 0;
+                            for (AuctionHouseId const house : {AuctionHouseId::Alliance, AuctionHouseId::Horde, AuctionHouseId::Neutral})
+                                for (auto const& [id, auction] : sAuctionMgr->GetAuctionsMapByHouseId(house)->GetAuctions())
+                                    if (auction->item_template == wanted)
+                                        newest = std::max(newest, id);
+                            Require(newest != 0, "Packet auction id requires an auction carrying the item");
+                            request << newest;
+                        }
                         else if (kind == "gameobject_guid")
                         {
                             std::list<GameObject*> objects = OwnedGameObjects(player, value.get_value<uint32>());
@@ -7113,6 +8947,11 @@ private:
             if (early && !consumed)
                 if (char const* handler = DeliverToSession(player, request))
                     record.put("core_handler", handler);
+            if (step.get<bool>("process_queued", false))
+            {
+                WorldSessionFilter filter(player->GetSession());
+                player->GetSession()->Update(0, filter);
+            }
         }
         else if (action == "specialization" || action == "advancement_rank")
         {
@@ -7238,6 +9077,14 @@ private:
                 if (race)
                     Require(*race > 0 && *race <= 255 && sObjectMgr->GetPlayerInfo(uint8(*race), player->getClass()),
                         "Relog race needs an available race/class combination");
+                if (step.get<bool>("logout_repop", false) && player->GetDeathTimer())
+                {
+                    player->GetThreatMgr().RemoveMeFromThreatLists();
+                    player->BuildPlayerRepop();
+                    player->RepopAtGraveyard();
+                    while (player->IsBeingTeleportedFar())
+                        actor.session->HandleMoveWorldportAck();
+                }
                 CharacterDatabaseTransaction transaction = CharacterDatabase.BeginTransaction();
                 player->SaveToDB(transaction, false, true);
                 if (race)
@@ -7252,6 +9099,7 @@ private:
                     transaction->Append("UPDATE characters SET logout_time = logout_time - {} WHERE guid = {}",
                         *offline, player->GetGUID().GetCounter());
                 _relogSave.emplace(CharacterDatabase.AsyncCommitTransaction(transaction));
+                actor.worldStates.clear();
                 _relogging = true;
                 return;
             }
@@ -7262,6 +9110,9 @@ private:
                 Require(_relogSave->m_future.get(), "Relog save transaction failed");
                 _relogSave.reset();
                 actor.session->LogoutPlayer(false);
+                actor.clientNotable.clear();
+                actor.clientQuiet.clear();
+                actor.clientNoPlace.clear();
                 if (auto race = step.get_optional<uint32>("race"))
                 {
                     CharacterCacheEntry const* cached = sCharacterCache->GetCharacterCacheByGuid(actor.guid);
@@ -7279,12 +9130,166 @@ private:
         }
         else if (action == "login_hooks" && !QueuedCharacterWorkDone())
             return;
+        else if (action == "cast_until_aura")
+        {
+            if (!CastUntilAura(step, record))
+                return;
+        }
+        else if (action == "cast_until_owned_creature")
+        {
+            if (!CastUntilOwnedCreature(step, record))
+                return;
+        }
+        else if (action == "attack_until_swings")
+        {
+            if (!AttackUntilSwings(step, record))
+                return;
+        }
+        else if (action == "forget_vanity" && !VanityRowStored(step))
+            return;
         else
             Act(step, record);
         record.put("status", "completed");
         record.put("elapsed_ms", GameElapsed(_stepTime));
         _records.push_back({ "", record });
         Advance();
+    }
+
+    bool CastUntilAura(Tree const& step, Tree& record)
+    {
+        std::string const actor = step.get<std::string>("actor");
+        Player* player = GetPlayer(actor);
+        uint32 const aura = step.get<uint32>("aura");
+        Require(sSpellMgr->GetSpellInfo(aura) != nullptr, "Unknown cast_until_aura aura: " + std::to_string(aura));
+        uint32 const maxCasts = step.get<uint32>("max_casts");
+        uint64 const everyMs = step.get<uint32>("every_ms");
+        uint64 const elapsed = GameElapsed(_stepTime);
+        Unit* stopUnit = step.get_optional<std::string>("stop_target")
+            ? GetUnit(step.get<std::string>("stop_target")) : player;
+        bool const present = stopUnit->HasAura(aura);
+        if (!present && (_untilAuraAttempts < maxCasts || elapsed < _untilAuraAttempts * everyMs))
+        {
+            if (_untilAuraAttempts < maxCasts && elapsed >= _untilAuraAttempts * everyMs)
+            {
+                Tree ignored;
+                if (auto power = step.get_optional<uint32>("cast_power"))
+                {
+                    Tree fixture;
+                    fixture.put("action", "set_power");
+                    fixture.put("actor", actor);
+                    fixture.put("power", step.get<uint32>("power", POWER_MANA));
+                    fixture.put("value", *power);
+                    Act(fixture, ignored);
+                }
+                if (step.get<bool>("reset_cooldown", false))
+                {
+                    Tree fixture;
+                    fixture.put("action", "reset_cooldown");
+                    fixture.put("actor", actor);
+                    fixture.put("spell", step.get<uint32>("spell"));
+                    Act(fixture, ignored);
+                }
+                Tree cast;
+                cast.put("action", "cast");
+                cast.put("actor", actor);
+                cast.put("spell", step.get<uint32>("spell"));
+                if (auto target = step.get_optional<std::string>("target"))
+                    cast.put("target", *target);
+                Act(cast, ignored);
+                ++_untilAuraAttempts;
+            }
+            return false;
+        }
+        record.put("attempts", _untilAuraAttempts);
+        record.put("stopped", present ? "aura" : "cap");
+        return true;
+    }
+
+    bool CastUntilOwnedCreature(Tree const& step, Tree& record)
+    {
+        std::string const actor = step.get<std::string>("actor");
+        Player* player = GetPlayer(actor);
+        uint32 const entry = step.get<uint32>("entry");
+        Require(sObjectMgr->GetCreatureTemplate(entry) != nullptr,
+            "Unknown cast_until_owned_creature entry: " + std::to_string(entry));
+        uint32 const maxCasts = step.get<uint32>("max_casts");
+        uint64 const everyMs = step.get<uint32>("every_ms");
+        uint64 const elapsed = GameElapsed(_stepTime);
+        bool const present = GetOwnedCreature(player, entry) != nullptr;
+        if (!present && (_untilAuraAttempts < maxCasts || elapsed < _untilAuraAttempts * everyMs))
+        {
+            if (_untilAuraAttempts < maxCasts && elapsed >= _untilAuraAttempts * everyMs)
+            {
+                Tree ignored;
+                if (auto power = step.get_optional<uint32>("cast_power"))
+                {
+                    Tree fixture;
+                    fixture.put("action", "set_power");
+                    fixture.put("actor", actor);
+                    fixture.put("power", step.get<uint32>("power", POWER_MANA));
+                    fixture.put("value", *power);
+                    Act(fixture, ignored);
+                }
+                if (step.get<bool>("reset_cooldown", false))
+                {
+                    Tree fixture;
+                    fixture.put("action", "reset_cooldown");
+                    fixture.put("actor", actor);
+                    fixture.put("spell", step.get<uint32>("spell"));
+                    Act(fixture, ignored);
+                }
+                Tree cast;
+                cast.put("action", "cast");
+                cast.put("actor", actor);
+                cast.put("spell", step.get<uint32>("spell"));
+                if (auto target = step.get_optional<std::string>("target"))
+                    cast.put("target", *target);
+                Act(cast, ignored);
+                ++_untilAuraAttempts;
+            }
+            return false;
+        }
+        record.put("attempts", _untilAuraAttempts);
+        record.put("stopped", present ? "creature" : "cap");
+        return true;
+    }
+
+    bool AttackUntilSwings(Tree const& step, Tree& record)
+    {
+        std::string const actorId = step.get<std::string>("actor");
+        Actor const& actor = _actors.at(actorId);
+        Player* player = GetPlayer(actorId);
+        Unit* target = GetUnit(step.get<std::string>("target"));
+        uint32 const wanted = step.get<uint32>("swings");
+        uint64 const timeoutMs = step.get<uint32>("timeout_ms");
+        uint32 const hand = step.get<uint32>("hand", 0);
+        Require(wanted > 0 && hand < 2, "Invalid attack_until_swings parameters");
+        if (!_swingWaitStarted)
+        {
+            Require(player->IsValidAttackTarget(target), "Invalid melee attack target");
+            _swingWaitStarted = true;
+            _swingStartCount = actor.meleeAttacksByHand[hand];
+            SubmitAttackSwing(player, target);
+        }
+        uint32 const done = actor.meleeAttacksByHand[hand] - _swingStartCount;
+        if (done < wanted && GameElapsed(_stepTime) < timeoutMs)
+            return false;
+        WorldPacket packet(CMSG_ATTACKSTOP, 0);
+        player->GetSession()->HandleAttackStopOpcode(packet);
+        record.put("swings", done);
+        record.put("stopped", done >= wanted ? "swings" : "timeout");
+        return true;
+    }
+
+    bool VanityRowStored(Tree const& step)
+    {
+        Player* player = _actors.at(step.get<std::string>("actor")).session->GetPlayer();
+        uint32 const item = step.get<uint32>("item");
+        if (!player || !AscensionVanityOwnership::OwnsItem(player, item))
+            return true;
+        return bool(CharacterDatabase.Query(
+            "SELECT 1 FROM `account_vanity_collection` WHERE `account_id` = {} AND `item_id` = {}",
+            player->GetSession()->GetAccountId(), item));
     }
 
     bool QueuedCharacterWorkDone()
@@ -7298,6 +9303,128 @@ private:
                 [this](QueryResult) { _characterQueueReached = true; }));
         }
         return false;
+    }
+
+    static void AddFixtureItem(std::string const& action, Player* player, Tree const& step)
+    {
+        uint32 const entry = step.get<uint32>("item");
+        uint32 const count = step.get<uint32>("count", 1);
+        if (action == "add_item")
+        {
+            Require(player->AddItem(entry, count), "Item grant failed");
+            return;
+        }
+        ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(entry);
+        Require(itemTemplate != nullptr, Acore::StringFormat("Unknown bank item {}", entry));
+        Require(count > 0 && count <= itemTemplate->GetMaxStackSize(), "Bank item count must fit in one stack");
+        Item* item = Item::CreateItem(entry, count, player);
+        Require(item != nullptr, "Bank item creation failed");
+        ItemPosCountVec dest;
+        if (player->CanBankItem(NULL_BAG, NULL_SLOT, dest, item, false) != EQUIP_ERR_OK)
+        {
+            delete item;
+            Require(false, "The bank has no room for the item");
+        }
+        player->BankItem(dest, item, true);
+    }
+
+    void RunPersonalBankStep(std::string const& action, Player* player, Tree const& step, Tree& record)
+    {
+        if (action == "personal_bank_store_money")
+        {
+            auto const [ownerKind, owner] = BankMoneyOwner(player, step);
+            uint64 const copper = step.get<uint64>("copper");
+            if (copper)
+                CharacterDatabase.DirectExecute(
+                    "REPLACE INTO mod_ascension_bank_money (owner_kind, owner_id, money) VALUES ({}, {}, {})",
+                    ownerKind, owner, copper);
+            else
+                CharacterDatabase.DirectExecute(
+                    "DELETE FROM mod_ascension_bank_money WHERE owner_kind = {} AND owner_id = {}", ownerKind, owner);
+            record.put("result", Acore::StringFormat("owner kind {} id {} holds {} copper", ownerKind, owner, copper));
+            return;
+        }
+        if (action == "personal_bank_refund")
+        {
+            for (auto const& fixtureActor : _actors)
+                if (Player* fixture = fixtureActor.second.session ? fixtureActor.second.session->GetPlayer() : nullptr)
+                    CharacterDatabase.DirectExecute("UPDATE characters SET level = {} WHERE guid = {}",
+                        fixture->GetLevel(), fixture->GetGUID().GetCounter());
+            uint32 const refunded = AscensionPersonalBank::RefundStoredMoney();
+            record.put("result", Acore::StringFormat("{} bank rows refunded", refunded));
+            return;
+        }
+        GameObject* vault = player->FindNearestGameObject(step.get<uint32>("entry"), 20.0f);
+        Require(vault != nullptr, "No bank object of that entry within 20 yards");
+        if (action == "personal_bank_open")
+        {
+            WorldPacket packet(CMSG_GUILD_BANKER_ACTIVATE, 9);
+            packet << vault->GetGUID() << uint8(1);
+            sScriptMgr->CanPacketReceive(player->GetSession(), packet);
+        }
+        else if (action == "personal_bank_deposit_money")
+        {
+            WorldPacket packet(CMSG_GUILD_BANK_DEPOSIT_MONEY, 12);
+            packet << vault->GetGUID() << step.get<uint32>("copper");
+            sScriptMgr->CanPacketReceive(player->GetSession(), packet);
+        }
+        else if (action == "personal_bank_buy_tab")
+        {
+            WorldPacket packet(CMSG_GUILD_BANK_BUY_TAB, 9);
+            packet << vault->GetGUID() << uint8(step.get<uint32>("tab"));
+            sScriptMgr->CanPacketReceive(player->GetSession(), packet);
+        }
+        else
+        {
+            uint8 const bankSlot = uint8(step.get<uint32>("slot", 0));
+            int32 const count = step.get<int32>("count", 0);
+            std::string const direction = step.get<std::string>("direction");
+            Require(direction == "deposit" || direction == "withdraw",
+                    "Personal bank swap direction must be deposit or withdraw");
+            WorldPacket packet(CMSG_GUILD_BANK_SWAP_ITEMS, 32);
+            packet << vault->GetGUID() << uint8(0) << uint8(0) << bankSlot;
+            if (direction == "deposit")
+            {
+                Item* item = player->GetItemByEntry(step.get<uint32>("item"));
+                Require(item != nullptr, "The player carries no item of that entry");
+                packet << uint32(item->GetEntry()) << uint8(0) << uint8(item->GetBagSlot())
+                       << uint8(item->GetSlot()) << uint8(0) << count;
+            }
+            else if (auto inventorySlot = step.get_optional<uint8>("inventory_slot"))
+                packet << uint32(0) << uint8(0) << uint8(INVENTORY_SLOT_BAG_0)
+                       << *inventorySlot << uint8(1) << count;
+            else
+                packet << uint32(0) << uint8(1) << int32(0) << uint8(0) << count;
+            sScriptMgr->CanPacketReceive(player->GetSession(), packet);
+        }
+        record.put("result", "submitted; verify the answer with assertions");
+    }
+
+    void RunSummonGameObjectStep(std::string const& action, Player* player, Tree const& step, Tree& record)
+    {
+        if (action == "summon_gameobject")
+        {
+            uint32 const entry = step.get<uint32>("entry");
+            Require(OwnedGameObjects(player, entry).empty(), "The player already owns this gameobject");
+            float const distance = step.get<float>("distance", 2.0f);
+            float const angle = player->GetOrientation();
+            GameObject* object = player->SummonGameObject(entry, player->GetPositionX() + distance * std::cos(angle),
+                player->GetPositionY() + distance * std::sin(angle), player->GetPositionZ(), angle, 0.0f, 0.0f, 0.0f,
+                0.0f, step.get<uint32>("duration_s", 300));
+            Require(object != nullptr, "Gameobject summon failed");
+            return;
+        }
+        uint32 constexpr FishingBobber = 35591;
+        Require(OwnedGameObjects(player, FishingBobber).empty(), "The player already owns a fishing bobber");
+        float const distance = step.get<float>("distance", 3.0f);
+        float const angle = player->GetOrientation();
+        GameObject* bobber = player->SummonGameObject(FishingBobber,
+            player->GetPositionX() + distance * std::cos(angle), player->GetPositionY() + distance * std::sin(angle),
+            player->GetPositionZ(), angle, 0.0f, 0.0f, 0.0f, 0.0f, 30);
+        Require(bobber != nullptr && bobber->GetGoType() == GAMEOBJECT_TYPE_FISHINGNODE,
+            "Fishing bobber summon failed");
+        bobber->SetLootState(GO_READY);
+        record.put("result", "bobber ready; use_gameobject 35591 runs the catch");
     }
 
     void RunPlacementAudit(Tree const& step, Tree& record)
@@ -7523,9 +9650,23 @@ private:
             Require(handled, "Console command failed: " + output);
             return;
         }
+        if (action == "arena_season")
+        {
+            if (!_arenaSeason)
+                _arenaSeason.emplace();
+
+            _arenaSeason->Set(step.get<bool>("active"));
+            return;
+        }
         if (action == "game_event")
         {
             _gameEvents.Set(step.get<uint16>("event"), step.get<bool>("active"));
+            return;
+        }
+        if (action == "ping_enabled")
+        {
+            Require(_pingConfig.has_value(), "ping_enabled needs a scenario-level ping_enabled");
+            _pingConfig->SetEnabled(step.get<bool>("enabled"));
             return;
         }
         if (action == "placement_audit")
@@ -7589,9 +9730,35 @@ private:
                 target = GetOwnedCreature(GetPlayer(step.get<std::string>("target_owner")), *ownedEntry);
                 Require(target != nullptr, "Creature cast at an owned creature needs a living creature of that entry");
             }
-            SpellCastResult result = creature->CastSpell(target, spell, TRIGGERED_FULL_MASK);
+            SpellCastResult result = creature->CastSpell(target, spell,
+                step.get<bool>("triggered", true) ? TRIGGERED_FULL_MASK : TRIGGERED_NONE);
             record.put("cast_result", uint32(result));
-            Require(result == SPELL_CAST_OK, "Creature cast failed: " + std::to_string(result));
+            _creatureCastResults[{ id, spell }] = uint32(result);
+            auto const allowedRefusal = step.get_optional<uint32>("allowed_refusal");
+            Require(result == SPELL_CAST_OK || (allowedRefusal && uint32(result) == *allowedRefusal),
+                "Creature cast failed: " + std::to_string(result));
+            return;
+        }
+        if (action == "creature_attack")
+        {
+            Creature* attacker = GetUnit(id)->ToCreature();
+            Require(attacker && attacker->IsAlive() && attacker->AI(),
+                "Creature attack needs a living fixture creature");
+            if (step.get<bool>("stop", false))
+            {
+                attacker->AttackStop();
+                attacker->SetReactState(REACT_PASSIVE);
+                record.put("attacking", false);
+                return;
+            }
+            Unit* victim = GetUnit(step.get<std::string>("target"));
+            Require(attacker->IsValidAttackTarget(victim), "Creature attack needs a valid victim");
+            attacker->SetReactState(REACT_AGGRESSIVE);
+            attacker->AI()->AttackStart(victim);
+            if (attacker->GetVictim() != victim)
+                attacker->Attack(victim, true);
+            Require(attacker->GetVictim() == victim, "Creature did not start attacking its victim");
+            record.put("attacking", true);
             return;
         }
         Player* player = GetPlayer(id);
@@ -7622,6 +9789,12 @@ private:
         if (action == "learn" || action == "unlearn" || action == "cast" || action == "cast_no_target" ||
             action == "cast_charm")
             Require(sSpellMgr->GetSpellInfo(spell) != nullptr, "Unknown spell: " + std::to_string(spell));
+        if (action == "cast" && step.get<bool>("triggered", false))
+        {
+            Unit* target = step.get_optional<std::string>("target") ? GetUnit(step.get<std::string>("target")) : player;
+            record.put("cast_result", uint32(player->CastSpell(target, spell, TRIGGERED_FULL_MASK)));
+            return;
+        }
         if (action == "set_moving")
         {
             std::string const direction = step.get<std::string>("flag", "forward");
@@ -7653,7 +9826,7 @@ private:
             float const height = step.get<float>("height");
             Require(height > 0.0f, "Fall needs a positive height");
             Require(player->IsAlive() && !player->IsGameMaster() && !player->GetCommandStatus(CHEAT_GOD) &&
-                !player->HasHoverAura() && !player->HasFeatherFallAura() && !player->HasFlyAura() &&
+                !player->HasHoverAura() && !player->HasFlyAura() &&
                 !player->IsInFlight() && !player->IsInWater() &&
                 !player->IsImmunedToDamageOrSchool(SPELL_SCHOOL_MASK_NORMAL),
                 "Fall needs a living player that a landing can hurt");
@@ -7677,11 +9850,33 @@ private:
             record.put("fall_damage_rate", sWorld->getRate(RATE_DAMAGE_FALL));
             record.put("health_lost", healthBefore - player->GetHealth());
         }
+        else if (action == "relocate" && step.get_optional<std::string>("around_owner"))
+        {
+            Creature* centre = GetOwnedCreature(GetPlayer(step.get<std::string>("around_owner")),
+                step.get<uint32>("around_entry"));
+            Require(centre != nullptr, "Relocation around an owned creature needs a living creature of that entry");
+            float const distance = step.get<float>("radius") + centre->GetCombatReach() + player->GetCombatReach() +
+                step.get<float>("edge_offset", 0.0f);
+            float const bearing = step.get<float>("bearing", 0.0f);
+            player->UpdatePosition(centre->GetPositionX() + distance * std::cos(bearing),
+                centre->GetPositionY() + distance * std::sin(bearing), centre->GetPositionZ(),
+                player->GetOrientation());
+            record.put("distance", distance);
+        }
         else if (action == "relocate")
         {
             player->UpdatePosition(player->GetPositionX() + step.get<float>("dx", 0.0f),
                 player->GetPositionY() + step.get<float>("dy", 0.0f),
                 player->GetPositionZ() + step.get<float>("dz", 0.0f), player->GetOrientation());
+        }
+        else if (action == "relocate_to_creature")
+        {
+            Creature* creature = player->FindNearestCreature(step.get<uint32>("entry"), step.get<float>("radius", 20.0f));
+            Require(creature != nullptr, "No living creature of that entry within the radius");
+            player->UpdatePosition(creature->GetPositionX(), creature->GetPositionY(), player->GetPositionZ(),
+                player->GetOrientation());
+            record.put("destination_x", creature->GetPositionX());
+            record.put("destination_y", creature->GetPositionY());
         }
         else if (action == "stop_attack")
         {
@@ -7694,7 +9889,10 @@ private:
             WorldPacket packet(CMSG_TOGGLE_PVP, 1);
             packet << enabled;
             player->GetSession()->HandleTogglePvP(packet);
-            Require(!enabled || player->IsPvP(), "Native PvP enable request did not flag the player");
+            bool const expectFlag = step.get<bool>("expect_flag", enabled);
+            Require(!enabled || player->IsPvP() == expectFlag,
+                expectFlag ? "Native PvP enable request did not flag the player" :
+                    "Native PvP enable request flagged the player");
             record.put("pvp_active", player->IsPvP());
         }
         else if (action == "group")
@@ -7715,6 +9913,8 @@ private:
             if (group->IsFull() && !group->isRaidGroup())
                 group->ConvertToRaid();
             Require(group->AddMember(member), "Could not join fixture group");
+            if (step.get<bool>("raid", false) && !group->isRaidGroup())
+                group->ConvertToRaid();
             if (auto method = step.get_optional<uint32>("loot_method"))
             {
                 group->SetLootMethod(LootMethod(*method));
@@ -7722,6 +9922,22 @@ private:
                     group->SetMasterLooterGuid(GetPlayer(*looter)->GetGUID());
                 group->SendUpdate();
             }
+        }
+        else if (action == "guild")
+        {
+            std::string const name = step.get<std::string>("name", "Chatlogguild");
+            Require(!player->GetGuildId(), "Guild fixture needs a leader without a guild");
+            Guild* guild = new Guild();
+            if (!guild->Create(player, name))
+            {
+                delete guild;
+                throw std::runtime_error("Could not create fixture guild");
+            }
+            sGuildMgr->AddGuild(guild);
+            _consoleRestores.Add("guild delete \"" + name + "\"");
+            for (auto const& member : step.get_child("members"))
+                Require(guild->AddMember(GetPlayer(member.second.get_value<std::string>())->GetGUID()),
+                    "Could not add a fixture guild member");
         }
         else if (action == "lfg_dungeon")
         {
@@ -7798,6 +10014,18 @@ private:
             record.put("dungeon", dungeon);
             record.put("entry", (*finalEncounter)->creditEntry);
         }
+        else if (action == "end_battleground")
+        {
+            Battleground* battleground = player->GetBattleground();
+            Require(battleground != nullptr && !battleground->isArena(), "end_battleground needs a battleground");
+            Require(battleground->GetStatus() == STATUS_IN_PROGRESS, "The battleground is not in progress");
+            std::string const winner = step.get<std::string>("winner");
+            Require(winner == "alliance" || winner == "horde" || winner == "draw",
+                "end_battleground winner must be alliance, horde or draw");
+            battleground->EndBattleground(winner == "alliance" ? PVP_TEAM_ALLIANCE
+                : winner == "horde" ? PVP_TEAM_HORDE : PVP_TEAM_NEUTRAL);
+            record.put("winner", winner);
+        }
         else if (action == "encounter_start")
         {
             uint32 const entry = step.get<uint32>("boss_entry");
@@ -7817,6 +10045,34 @@ private:
             Require(map != nullptr && map->IsDungeon(), "Encounter credit needs a dungeon map");
             map->UpdateEncounterState(ENCOUNTER_CREDIT_KILL_CREATURE, step.get<uint32>("entry"), nullptr);
             record.put("result", "encounter credited");
+        }
+        else if (action == "ignore")
+        {
+            Player* ignored = GetPlayer(step.get<std::string>("target"));
+            Require(ignored != player && player->GetSocial(), "Ignore fixture needs another player");
+            Require(player->GetSocial()->AddToSocialList(ignored->GetGUID(), SOCIAL_FLAG_IGNORED),
+                "Could not add the player to the ignore list");
+        }
+        else if (action == "befriend")
+        {
+            Player* friendPlayer = GetPlayer(step.get<std::string>("target"));
+            Require(friendPlayer != player && player->GetSocial(), "Befriend fixture needs another player");
+            Require(player->GetSocial()->AddToSocialList(friendPlayer->GetGUID(), SOCIAL_FLAG_FRIEND),
+                "Could not add the player to the friend list");
+        }
+        else if (action == "add_friend")
+        {
+            WorldPacket packet(CMSG_ADD_FRIEND, 32);
+            packet << _actors.at(step.get<std::string>("target")).name << std::string();
+            player->GetSession()->HandleAddFriendOpcode(packet);
+            Require(player->GetSocial()->HasFriend(GetPlayer(step.get<std::string>("target"))->GetGUID()),
+                "Add friend request did not add the player");
+        }
+        else if (action == "remove_friend")
+        {
+            WorldPacket packet(CMSG_DEL_FRIEND, 8);
+            packet << GetPlayer(step.get<std::string>("target"))->GetGUID();
+            player->GetSession()->HandleDelFriendOpcode(packet);
         }
         else if (action == "leave_group")
         {
@@ -7844,11 +10100,22 @@ private:
         }
         else if (action == "whisper")
         {
-            WorldPacket packet(CMSG_MESSAGECHAT, 64);
-            packet << uint32(CHAT_MSG_WHISPER) << step.get<uint32>("language", LANG_COMMON)
-                << step.get<std::string>("to") << step.get<std::string>("text");
-            player->GetSession()->HandleMessagechatOpcode(packet);
+            uint32 const repeat = step.get<uint32>("repeat", 1);
+            Require(repeat >= 1 && repeat <= 100, "whisper repeat must be 1 to 100");
+            for (uint32 i = 0; i < repeat; ++i)
+            {
+                WorldPacket packet(CMSG_MESSAGECHAT, 64);
+                packet << uint32(CHAT_MSG_WHISPER) << step.get<uint32>("language", LANG_COMMON)
+                    << step.get<std::string>("to") << step.get<std::string>("text");
+                player->GetSession()->HandleMessagechatOpcode(packet);
+            }
             record.put("result", "whisper sent; verify delivery with assertions");
+        }
+        else if (action == "chat_log_cleanup")
+        {
+            Require(CoAChatLog::Flush(true), "chat_log_cleanup could not write the pending rows");
+            CoAChatLog::Cleanup(uint32(GameTime::GetGameTime().count()) + step.get<uint32>("days_ahead") * DAY,
+                !step.get<bool>("background", false));
         }
         else if (action == "addon_message")
         {
@@ -7865,8 +10132,11 @@ private:
             WorldPacket packet(CMSG_REPOP_REQUEST, 1);
             packet << uint8(0);
             player->GetSession()->HandleRepopRequestOpcode(packet);
-            Require(player->IsAlive() || player->HasPlayerFlag(PLAYER_FLAGS_GHOST),
-                "Native release request left the body unreleased");
+            if (step.get<bool>("refused", false))
+                Require(!player->IsAlive() && !player->HasPlayerFlag(PLAYER_FLAGS_GHOST), "Release was not refused");
+            else
+                Require(player->IsAlive() || player->HasPlayerFlag(PLAYER_FLAGS_GHOST),
+                    "Native release request left the body unreleased");
         }
         else if (action == "command")
         {
@@ -7992,7 +10262,11 @@ private:
                 player->GetSession()->HandleOpenItemOpcode(request);
         }
         else if (action == "set_phase")
-            player->SetPhaseMask(step.get<uint32>("value", _phase), true);
+        {
+            uint32 const newPhase = step.get<uint32>("value", _phase);
+            UnownedFixtureSummons::TrackPhase(_phase, newPhase);
+            player->SetPhaseMask(newPhase, true);
+        }
         else if (action == "wallet_currency_award")
         {
             uint32 const currency = step.get<uint32>("item");
@@ -8147,6 +10421,8 @@ private:
                 != step.get<bool>("refused", false), "Native wallet Vanity purchase outcome mismatch");
         else if (action == "set_money")
             player->SetMoney(step.get<uint32>("value"));
+        else if (action == "set_honor")
+            player->SetHonorPoints(step.get<uint32>("value"));
         else if (action == "add_at_login_flag")
         {
             uint32 const flag = step.get<uint32>("id");
@@ -8163,15 +10439,20 @@ private:
             if (auto ownerId = step.get_optional<std::string>("owner"))
                 owner = GetPlayer(*ownerId)->GetGUID();
             std::list<GameObject*> objects;
-            player->GetGameObjectListWithEntryInGrid(objects, step.get<uint32>("entry"), 20.0f);
+            if (auto listed = step.get_child_optional("entries"))
+                for (auto const& [key, entry] : *listed)
+                    player->GetGameObjectListWithEntryInGrid(objects, entry.get_value<uint32>(), 20.0f);
+            else
+                player->GetGameObjectListWithEntryInGrid(objects, step.get<uint32>("entry"), 20.0f);
             objects.remove_if([player, owner](GameObject* object)
             {
                 return !object->IsInWorld() || !player->InSamePhase(object) ||
                     (!owner.IsEmpty() && object->GetOwnerGUID() != owner);
             });
-            Require(objects.size() == 1, "Nearby gameobject use needs exactly one object");
+            GameObject* chosen = ChosenGameObject(player, objects, step.get<bool>("nearest", false),
+                "Nearby gameobject use needs exactly one object");
             WorldPacket packet(CMSG_GAMEOBJ_USE, 8);
-            packet << objects.front()->GetGUID();
+            packet << chosen->GetGUID();
             if (sScriptMgr->CanPacketReceive(player->GetSession(), packet))
                 player->GetSession()->HandleGameObjectUseOpcode(packet);
         }
@@ -8197,7 +10478,8 @@ private:
         else if (action == "attack_nearby" || action == "loot_nearby")
         {
             std::list<Creature*> creatures;
-            player->GetCreatureListWithEntryInGrid(creatures, step.get<uint32>("entry"), 40.0f);
+            player->GetCreatureListWithEntryInGrid(creatures, step.get<uint32>("entry"),
+                step.get<float>("radius", 40.0f));
             size_t found = creatures.size();
             creatures.remove_if([player, &action](Creature* creature)
             {
@@ -8221,10 +10503,16 @@ private:
                 Require(player->IsValidAttackTarget(creatures.front()), "Invalid melee attack target");
                 if (step.get<bool>("kill", false))
                 {
-                    Unit::DealDamage(player, creatures.front(), creatures.front()->GetMaxHealth() * 100u, nullptr, DIRECT_DAMAGE,
-                        SPELL_SCHOOL_MASK_NORMAL);
-                    Require(!creatures.front()->IsAlive(),
-                        "Killing blow did not kill, health left " + std::to_string(creatures.front()->GetHealth()));
+                    if (!step.get<bool>("all", false))
+                        creatures.resize(1);
+                    for (Creature* creature : creatures)
+                    {
+                        Require(player->IsValidAttackTarget(creature), "Invalid melee attack target");
+                        Unit::DealDamage(player, creature, creature->GetMaxHealth() * 100u, nullptr, DIRECT_DAMAGE,
+                            SPELL_SCHOOL_MASK_NORMAL);
+                        Require(!creature->IsAlive(),
+                            "Killing blow did not kill, health left " + std::to_string(creature->GetHealth()));
+                    }
                 }
                 else if (auto damagePct = step.get_optional<int32>("damage_pct"))
                 {
@@ -8309,6 +10597,21 @@ private:
             if (sScriptMgr->CanPacketReceive(player->GetSession(), packet))
                 player->GetSession()->HandleLootRoll(packet);
         }
+        else if (action == "start_group_loot")
+        {
+            Group* group = player->GetGroup();
+            Require(group != nullptr, "Group loot fixture requires a group");
+            Unit* target = GetUnit(step.get<std::string>("target"));
+            Creature* creature = target->ToCreature();
+            Require(creature != nullptr && !creature->IsAlive(), "Group loot fixture requires a dead creature");
+            uint32 const entry = step.get<uint32>("item");
+            creature->loot.clear();
+            creature->loot.lootOwnerGUID = player->GetGUID();
+            creature->loot.AddItem(LootStoreItem(entry, 0, 100.0f, false, LOOT_MODE_DEFAULT, 0, 1, 1));
+            creature->loot.gold = step.get<uint32>("money", 0);
+            creature->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+            group->GroupLoot(&creature->loot, creature);
+        }
         else if (action == "send_mail")
         {
             Player* recipient = GetPlayer(step.get<std::string>("target"));
@@ -8342,19 +10645,60 @@ private:
         {
             Item* container = player->GetItemByGuid(player->GetLootGUID());
             Require(container && !container->loot.items.empty(), "No open item loot");
-            LootItem const& loot = container->loot.items.front();
-            Require(!loot.is_looted && loot.count, "First loot slot is unavailable");
-            uint32 entry = loot.itemid;
-            uint32 expected = loot.count;
-            uint32 before = player->GetItemCount(entry);
-            WorldPacket request(CMSG_AUTOSTORE_LOOT_ITEM, 1);
-            request << uint8(0);
-            player->GetSession()->HandleAutostoreLootItemOpcode(request);
-            uint32 after = player->GetItemCount(entry);
-            Require(after == before + expected, "Loot did not reach the player's inventory");
-            _actors.at(id).lootReceived = after - before;
-            record.put("item", entry);
-            record.put("received", after - before);
+            if (step.get<bool>("all", false))
+            {
+                uint32 collected = 0;
+                uint32 received = 0;
+                for (uint8 slot = 0; slot < container->loot.items.size(); ++slot)
+                {
+                    LootItem const& loot = container->loot.items[slot];
+                    bool looted = loot.is_looted;
+                    for (QuestItemMap const* map : { &container->loot.GetPlayerFFAItems(),
+                        &container->loot.GetPlayerNonQuestNonFFAConditionalItems() })
+                        if (auto own = map->find(player->GetGUID()); own != map->end())
+                            for (QuestItem const& item : *own->second)
+                                if (item.index == slot)
+                                    looted = item.is_looted;
+                    if (looted || !loot.count || !loot.AllowedForPlayer(player, container->GetGUID()))
+                        continue;
+                    uint32 const entry = loot.itemid;
+                    uint32 const expected = loot.count;
+                    ItemPosCountVec dest;
+                    if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, entry, expected) ==
+                        EQUIP_ERR_CANT_CARRY_MORE_OF_THIS)
+                        continue;
+                    uint32 const before = player->GetItemCount(entry);
+                    WorldPacket request(CMSG_AUTOSTORE_LOOT_ITEM, 1);
+                    request << slot;
+                    player->GetSession()->HandleAutostoreLootItemOpcode(request);
+                    Require(player->GetItemCount(entry) == before + expected, "Loot did not reach the player's inventory");
+                    received += expected;
+                    ++collected;
+                    container = player->GetItemByGuid(player->GetLootGUID());
+                    if (!container)
+                        break;
+                }
+                Require(collected > 0, "No loot slot was available");
+                _actors.at(id).lootReceived = received;
+                record.put("collected", collected);
+                record.put("received", received);
+            }
+            else
+            {
+                LootItem const& loot = container->loot.items.front();
+                Require(!loot.is_looted && loot.count, "First loot slot is unavailable");
+                uint32 entry = loot.itemid;
+                uint32 expected = loot.count;
+                uint32 before = player->GetItemCount(entry);
+                WorldPacket request(CMSG_AUTOSTORE_LOOT_ITEM, 1);
+                request << uint8(0);
+                player->GetSession()->HandleAutostoreLootItemOpcode(request);
+                uint32 after = player->GetItemCount(entry);
+                Require(after == before + expected, "Loot did not reach the player's inventory");
+                _actors.at(id).lootReceived = after - before;
+                record.put("item", entry);
+                record.put("received", after - before);
+            }
         }
         else if (action == "area_trigger")
         {
@@ -8392,41 +10736,10 @@ private:
             packet << guid;
             player->GetSession()->HandleBankerActivateOpcode(packet);
         }
-        else if (action == "personal_bank_open" || action == "personal_bank_swap")
-        {
-            GameObject* vault = player->FindNearestGameObject(step.get<uint32>("entry"), 20.0f);
-            Require(vault != nullptr, "No bank object of that entry within 20 yards");
-            if (action == "personal_bank_open")
-            {
-                WorldPacket packet(CMSG_GUILD_BANKER_ACTIVATE, 9);
-                packet << vault->GetGUID() << uint8(1);
-                sScriptMgr->CanPacketReceive(player->GetSession(), packet);
-            }
-            else
-            {
-                uint8 const bankSlot = uint8(step.get<uint32>("slot", 0));
-                int32 const count = step.get<int32>("count", 0);
-                std::string const direction = step.get<std::string>("direction");
-                Require(direction == "deposit" || direction == "withdraw",
-                        "Personal bank swap direction must be deposit or withdraw");
-                WorldPacket packet(CMSG_GUILD_BANK_SWAP_ITEMS, 32);
-                packet << vault->GetGUID() << uint8(0) << uint8(0) << bankSlot;
-                if (direction == "deposit")
-                {
-                    Item* item = player->GetItemByEntry(step.get<uint32>("item"));
-                    Require(item != nullptr, "The player carries no item of that entry");
-                    packet << uint32(item->GetEntry()) << uint8(0) << uint8(item->GetBagSlot())
-                           << uint8(item->GetSlot()) << uint8(0) << count;
-                }
-                else if (auto inventorySlot = step.get_optional<uint8>("inventory_slot"))
-                    packet << uint32(0) << uint8(0) << uint8(INVENTORY_SLOT_BAG_0)
-                           << *inventorySlot << uint8(1) << count;
-                else
-                    packet << uint32(0) << uint8(1) << int32(0) << uint8(0) << count;
-                sScriptMgr->CanPacketReceive(player->GetSession(), packet);
-            }
-            record.put("result", "submitted; verify the answer with assertions");
-        }
+        else if (action == "personal_bank_store_money" || action == "personal_bank_refund" ||
+                 action == "personal_bank_open" || action == "personal_bank_swap" ||
+                 action == "personal_bank_deposit_money" || action == "personal_bank_buy_tab")
+            RunPersonalBankStep(action, player, step, record);
         else if (action == "binder_activate")
         {
             Unit* innkeeper = nullptr;
@@ -8445,19 +10758,26 @@ private:
         else if (action == "system_mail")
         {
             std::string const kind = step.get<std::string>("kind");
-            Require(kind == "postmaster" || kind == "reward" || kind == "server",
-                    "system_mail kind must be postmaster, reward or server");
+            Require(kind == "postmaster" || kind == "reward" || kind == "recovery" || kind == "refund"
+                        || kind == "server" || kind == "self",
+                    "system_mail kind must be postmaster, reward, recovery, refund, server or self");
             Item* item = Item::CreateItem(step.get<uint32>("item"), 1, player);
             Require(item != nullptr, "system_mail could not create the item");
             CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
             item->SaveToDB(trans);
             MailSender const sender = kind == "postmaster" ? MailSender(MAIL_CREATURE, 34337)
+                                    : kind == "self"       ? MailSender(player)
                                                            : MailSender(MAIL_NORMAL, 0, MAIL_STATIONERY_GM);
-            std::string const subject = kind == "reward" ? RECRUIT_A_FRIEND_REWARD_MAIL_SUBJECT : "System mail";
+            std::string const subject = kind == "reward" ? RECRUIT_A_FRIEND_REWARD_MAIL_SUBJECT
+                : kind == "recovery"                     ? ITEM_RECOVERY_MAIL_SUBJECT
+                : kind == "refund"                       ? WORLDFORGED_REFUND_MAIL_SUBJECT
+                                                         : "System mail";
             MailDraft(subject, "Sent by the gameplay test.").AddItem(item)
                 .SendMailTo(trans, MailReceiver(player, player->GetGUID().GetCounter()), sender);
             CharacterDatabase.CommitTransaction(trans);
         }
+        else if (action == "forget_vanity")
+            AscensionVanityOwnership::ForgetItemForTest(player, step.get<uint32>("item"));
         else if (action == "destroy_item")
         {
             Item* item = player->GetItemByEntry(step.get<uint32>("item"));
@@ -8468,6 +10788,16 @@ private:
             WorldPackets::Item::DestroyItem request(std::move(packet));
             request.Read();
             player->GetSession()->HandleDestroyItemOpcode(request);
+        }
+        else if (action == "economy_log_cleanup")
+            CoAEconomyLog::Cleanup(uint32(GameTime::GetGameTime().count()) + step.get<uint32>("days_ahead") * DAY,
+                !step.get<bool>("background", false));
+        else if (action == "economy_log_keep_days")
+        {
+            uint32 const previous = CoAEconomyLog::SetKeepDays(step.get<uint32>("days"),
+                uint32(GameTime::GetGameTime().count()));
+            if (!_economyLogKeepDays)
+                _economyLogKeepDays.emplace(previous);
         }
         else if (action == "start_challenge")
         {
@@ -8702,13 +11032,23 @@ private:
                 ? player->GetMap()->SummonCreature(step.get<uint32>("entry"), position)
                 : player->SummonCreature(step.get<uint32>("entry"), position, TEMPSUMMON_MANUAL_DESPAWN);
             Require(creature != nullptr, "Could not summon creature: " + id);
+            _targets.emplace(id, Target{ creature->GetMapId(), creature->GetInstanceId(), creature->GetGUID() });
             creature->SetPhaseMask(player->GetPhaseMask(), true);
             if (auto aiAction = step.get_optional<int32>("ai_action"))
             {
                 Require(creature->AI() != nullptr, "Summoned creature has no AI for its action");
                 creature->AI()->DoAction(*aiAction);
             }
-            _targets.emplace(id, Target{ creature->GetMapId(), creature->GetInstanceId(), creature->GetGUID() });
+            record.put("result", creature->GetCreatureTemplate()->Entry);
+        }
+        else if (action == "bind_nearby")
+        {
+            std::string id = step.get<std::string>("as");
+            Require(!_actors.count(id) && !_targets.count(id), "Duplicate actor id");
+            Creature* creature = player->FindNearestCreature(step.get<uint32>("entry"),
+                step.get<float>("radius", 60.0f), true);
+            Require(creature != nullptr, "Could not find nearby creature: " + id);
+            _targets.emplace(id, Target{ creature->GetMapId(), creature->GetInstanceId(), creature->GetGUID(), true });
             record.put("result", creature->GetCreatureTemplate()->Entry);
         }
         else if (action == "pet_stance")
@@ -8749,6 +11089,7 @@ private:
             Actor& actor = _actors.at(step.get<std::string>("actor"));
             std::unique_ptr<WorldSession> previous = std::move(actor.session);
             CreateSession(actor);
+            actor.worldStates.clear();
             previous->SetPlayer(nullptr);
             actor.session->SetPlayer(player);
             player->SetSession(actor.session.get());
@@ -8786,18 +11127,24 @@ private:
                 Aura* aura = recipient->GetAura(spell, casterGuid);
                 if (!aura)
                     aura = auraCaster->AddAura(spell, recipient);
-                Require(aura != nullptr, "Could not apply fixture aura");
-                aura->SetStackAmount(uint8(stacks));
-                if (aura->GetMaxDuration() == 0)
+                bool const refusable = step.get<bool>("refusable", false);
+                if (refusable)
+                    record.put("applied", aura != nullptr);
+                Require(aura != nullptr || refusable, "Could not apply fixture aura");
+                if (aura)
                 {
-                    aura->SetMaxDuration(60000);
-                    aura->SetDuration(60000);
-                }
-                if (auto amount = step.get_optional<int32>("amount"))
-                {
-                    AuraEffect* effect = aura->GetEffect(uint8(step.get<uint32>("effect", EFFECT_0)));
-                    Require(effect != nullptr, "Fixture aura has no such effect");
-                    effect->ChangeAmount(*amount);
+                    aura->SetStackAmount(uint8(stacks));
+                    if (aura->GetMaxDuration() == 0)
+                    {
+                        aura->SetMaxDuration(60000);
+                        aura->SetDuration(60000);
+                    }
+                    if (auto amount = step.get_optional<int32>("amount"))
+                    {
+                        AuraEffect* effect = aura->GetEffect(uint8(step.get<uint32>("effect", EFFECT_0)));
+                        Require(effect != nullptr, "Fixture aura has no such effect");
+                        effect->ChangeAmount(*amount);
+                    }
                 }
             }
         }
@@ -8852,11 +11199,29 @@ private:
         {
             Pet* pet = player->GetPet();
             Require(pet != nullptr, "Pet autocast request needs a current pet");
-            WorldPacket packet(CMSG_PET_SPELL_AUTOCAST, 13);
-            packet << pet->GetGUID() << spell << step.get<bool>("enabled");
-            WorldPackets::Pet::PetSpellAutocast request(std::move(packet));
-            request.Read();
-            player->GetSession()->HandlePetSpellAutocastOpcode(request);
+            bool const enabled = step.get<bool>("enabled");
+            if (step.get<std::string>("via", "autocast") == "set_action")
+            {
+                CharmInfo* charmInfo = pet->GetCharmInfo();
+                Require(charmInfo != nullptr, "Pet action bar request needs charm info");
+                uint32 slot = MAX_UNIT_ACTION_BAR_INDEX;
+                for (uint32 index = 0; index < MAX_UNIT_ACTION_BAR_INDEX; ++index)
+                    if (charmInfo->GetActionBarEntry(index)->GetAction() == spell)
+                        slot = index;
+                Require(slot < MAX_UNIT_ACTION_BAR_INDEX, "Pet action bar does not hold the spell");
+                WorldPacket packet(CMSG_PET_SET_ACTION, 16);
+                packet << pet->GetGUID() << slot
+                       << uint32(MAKE_UNIT_ACTION_BUTTON(spell, enabled ? ACT_ENABLED : ACT_DISABLED));
+                player->GetSession()->HandlePetSetAction(packet);
+            }
+            else
+            {
+                WorldPacket packet(CMSG_PET_SPELL_AUTOCAST, 13);
+                packet << pet->GetGUID() << spell << enabled;
+                WorldPackets::Pet::PetSpellAutocast request(std::move(packet));
+                request.Read();
+                player->GetSession()->HandlePetSpellAutocastOpcode(request);
+            }
         }
         else if (action == "trainer_buy")
         {
@@ -8905,7 +11270,8 @@ private:
             }
             if (auto ownedEntry = step.get_optional<uint32>("target_owned_entry"))
             {
-                target = GetOwnedCreature(player, *ownedEntry);
+                auto const targetOwner = step.get_optional<std::string>("target_owner");
+                target = GetOwnedCreature(targetOwner ? GetPlayer(*targetOwner) : player, *ownedEntry);
                 Require(target != nullptr, "Cast at an owned creature needs a living creature of that entry");
             }
             if (auto targetItem = step.get_optional<uint32>("target_item"))
@@ -8925,6 +11291,15 @@ private:
             if (auto destination = step.get_child_optional("destination"))
                 targets.SetDst(destination->get<float>("x"), destination->get<float>("y"),
                     destination->get<float>("z"), caster->GetOrientation());
+            else if (auto anchor = step.get_optional<std::string>("destination_unit"))
+            {
+                Unit const* unit = GetUnit(*anchor);
+                targets.SetDst(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(),
+                    caster->GetOrientation());
+                record.put("destination_x", unit->GetPositionX());
+                record.put("destination_y", unit->GetPositionY());
+            }
+            auto const trajectory = step.get_child_optional("trajectory");
             record.put("spell_active", caster->IsPlayer() ? caster->ToPlayer()->HasActiveSpell(spell) :
                 caster->HasSpell(spell));
             record.put("line_of_sight", caster->IsWithinLOSInMap(target));
@@ -8940,7 +11315,7 @@ private:
             {
                 if (action == "cast_charm")
                     packet << caster->GetGUID();
-                packet << uint8(++_castCount) << spell << uint8(0);
+                packet << uint8(++_castCount) << spell << uint8(trajectory ? 0x02 : 0);
             }
             else
             {
@@ -8950,8 +11325,21 @@ private:
                 packet << item->GetGUID() << uint32(0) << uint8(0);
             }
             targets.Write(packet);
+            if (trajectory && action != "use_item")
+                packet << trajectory->get<float>("elevation") << trajectory->get<float>("speed") << uint8(0);
             if (action == "cast" || action == "cast_no_target")
+            {
+                Actor& actor = _actors.at(step.get<std::string>("actor"));
+                actor.clientReadyAtAttempt[spell] = ClientCooldownReady(actor, spell, GameNowMs());
+                if (step.get<bool>("ignore_gcd", false))
+                {
+                    SpellInfo const* gcdInfo = sSpellMgr->GetSpellInfo(spell);
+                    Require(gcdInfo != nullptr, "ignore_gcd needs a known spell");
+                    player->GetGlobalCooldownMgr().CancelGlobalCooldown(gcdInfo);
+                    record.put("gcd_ignored", true);
+                }
                 player->GetSession()->HandleCastSpellOpcode(packet);
+            }
             else if (action == "cast_charm")
                 player->GetSession()->HandlePetCastSpellOpcode(packet);
             else
@@ -8960,24 +11348,20 @@ private:
         }
         else if (action == "use_gameobject")
         {
-            std::list<GameObject*> objects = OwnedGameObjects(player, step.get<uint32>("entry"));
-            Require(objects.size() == 1, "Gameobject use needs exactly one owned object");
+            Player* owner = player;
+            if (auto id = step.get_optional<std::string>("owner"))
+                owner = GetPlayer(*id);
+            std::list<GameObject*> objects = OwnedGameObjects(owner, step.get<uint32>("entry"));
+            GameObject* chosen = ChosenGameObject(player, objects, step.get<bool>("nearest", false),
+                "Gameobject use needs exactly one owned object");
             WorldPacket packet(CMSG_GAMEOBJ_USE, 8);
-            packet << objects.front()->GetGUID();
+            packet << chosen->GetGUID();
+            ScopedFishingPoolCapture capture(_fishingPools);
             player->GetSession()->HandleGameObjectUseOpcode(packet);
             record.put("result", "submitted; verify effects with assertions");
         }
-        else if (action == "summon_gameobject")
-        {
-            uint32 const entry = step.get<uint32>("entry");
-            Require(OwnedGameObjects(player, entry).empty(), "The player already owns this gameobject");
-            float const distance = step.get<float>("distance", 2.0f);
-            float const angle = player->GetOrientation();
-            GameObject* object = player->SummonGameObject(entry, player->GetPositionX() + distance * std::cos(angle),
-                player->GetPositionY() + distance * std::sin(angle), player->GetPositionZ(), angle, 0.0f, 0.0f, 0.0f,
-                0.0f, step.get<uint32>("duration_s", 300));
-            Require(object != nullptr, "Gameobject summon failed");
-        }
+        else if (action == "summon_gameobject" || action == "hook_fish")
+            RunSummonGameObjectStep(action, player, step, record);
         else if (action == "loot_gameobject")
         {
             std::list<GameObject*> objects = OwnedGameObjects(player, step.get<uint32>("entry"));
@@ -8986,8 +11370,8 @@ private:
             player->SendLoot(objects.front()->GetGUID(), LOOT_SKINNING);
             Require(player->GetLootGUID() == objects.front()->GetGUID(), "The chest did not open its loot");
         }
-        else if (action == "add_item")
-            Require(player->AddItem(step.get<uint32>("item"), step.get<uint32>("count", 1)), "Item grant failed");
+        else if (action == "add_item" || action == "add_bank_item")
+            AddFixtureItem(action, player, step);
         else if (action == "set_item_random_property")
         {
             Item* item = player->GetItemByEntry(step.get<uint32>("item"));
@@ -9095,6 +11479,13 @@ private:
             Require(sSpellMgr->GetSpellInfo(spell) != nullptr, "Unknown cooldown fixture spell");
             player->RemoveSpellCooldown(spell, true);
         }
+        else if (action == "clear_diminishing")
+        {
+            Unit* target = player;
+            if (auto id = step.get_optional<std::string>("target"))
+                target = GetUnit(*id);
+            target->ClearDiminishings();
+        }
         else if (action == "restore_charges")
         {
             uint32 spell = step.get<uint32>("spell");
@@ -9129,6 +11520,35 @@ private:
             float dodge = step.get<float>("dodge", 0.0f);
             float parry = step.get<float>("parry", 0.0f);
             target->ToPlayer()->SetRealDodgeParryForTest(dodge, parry);
+            if (auto block = step.get_optional<float>("block"))
+            {
+                Player* blocker = target->ToPlayer();
+                Require(*block >= 0.0f && *block <= 100.0f, "Block fixture is a percent from 0 to 100");
+                int32& applied = _blockRatingFixtures[blocker->GetGUID()];
+                if (applied)
+                    blocker->ApplyRatingMod(CR_BLOCK, applied, false);
+                applied = 0;
+                float const multiplier = blocker->GetRatingMultiplier(CR_BLOCK);
+                Require(multiplier > 0.0f, "Block fixture needs a block rating multiplier");
+                applied = int32(std::ceil((*block - blocker->GetFloatValue(PLAYER_BLOCK_PERCENTAGE)) / multiplier));
+                if (applied)
+                    blocker->ApplyRatingMod(CR_BLOCK, applied, true);
+                bool const reached = blocker->GetUnitBlockChance() + 0.001f >= *block;
+                if (!reached && applied)
+                {
+                    blocker->ApplyRatingMod(CR_BLOCK, applied, false);
+                    applied = 0;
+                }
+                record.put("block_rating", applied);
+                record.put("block_chance", blocker->GetUnitBlockChance());
+                if (step.get<bool>("rejected", false))
+                {
+                    Require(!reached, "Block fixture was accepted");
+                    record.put("result", "rejected");
+                }
+                else
+                    Require(reached, "Block fixture needs an equipped, unbroken shield and an unclamped block chance");
+            }
         }
         else if (action == "set_health_pct")
         {
@@ -9170,6 +11590,8 @@ private:
                 target = player->GetPet();
                 Require(target != nullptr, "Power fixture needs a current pet");
             }
+            if (auto id = step.get_optional<std::string>("target"))
+                target = GetUnit(*id);
             uint32 power = step.get<uint32>("power", POWER_MANA);
             Require(power < MAX_POWERS, "Invalid power index");
             uint32 value = step.get<uint32>("value");
@@ -9221,7 +11643,10 @@ private:
             float z = step.get<float>("z");
             float o = step.get<float>("o", 0.0f);
             Require(sMapStore.LookupEntry(map) != nullptr, "Unknown map to teleport to");
-            player->TeleportTo(map, x, y, z, o, step.get<bool>("ignore_access", false) ? TELE_TO_GM_MODE : 0);
+            uint32 options = step.get<bool>("ignore_access", false) ? TELE_TO_GM_MODE : 0;
+            if (step.get<bool>("keep_combat", false))
+                options |= TELE_TO_NOT_LEAVE_COMBAT;
+            player->TeleportTo(map, x, y, z, o, options);
             record.put("result", "teleport sent");
         }
         else if (action == "teleport_to_spawn")
@@ -9403,6 +11828,9 @@ private:
         ++_nextStep;
         ++_completed;
         _stepStarted = false;
+        _untilAuraAttempts = 0;
+        _swingWaitStarted = false;
+        _swingStartCount = 0;
         _talentRequestSent = false;
         _characterQueueMarked = false;
         _characterQueueReached = false;
@@ -9410,14 +11838,19 @@ private:
         _relogSave.reset();
     }
 
+    std::vector<FishingPoolSpawn> _fishingPools;
     bool _relogging = false;
     std::optional<TransactionCallback> _relogSave;
     bool _targetsCreated = false;
     bool _stepStarted = false;
-    bool _talentRequestSent = false;
-    uint32 _talentResultsBefore = 0;
+    bool _stepWaiting = false;
+    uint64 _stepWindow = 0;
+    uint32 _untilAuraAttempts = 0;
     bool _swingWaitStarted = false;
     uint32 _swingStartCount = 0;
+    std::unordered_map<ObjectGuid, int32> _blockRatingFixtures;
+    bool _talentRequestSent = false;
+    uint32 _talentResultsBefore = 0;
     bool _characterQueueMarked = false;
     bool _characterQueueReached = false;
     bool _measured = false;
@@ -9446,14 +11879,32 @@ private:
     std::map<std::string, Actor> _actors;
     std::map<std::string, Target> _targets;
     std::map<std::string, double> _snapshots;
+    std::map<std::pair<std::string, uint32>, uint32> _creatureCastResults;
     std::optional<Target> _encounterBoss;
     QueryCallbackProcessor _queries;
     std::optional<CreatureScaling::TestOverride> _creatureScaling;
+    std::optional<DungeonTuning::TestOverride> _dungeonDifficulty;
+    std::optional<DungeonSpellDamage::TestOverride> _dungeonTrashCaps;
     std::optional<PtrCharacterCopy::TestOverride> _ptrCharacterCopy;
     std::optional<AscensionVanityOwnership::TestOverride> _vanityOwnership;
     std::optional<TwoSideConfig> _twoSide;
+    std::optional<ChatLogConfig> _chatLog;
+    std::optional<AscensionPingConfig::TestOverride> _pingConfig;
+    std::optional<BattlegroundKillXpConfig> _battlegroundKillXp;
+    std::optional<HighRiskMaterialsGuaranteedConfig> _highRiskMaterialsGuaranteed;
+    std::optional<ToggleXpDisabledConfig> _toggleXpDisabled;
+    std::optional<FishingEventsConfig> _fishingEvents;
+    std::optional<BattlegroundRankCatchUpConfig> _battlegroundRankCatchUp;
+    std::optional<BattlegroundClassTuningLiftConfig> _battlegroundClassTuningLift;
+    std::optional<ClassTuningOverridesConfig> _classTuningOverrides;
+    std::optional<BattlegroundStatTermParityConfig> _battlegroundStatTermParity;
     std::optional<QuestLogSizeConfig> _questLogSize;
+    std::optional<MaxPlayerLevelConfig> _maxPlayerLevel;
+    std::optional<LfgMailItemOnFullInventoryConfig> _lfgMailItemOnFullInventory;
+    std::optional<EconomyLogConfig> _economyLog;
+    std::optional<EconomyLogKeepDays> _economyLogKeepDays;
     GameEventStates _gameEvents;
+    std::optional<ArenaSeasonOverride> _arenaSeason;
     ConsoleRestores _consoleRestores;
     std::optional<PlacementAuditTotals> _placementAudit;
 };
@@ -9509,6 +11960,7 @@ public:
             return;
 
         _enabled = true;
+        StartupMaxPlayerLevel();
         _started = Clock::now();
         ProcCounter::Begin();
         AuraApplyCounter::Begin();
@@ -10192,7 +12644,7 @@ public:
             return;
         if (info)
         {
-            ProcCounter::RecordCast(caster, info->Id);
+            ProcCounter::RecordCast(caster, info->Id, spell->IsTriggered());
             TimelineRecorder::Record(caster, { 0, CoAGameplay::TimelineEventKind::Cast, caster->GetGUID(),
                 spell->m_targets.GetUnitTargetGUID(), CreatureEntry(caster), info->Id, 0 });
         }
@@ -10205,8 +12657,8 @@ class CoAGameplayTestTimelineUnits final : public UnitScript
 {
 public:
     CoAGameplayTestTimelineUnits() : UnitScript("CoAGameplayTestTimelineUnits", true, { UNITHOOK_ON_AURA_APPLY,
-        UNITHOOK_ON_AURA_REMOVE, UNITHOOK_ON_UNIT_DEATH, UNITHOOK_ON_UNIT_ENTER_COMBAT,
-        UNITHOOK_ON_UNIT_ENTER_EVADE_MODE }) { }
+        UNITHOOK_ON_AURA_REMOVE, UNITHOOK_ON_AURA_STACK_AMOUNT_CHANGE, UNITHOOK_ON_UNIT_DEATH,
+        UNITHOOK_ON_UNIT_ENTER_COMBAT, UNITHOOK_ON_UNIT_ENTER_EVADE_MODE }) { }
 
     void OnAuraApply(Unit* unit, Aura* aura) override
     {
@@ -10228,6 +12680,15 @@ public:
         Aura const* aura = application->GetBase();
         TimelineRecorder::Record(unit, { 0, CoAGameplay::TimelineEventKind::AuraRemoved, aura->GetCasterGUID(),
             unit->GetGUID(), CreatureEntry(aura->GetCaster()), aura->GetId(), uint32(mode) });
+    }
+
+    void OnAuraStackAmountChange(Unit* unit, Aura* aura, uint8 oldStackAmount) override
+    {
+        if (!TimelineRecorder::Active() || !unit || !aura)
+            return;
+        TimelineRecorder::Record(unit, { 0, CoAGameplay::TimelineEventKind::AuraStack, aura->GetCasterGUID(),
+            unit->GetGUID(), CreatureEntry(aura->GetCaster()), aura->GetId(), aura->GetStackAmount(),
+            oldStackAmount });
     }
 
     void OnUnitDeath(Unit* unit, Unit*) override
@@ -10262,6 +12723,7 @@ public:
     void OnCreatureAddWorld(Creature* creature) override
     {
         SummonCounter::Record(creature);
+        UnownedFixtureSummons::Record(creature);
         if (creature)
             TimelineRecorder::Record(creature, { 0, CoAGameplay::TimelineEventKind::Spawn, creature->GetGUID(),
                 ObjectGuid::Empty, creature->GetEntry(), 0, 0 });
@@ -10281,6 +12743,12 @@ public:
                 ObjectGuid::Empty, 0, 0, uint32(newState) });
     }
 };
+}
+
+void CoAFishingEvents::TrackPoolForGameplayTest(GameObject const& pool)
+{
+    if (CapturedFishingPools)
+        CapturedFishingPools->emplace_back(pool.GetMapId(), pool.GetInstanceId(), pool.GetGUID());
 }
 
 void AddCoAGameplayTestScripts()

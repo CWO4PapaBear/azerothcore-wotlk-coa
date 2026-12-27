@@ -15,6 +15,7 @@ namespace Area52Build { struct Enchant; }
 
 class Unit;
 class Spell;
+class Aura;
 
 namespace AscensionMysticEnchant
 {
@@ -46,6 +47,7 @@ bool ResolveNative(std::uint32_t spell, std::map<std::uint32_t, SpellNode> const
 bool CollectionLoaded(Player* player);
 void RefreshEquipped(Player* player);
 bool DraftEquipmentReady(Player* player);
+bool ValidFeaturedEnchantLayout(std::vector<Area52Build::Enchant> const& enchants);
 bool CanApplyDraftEnchants(Player* player, std::vector<Area52Build::Enchant> const& enchants);
 bool ApplyDraftEnchants(Player* player, std::vector<Area52Build::Enchant> const& enchants);
 bool ClearDraftEnchants(Player* player);
@@ -59,6 +61,11 @@ void RefreshEpicReplacements(Player* player);
 bool HasGlacialLight(Unit const* target);
 void ConsumeGlacialLightFingersForCast(Spell* spell);
 bool GrantsActive(Player const* player, std::uint32_t enchant);
+bool BeastAndBladePet(Unit const* unit);
+void BeastAndBladeComboSpent(Spell* spell, std::uint32_t points);
+void BeastAndBladeCaptureAura(Spell* spell, Aura* aura);
+std::uint32_t BeastAndBladePeriodicBonus(Aura const* aura, Unit const* target, std::uint32_t damage);
+void BeastAndBladePeriodicHit(Aura const* aura, Unit* caster, std::uint32_t damage);
 void SetGrantedSpell(Player* player, std::uint32_t enchant, std::uint32_t spell, bool enabled, bool announce = true);
 using Slots = std::array<std::uint32_t, 17>;
 

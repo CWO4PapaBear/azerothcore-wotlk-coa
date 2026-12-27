@@ -1,4 +1,5 @@
 #include "Area52CreationPreview.h"
+#include "AscensionMysticEnchantCatalog.h"
 #include "Area52FeaturedCatalogEvents.h"
 #include "AsyncCallbackProcessor.h"
 #include "Log.h"
@@ -22,6 +23,7 @@
 #include "ScriptMgr.h"
 #include "SpellMgr.h"
 #include "WorldPacket.h"
+#include "World.h"
 #include "WorldSession.h"
 #include <algorithm>
 #include <atomic>
@@ -118,6 +120,10 @@ void SendFeaturedOwnershipCapability(WorldSession* session)
     variants << uint32(1999798) << uint32(3) << uint32(0) << uint32(0);
     variants << "AREA52_FEATURED_SET_VARIANTS" << "1";
     session->SendPacket(&variants);
+    WorldPacket level(0x676, 64);
+    level << uint32(1999797) << uint32(3) << uint32(0) << uint32(0);
+    level << "AREA52_BUILD_MAX_LEVEL" << std::to_string(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
+    session->SendPacket(&level);
 }
 
 void PublishResult(WorldSession* session, uint16 opcode, char const* result, Entry const& entry)
@@ -398,6 +404,8 @@ char const* Validate(Entry const& entry)
     for (auto const& spell : entry.Spells)
         if (!sSpellMgr->GetSpellInfo(spell.Id) || spell.Level < 1 || spell.Level > 80)
             return "PUBLISH_BUILD_LEVEL_INAPPROPRIATE_SPELL";
+    if (entry.Category == FeaturedDraftCategory && !AscensionMysticEnchant::ValidFeaturedEnchantLayout(entry.Enchants))
+        return "PUBLISH_BUILD_INVALID_FEATURED_ENCHANTS";
     for (auto const& enchant : entry.Enchants)
         if (!sSpellMgr->GetSpellInfo(enchant.Id) || enchant.Level < 1 || enchant.Level > 80)
             return "PUBLISH_BUILD_UNKNOWN";

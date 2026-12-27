@@ -81,6 +81,8 @@ inline bool ProjectCreationPreview(CreationPreviewRow& row, std::string_view des
             }
         }
     }
+    if (row[1] == 142)
+        row[10] = 0x40000000u;
     std::copy_n(items.begin(), 12, row.begin() + 16);
     if (hideHelmet)
         row[16] = 0;

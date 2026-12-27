@@ -1,3 +1,6 @@
+#include "../../../coa/Area52Thunderpaw.h"
+#include "../../../coa/Area52KillCommandPair.h"
+#include "../../../coa/Area52TrickShots.h"
 #include "../../../coa/Area52FeignDeath.h"
 #include "../../../coa/Area52HolyContracts.h"
 /*
@@ -18,8 +21,13 @@
  */
 
 #include "SpellAuraEffects.h"
+#include "../../../coa/AscensionMysticEnchantCatalog.h"
+#include "../../../coa/Area52BeastCleave.h"
+#include "../../../coa/Area52HunterEpics.h"
 #include "../../../coa/Area52Worldforged.h"
 #include "../../../coa/AscensionFreePick.h"
+#include "../../../coa/Area52Dawnkeeper.h"
+#include "../../../coa/Area52WrathPetEffects.h"
 #include "../../../coa/AscensionTaming.h"
 #include "Item.h"
 #include <limits>
@@ -46,6 +54,7 @@
 #include "Spell.h"
 #include "SpellMgr.h"
 #include "Unit.h"
+#include "../../../coa/Area52Size.h"
 #include "Util.h"
 #include "Vehicle.h"
 #include "World.h"
@@ -654,23 +663,15 @@ int32 AuraEffect::CalculateAmount(Unit* caster)
     // Aura 317's healing clauses use independent healing-taken auras in the
     // copied data. This channel modifies only the completed absorb capacity.
     if (amount > 0 && GetBase()->GetType() == UNIT_AURA_TYPE &&
-        (GetAuraType() == SPELL_AURA_SCHOOL_ABSORB || GetAuraType() == SPELL_AURA_MANA_SHIELD))
+        (GetAuraType() == SPELL_AURA_SCHOOL_ABSORB || GetAuraType() == SPELL_AURA_MANA_SHIELD) &&
+        !(GetId() == 47753 && caster && AscensionFreePick::Applies(caster->ToPlayer())))
     {
         Unit* target = GetBase()->GetUnitOwner();
         if (Unit* caster = GetCaster(); caster && caster->IsPlayer() &&
             ((caster->ToPlayer()->getClass() == CLASS_PYROMANCER && m_spellInfo->SpellFamilyName == 30) ||
              (caster->ToPlayer()->getClass() == CLASS_CULTIST && m_spellInfo->SpellFamilyName == 31)))
             target = caster;
-        float const absorbMultiplier = target->GetTotalAuraMultiplier(
-            SPELL_AURA_ASCENSION_MOD_ABSORB_AMOUNT_PCT, [this](AuraEffect const* aurEff)
-            {
-                int32 const schoolMask = aurEff->GetMiscValue();
-                if (schoolMask && !(uint32(schoolMask) & uint32(m_spellInfo->GetSchoolMask())))
-                    return false;
-
-                return !aurEff->HasSpellClassMask() || aurEff->IsAffectedOnSpell(m_spellInfo);
-            });
-        amount = int32(float(amount) * absorbMultiplier);
+        amount = int32(Area52Dawnkeeper::ModifiedAbsorbAmount(target, m_spellInfo, float(amount)));
     }
 
     m_area52PeriodicAgilityDamage *= GetBase()->GetStackAmount();
@@ -751,7 +752,7 @@ void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
         if (caster)
         {
             if (caster->HasAuraTypeWithAffectMask(SPELL_AURA_PERIODIC_HASTE, m_spellInfo) || m_spellInfo->HasAttribute(SPELL_ATTR5_SPELL_HASTE_AFFECTS_PERIODIC))
-                m_amplitude = int32(m_amplitude * caster->GetFloatValue(UNIT_MOD_CAST_SPEED));
+                m_amplitude = int32(m_amplitude * caster->GetPeriodicHasteMultiplier(m_spellInfo));
         }
     }
 
@@ -927,6 +928,11 @@ void AuraEffect::HandleEffect(AuraApplication* aurApp, uint8 mode, bool apply)
     // check if script events have removed the aura or if default effect prevention was requested
     if ((apply && aurApp->GetRemoveMode()) || prevented)
         return;
+
+    if (apply && (mode & AURA_EFFECT_HANDLE_REAL) &&
+        (GetAuraType() == SPELL_AURA_MOD_STUN || GetAuraType() == SPELL_AURA_MOD_FEAR ||
+            GetAuraType() == SPELL_AURA_MOD_SILENCE))
+        AscensionFreePick::OnAstralShiftControl(aurApp->GetTarget(), this);
 
     pAuraEffectHandler handler = AuraEffectHandler[GetAuraType()];
     if (!handler)
@@ -1280,6 +1286,28 @@ bool AuraEffect::IsAffectedOnSpell(SpellInfo const* spell) const
     if (!spell)
         return false;
 
+    if (GetId() == 56453 && GetBase()->GetType() == UNIT_AURA_TYPE)
+        if (Player* owner = GetBase()->GetUnitOwner()->ToPlayer(); Area52TrickShots::Owns(owner))
+        {
+            if (Area52TrickShots::Focused(owner, spell))
+                return false;
+            if (Area52TrickShots::Multi(owner, spell))
+                return GetCasterGUID() == owner->GetGUID();
+        }
+
+    if (GetId() == 983035 && GetAuraType() == SPELL_AURA_ABILITY_PERIODIC_CRIT &&
+        GetBase()->GetType() == UNIT_AURA_TYPE &&
+        AscensionFreePick::Applies(GetBase()->GetUnitOwner()->ToPlayer()))
+        return Area52HunterEpics::BeastPeriodicPermission(this, spell);
+
+    if (GetId() == 983738 && GetBase()->GetType() == UNIT_AURA_TYPE &&
+        AscensionFreePick::Applies(GetBase()->GetUnitOwner()->ToPlayer()))
+        return Area52HunterEpics::SpotPermission(this, spell);
+
+    if (GetId() == 984839 && GetBase()->GetType() == UNIT_AURA_TYPE &&
+        AscensionFreePick::Applies(GetBase()->GetUnitOwner()->ToPlayer()))
+        return Area52BeastCleave::PermissionAffectsSpell(this, spell);
+
     if (GetAuraType() == SPELL_AURA_MOD_DAMAGE_FROM_CASTER && GetMiscValue() &&
         !(GetMiscValue() & spell->GetSchoolMask()))
         return false;
@@ -1289,6 +1317,14 @@ bool AuraEffect::IsAffectedOnSpell(SpellInfo const* spell) const
     if (GetId() == 955054)
         if (Unit* caster = GetCaster(); caster && AscensionFreePick::Applies(caster->ToPlayer()))
             return true;
+
+    if (Area52WrathPetEffects::BloodshedAffectsSpell(this, spell))
+        return true;
+
+    if ((GetId() == 47198 || GetId() == 47199 || GetId() == 47200) && GetEffIndex() == EFFECT_1 &&
+        GetAuraType() == SPELL_AURA_OVERRIDE_CLASS_SCRIPTS && GetBase()->GetType() == UNIT_AURA_TYPE &&
+        AscensionFreePick::Applies(GetBase()->GetUnitOwner()->ToPlayer()))
+        return (spell->GetSchoolMask() & SPELL_SCHOOL_MASK_SHADOW) != 0;
 
     // Check family name and EffectClassMask
     if (!spell->IsAffected(m_spellInfo->SpellFamilyName, m_spellInfo->Effects[m_effIndex].SpellClassMask))
@@ -1377,6 +1413,16 @@ void AuraEffect::PeriodicTick(AuraApplication* aurApp, Unit* caster) const
 
 bool AuraEffect::CheckEffectProc(AuraApplication* aurApp, ProcEventInfo& eventInfo) const
 {
+    if ((GetId() == 16952 || GetId() == 16954) && AscensionFreePick::Applies(aurApp->GetTarget()->ToPlayer()))
+    {
+        Unit* owner = aurApp->GetTarget();
+        DamageInfo const* damage = eventInfo.GetDamageInfo();
+        if (eventInfo.GetActor() != owner || owner->GetShapeshiftForm() != FORM_CAT ||
+            !damage || !damage->GetDamage() || !eventInfo.GetSpellInfo() ||
+            !(eventInfo.GetHitMask() & PROC_HIT_CRITICAL))
+            return false;
+    }
+
     bool result = GetBase()->CallScriptCheckEffectProcHandlers(this, aurApp, eventInfo);
     if (!result)
         return false;
@@ -1398,7 +1444,8 @@ bool AuraEffect::CheckEffectProc(AuraApplication* aurApp, ProcEventInfo& eventIn
     {
         case SPELL_AURA_ASCENSION_PROC_PERCENT_EVENT:
             if (GetId() == 277785 || GetId() == 280375 || GetId() == 277082 || GetId() == 280220 ||
-                GetId() == 280225 || GetId() == 280365 || GetId() == 281050 || GetId() == 289261)
+                GetId() == 280225 || GetId() == 280365 || GetId() == 281050 || GetId() == 289261 ||
+                GetId() == 707615)
             {
                 Unit* owner = aurApp->GetTarget();
                 Unit* actor = eventInfo.GetActor();
@@ -1414,7 +1461,7 @@ bool AuraEffect::CheckEffectProc(AuraApplication* aurApp, ProcEventInfo& eventIn
                     return actor && actor != owner && owner->isInFront(actor) &&
                         (eventInfo.GetTypeMask() & (PROC_FLAG_TAKEN_MELEE_AUTO_ATTACK |
                             PROC_FLAG_TAKEN_SPELL_MELEE_DMG_CLASS));
-                if (GetId() == 280365)
+                if (GetId() == 280365 || GetId() == 707615)
                     return target != owner;
                 if (GetId() == 289261)
                     return target != owner && (damage->GetSchoolMask() & SPELL_SCHOOL_MASK_NORMAL);
@@ -1828,7 +1875,8 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
                     target->CastSpell(target, 24932, true, nullptr, this, target->GetGUID());
             }
             // Improved Barkskin - apply/remove armor bonus due to shapeshift
-            if (player->HasTalent(63410, player->GetActiveSpec()) || player->HasTalent(63411, player->GetActiveSpec()))
+            if (player->HasTalentOrTwin(63410, player->GetActiveSpec()) ||
+                player->HasTalentOrTwin(63411, player->GetActiveSpec()))
             {
                 target->RemoveAurasDueToSpell(66530);
                 if (GetMiscValue() == FORM_TRAVEL || GetMiscValue() == FORM_NONE) // "while in Travel Form or while not shapeshifted"
@@ -1844,7 +1892,11 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
                     // Heart of the Wild
                     if ((*i)->GetSpellInfo()->SpellIconID == 240 && (*i)->GetMiscValue() == STAT_INTELLECT)
                     {
-                        int32 HotWMod = (*i)->GetAmount() / 2; // For each 2% Intelligence, you get 1% stamina and 1% attack power.
+                        int32 HotWMod = (*i)->GetAmount() / 2;
+                        if (AscensionFreePick::Applies(player) &&
+                            ((*i)->GetId() == 17003 || (*i)->GetId() == 17004 || (*i)->GetId() == 17005))
+                            HotWMod = (*i)->GetSpellInfo()->Effects[GetMiscValue() == FORM_CAT ?
+                                EFFECT_1 : EFFECT_2].CalcValue(target);
 
                         target->CastCustomSpell(target, HotWSpellId, &HotWMod, nullptr, nullptr, true, nullptr, this, target->GetGUID());
                         break;
@@ -1898,6 +1950,7 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
                         target->CastCustomSpell(target, 48418, &bp, nullptr, nullptr, true);
                     }
                     // Survival of the Fittest
+                    if (!AscensionFreePick::Applies(target->ToPlayer()))
                     if (AuraEffect const* aurEff = target->GetAuraEffect(SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE, SPELLFAMILY_DRUID, 961, 0))
                     {
                         int32 bp = aurEff->GetSpellInfo()->Effects[EFFECT_2].CalcValue();
@@ -1945,7 +1998,8 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
         // Improved Barkskin - apply/remove armor bonus due to shapeshift
         if (player)
         {
-            if (player->HasTalent(63410, player->GetActiveSpec()) || player->HasTalent(63411, player->GetActiveSpec()))
+            if (player->HasTalentOrTwin(63410, player->GetActiveSpec()) ||
+                player->HasTalentOrTwin(63411, player->GetActiveSpec()))
             {
                 target->RemoveAurasDueToSpell(66530);
                 target->CastSpell(target, 66530, true);
@@ -3585,8 +3639,10 @@ void AuraEffect::HandleAuraModPacify(AuraApplication const* aurApp, uint8 mode, 
     else
     {
         // do not remove unit flag if there are more than this auraEffect of that kind on unit on unit
+        constexpr uint32 Liquify = 806310;
         if (target->HasPacifyAura() || target->HasPacifySilenceAura() ||
-            (target->HasAura(27727) && AscensionFreePick::Applies(target->ToPlayer())))
+            (target->HasAura(27727) && AscensionFreePick::Applies(target->ToPlayer())) ||
+            (target->IsPlayer() && target->getClass() == CLASS_SON_OF_ARUGAL && target->HasAura(Liquify)))
             return;
         target->RemoveUnitFlag(UNIT_FLAG_PACIFIED);
     }
@@ -5514,6 +5570,9 @@ void AuraEffect::HandleModDamagePercentDone(AuraApplication const* aurApp, uint8
     if (!target)
         return;
 
+    if (Area52Size::IsAvatar(GetId()) && AscensionFreePick::Applies(target->ToPlayer()))
+        target->RecalculateObjectScale();
+
     if ((GetMiscValue() & SPELL_SCHOOL_MASK_NORMAL))
         target->UpdateAllDamagePctDoneMods();
 
@@ -5748,6 +5807,7 @@ void AuraEffect::HandleAuraDummy(AuraApplication const* aurApp, uint8 mode, bool
                         if (!pet)
                             break;
 
+                        Area52KillCommandPair::CastScope pairScope(target, pet);
                         uint32 const ownerBuff = sSpellMgr->GetSpellTwinFor(34027, GetId());
                         target->CastSpell(target, ownerBuff, true, nullptr, this);
 
@@ -5764,6 +5824,7 @@ void AuraEffect::HandleAuraDummy(AuraApplication const* aurApp, uint8 mode, bool
                                 pet_aura->SetStackAmount(owner_aura->GetSpellInfo()->StackAmount);
                             }
                         }
+                        pairScope.Finish();
                         break;
                     }
                 case 37096:                                     // Blood Elf Illusion
@@ -6507,17 +6568,17 @@ void AuraEffect::HandlePeriodicDummyAuraTick(Unit* target, Unit* caster) const
                         caster->CastCustomSpell(53352, SPELLVALUE_BASE_POINT0, m_amount, target, true, nullptr, this);
                     break;
                 }
-                switch (GetSpellInfo()->Id)
+                switch (sSpellMgr->GetSpellTwinSource(GetSpellInfo()->Id))
                 {
                     // Feeding Frenzy Rank 1
                     case 53511:
                         if (target->GetVictim() && target->GetVictim()->HealthBelowPct(35))
-                            target->CastSpell(target, 60096, true, 0, this);
+                            target->CastSpell(target, sSpellMgr->GetSpellTwinFor(60096, GetId()), true, 0, this);
                         return;
                     // Feeding Frenzy Rank 2
                     case 53512:
                         if (target->GetVictim() && target->GetVictim()->HealthBelowPct(35))
-                            target->CastSpell(target, 60097, true, 0, this);
+                            target->CastSpell(target, sSpellMgr->GetSpellTwinFor(60097, GetId()), true, 0, this);
                         return;
                     default:
                         break;
@@ -6525,7 +6586,7 @@ void AuraEffect::HandlePeriodicDummyAuraTick(Unit* target, Unit* caster) const
                 break;
             }
         case SPELLFAMILY_DEATHKNIGHT:
-            switch (GetId())
+            switch (sSpellMgr->GetSpellTwinSource(GetId()))
             {
                 case 49016: // Hysteria
                     uint32 damage = uint32(target->CountPctFromMaxHealth(1));
@@ -6553,6 +6614,20 @@ void AuraEffect::HandlePeriodicDummyAuraTick(Unit* target, Unit* caster) const
 
 void AuraEffect::HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster) const
 {
+    if (caster && AscensionFreePick::Applies(caster->ToPlayer()) &&
+        sSpellMgr->GetFirstSpellInChain(GetId()) == 48045)
+    {
+        if ((GetEffIndex() == EFFECT_1 && !caster->HasAura(977826)) ||
+            (GetEffIndex() == EFFECT_2 && !caster->HasAura(273750)))
+            return;
+    }
+
+    if ((GetId() == 435104 || GetId() == 435105) && AscensionFreePick::Applies(target->ToPlayer()))
+    {
+        AscensionFreePick::SynchronizeImprovedTrueshot(target->ToPlayer());
+        return;
+    }
+
     if (GetId() == 954507 && AscensionFreePick::Applies(caster ? caster->ToPlayer() : nullptr))
     {
         if (GetEffIndex() == EFFECT_1 && !caster->HasAura(954646))
@@ -6910,6 +6985,8 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
     }
 
     // Script Hook For HandlePeriodicDamageAurasTick -- Allow scripts to change the Damage pre class mitigation calculations
+    damage = AscensionMysticEnchant::BeastAndBladePeriodicBonus(GetBase(), target, damage);
+    damage = Area52Thunderpaw::PetDamage(caster, damage);
     sScriptMgr->ModifyPeriodicDamageAurasTick(target, caster, damage, GetSpellInfo());
     damage = Area52Worldforged::Bonus(caster, target, GetSpellInfo(), damage);
 
@@ -6977,7 +7054,7 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
 
     int32 dmg = damage;
     int32 mitigatedDamage = cleanDamage.mitigated_damage;
-    if (CanApplyResilience())
+    if (CanApplyResilience() && (target->GetGUID() != GetCasterGUID() || GetBase()->IsReflected()))
     {
         int32 resilienceReduction = dmg;
         Unit::ApplyResilience(target, nullptr, &resilienceReduction, crit, CR_CRIT_TAKEN_SPELL);
@@ -6990,7 +7067,14 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
     damage = std::max(0, dmg);
     cleanDamage.mitigated_damage = std::max(0, mitigatedDamage);
 
-    DamageInfo dmgInfo(caster, target, damage, GetSpellInfo(), GetSpellInfo()->GetSchoolMask(), DOT, cleanDamage.mitigated_damage);
+    // Umbral Wounds (Ascension talent 299000): "While in Shadowform, your Deep Wounds deal Shadowstrike damage" -- the
+    // tick is absorbed, resisted and dealt as Shadow + Physical
+    SpellSchoolMask schoolMask = GetSpellInfo()->GetSchoolMask();
+    if (caster && sSpellMgr->GetSpellTwinSource(GetId()) == 12721 /*Deep Wounds*/ &&
+        caster->GetShapeshiftForm() == FORM_SHADOW && caster->HasAura(299000))
+        schoolMask = SpellSchoolMask(SPELL_SCHOOL_MASK_NORMAL | SPELL_SCHOOL_MASK_SHADOW);
+
+    DamageInfo dmgInfo(caster, target, damage, GetSpellInfo(), schoolMask, DOT, cleanDamage.mitigated_damage);
     Unit::CalcAbsorbResist(dmgInfo);
 
     uint32 absorb = dmgInfo.GetAbsorb();
@@ -7020,8 +7104,9 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
     SpellPeriodicAuraLogInfo pInfo(this, damage, overkill, absorb, resist, 0.0f, crit);
     target->SendPeriodicAuraLog(&pInfo);
 
-    uint32 damageDealt = Unit::DealDamage(caster, target, damage, &cleanDamage, DOT, GetSpellInfo()->GetSchoolMask(), GetSpellInfo(), true);
+    uint32 damageDealt = Unit::DealDamage(caster, target, damage, &cleanDamage, DOT, schoolMask, GetSpellInfo(), true);
     sScriptMgr->OnPeriodicDamageResult(target, caster, damageDealt, GetSpellInfo());
+    AscensionMysticEnchant::BeastAndBladePeriodicHit(GetBase(), caster, damageDealt);
 
     Unit::ProcSkillsAndAuras(caster, target, caster ? procAttacker : 0, procVictim, procEx, damage, BASE_ATTACK, GetSpellInfo(), nullptr, GetEffIndex(), nullptr, &dmgInfo);
 }
@@ -7049,6 +7134,8 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
     uint32 damage = std::max(GetAmount(), 0);
 
     // Script Hook For HandlePeriodicHealthLeechAurasTick -- Allow scripts to change the Damage pre class mitigation calculations
+    damage = AscensionMysticEnchant::BeastAndBladePeriodicBonus(GetBase(), target, damage);
+    damage = Area52Thunderpaw::PetDamage(caster, damage);
     sScriptMgr->ModifyPeriodicDamageAurasTick(target, caster, damage, GetSpellInfo());
     damage = Area52Worldforged::Bonus(caster, target, GetSpellInfo(), damage);
 
@@ -7075,7 +7162,7 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
 
     int32 dmg = damage;
     int32 cleanDamageAmount = cleanDamage.mitigated_damage;
-    if (CanApplyResilience())
+    if (CanApplyResilience() && (target->GetGUID() != GetCasterGUID() || GetBase()->IsReflected()))
     {
         int32 resilienceReduction = dmg;
         Unit::ApplyResilience(target, nullptr, &resilienceReduction, crit, CR_CRIT_TAKEN_SPELL);
@@ -7122,6 +7209,7 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
 
     new_damage = Unit::DealDamage(caster, target, damage, &cleanDamage, DOT, GetSpellInfo()->GetSchoolMask(), GetSpellInfo(), false);
     sScriptMgr->OnPeriodicDamageResult(target, caster, std::max(new_damage, 0), GetSpellInfo());
+    AscensionMysticEnchant::BeastAndBladePeriodicHit(GetBase(), caster, std::max(new_damage, 0));
 
     Unit::ProcSkillsAndAuras(caster, target, caster ? procAttacker : 0, procVictim, procEx, damage, BASE_ATTACK, GetSpellInfo(), nullptr, GetEffIndex(), nullptr, &dmgInfo);
 
@@ -7254,11 +7342,28 @@ void AuraEffect::HandlePeriodicHealAurasTick(Unit* target, Unit* caster) const
 
         // These owned HoTs already copied their source heal after outgoing modifiers.
         if (caster && GetBase()->GetType() == UNIT_AURA_TYPE &&
+            !(AscensionFreePick::Applies(caster->ToPlayer()) && (GetId() == 54203 || GetId() == 66922)) &&
             !(GetSpellInfo()->AscensionInheritsResolvedAmount &&
               ((GetSpellInfo()->SpellFamilyName == 31 && GetSpellInfo()->Id == 520497) ||
                (GetSpellInfo()->SpellFamilyName == 34 && GetSpellInfo()->Id == 706255) ||
-               (GetSpellInfo()->SpellFamilyName == 28 && GetSpellInfo()->Id == 561231))))
-            damage = int32(float(damage) * caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_DONE_PERCENT));
+               (GetSpellInfo()->SpellFamilyName == 28 && GetSpellInfo()->Id == 561231) ||
+               (GetSpellInfo()->SpellFamilyName == 28 && GetSpellInfo()->Id == 560355) ||
+               (GetSpellInfo()->SpellFamilyName == 33 && GetSpellInfo()->Id == 505370))))
+        {
+            float multiplier;
+            if (AscensionFreePick::Applies(caster->ToPlayer()))
+                multiplier = caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_DONE_PERCENT,
+                    [this](AuraEffect const* effect)
+                {
+                    uint32 const id = effect->GetId();
+                    if (id == 47586 || id == 47587 || id == 47588 || id == 52802 || id == 52803)
+                        return bool(GetSpellInfo()->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY);
+                    return true;
+                });
+            else
+                multiplier = caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_DONE_PERCENT);
+            damage = int32(float(damage) * multiplier);
+        }
 
         damage = target->SpellHealingBonusTaken(caster, GetSpellInfo(), damage, DOT, GetBase()->GetStackAmount());
     }
@@ -7382,7 +7487,8 @@ void AuraEffect::HandlePeriodicManaLeechAuraTick(Unit* target, Unit* caster) con
     }
 
     // remove CC auras
-    target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE);
+    if (!GetSpellInfo()->HasAttribute(SPELL_ATTR4_DAMAGE_DOESNT_BREAK_AURAS))
+        target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE, GetId());
 
     // Drain Mana
     if (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARLOCK
@@ -7530,6 +7636,7 @@ void AuraEffect::HandlePeriodicPowerBurnAuraTick(Unit* target, Unit* caster) con
     uint32 damageDealt = 0;
     caster->DealSpellDamage(&damageInfo, true, nullptr, &damageDealt);
     sScriptMgr->OnPeriodicDamageResult(target, caster, damageDealt, GetSpellInfo());
+    AscensionMysticEnchant::BeastAndBladePeriodicHit(GetBase(), caster, damageDealt);
 
     DamageInfo dmgInfo(damageInfo, DOT, BASE_ATTACK, SPELL_MISS_NONE);
     uint32 hitMask = dmgInfo.GetHitMask() | PROC_EX_INTERNAL_DOT;
@@ -7612,7 +7719,8 @@ void AuraEffect::HandleProcTriggerSpellWithValueAuraProc(AuraApplication* aurApp
 void AuraEffect::HandleAscensionPercentEventProc(AuraApplication* aurApp, ProcEventInfo& eventInfo)
 {
     if (GetId() != 277785 && GetId() != 280375 && GetId() != 277082 && GetId() != 280220 &&
-        GetId() != 280225 && GetId() != 280365 && GetId() != 281050 && GetId() != 289261)
+        GetId() != 280225 && GetId() != 280365 && GetId() != 281050 && GetId() != 289261 &&
+        GetId() != 707615)
         return;
     Unit* owner = aurApp->GetTarget();
     Unit* target = (GetId() == 280225 || GetId() == 280365 || GetId() == 289261) ? owner :
@@ -7704,7 +7812,8 @@ void AuraEffect::HandleRaidProcFromChargeWithValueAuraProc(AuraApplication* aurA
     enum
     {
         SPELL_PRAYER_OF_MENDING_HEAL   = 33110,
-        SPELL_PRAYER_OF_MENDING_VISUAL = 41637
+        SPELL_PRAYER_OF_MENDING_VISUAL = 41637,
+        SPELL_SAY_YOUR_PRAYERS         = 278530  // Ascension talent
     };
 
     Unit* target = aurApp->GetTarget();
@@ -7719,6 +7828,18 @@ void AuraEffect::HandleRaidProcFromChargeWithValueAuraProc(AuraApplication* aurA
     int32 value = GetAmount();
 
     int32 jumps = GetBase()->GetCharges();
+
+    // Say Your Prayers: "$s1% chance not to consume a charge when it jumps to a new target" and "The last charge of
+    // Prayer of Mending heals for $s2% more"
+    AuraEffect const* sayYourPrayersChance = nullptr;
+    int32 heal = value;
+    if (Unit* caster = GetCaster())
+    {
+        sayYourPrayersChance = caster->GetAuraEffect(SPELL_SAY_YOUR_PRAYERS, EFFECT_0);
+        if (jumps <= 0)
+            if (AuraEffect const* lastCharge = caster->GetAuraEffect(SPELL_SAY_YOUR_PRAYERS, EFFECT_1))
+                AddPct(heal, lastCharge->GetAmount());
+    }
 
     // current aura expire on proc finish
     GetBase()->SetCharges(0);
@@ -7741,12 +7862,13 @@ void AuraEffect::HandleRaidProcFromChargeWithValueAuraProc(AuraApplication* aurA
                 target->CastSpell(triggerTarget, SPELL_PRAYER_OF_MENDING_VISUAL, true);
                 target->CastCustomSpell(triggerTarget, GetId(), &value, nullptr, nullptr, true, nullptr, this, GetCasterGUID());
                 if (Aura* aura = triggerTarget->GetAura(GetId(), GetCasterGUID()))
-                    aura->SetCharges(jumps);
+                    aura->SetCharges(sayYourPrayersChance && roll_chance_i(sayYourPrayersChance->GetAmount()) ?
+                        jumps + 1 : jumps);
             }
         }
     }
 
-    target->CastCustomSpell(target, SPELL_PRAYER_OF_MENDING_HEAL, &value, nullptr, nullptr, true, nullptr, this, GetCasterGUID());
+    target->CastCustomSpell(target, SPELL_PRAYER_OF_MENDING_HEAL, &heal, nullptr, nullptr, true, nullptr, this, GetCasterGUID());
 }
 
 int32 AuraEffect::GetTotalTicks() const

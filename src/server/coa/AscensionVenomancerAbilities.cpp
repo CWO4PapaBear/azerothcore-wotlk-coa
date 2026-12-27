@@ -1,6 +1,7 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 #include "AscensionVenomancer.h"
 #include "AscensionVenomancerData.h"
+#include "Containers.h"
 #include "DynamicObject.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
@@ -21,7 +22,7 @@ bool HasPowerCost(SpellInfo const* info)
     return info && (info->ManaCost || info->ManaCostPerlevel || info->ManaCostPercentage ||
         info->ManaPerSecond || info->ManaPerSecondPerLevel);
 }
-bool Select(uint32 id, SpellInfo const* info)
+bool Select(uint32 id, Spell const* spell, SpellInfo const* info)
 {
     switch (id)
     {
@@ -33,7 +34,7 @@ bool Select(uint32 id, SpellInfo const* info)
         case 681321: case 706032: return Named(info,800946);
         case 706272: return Any(info,{800880,504705});
         case 800906: return Any(info,{800880,504705});
-        case 504341: return HasPowerCost(info);
+        case 504341: return HasPowerCost(info) && !spell->GetPowerCost();
         case 806602: return Any(info,{804977,706962,800871});
         default: return false;
     }
@@ -68,8 +69,13 @@ public:
             result = SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
         if (info->SpellFamilyName != 35)
             return;
-        if (Spender(info) && !Count(player,Brood))
-            result = SPELL_FAILED_NO_POWER;
+        if (result == SPELL_CAST_OK && Spender(info))
+        {
+            if (!player->HasAura(Spider))
+                result = SPELL_FAILED_ONLY_SHAPESHIFT;
+            else if (!Count(player,Brood))
+                result = SPELL_FAILED_NO_POWER;
+        }
         if (info->Id == 504705 && (!player->HasAura(807600) || Count(player,807244) < 2))
             result = SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
         Unit* target = spell->m_targets.GetUnitTarget();
@@ -93,7 +99,7 @@ public:
         if (!player || caster != player || spell->IsTriggered())
             return;
         for (uint32 id : VenomancerFinite)
-            if (Select(id,info))
+            if (Select(id,spell,info))
                 if (Aura* aura = player->GetAura(id))
                 {
                     if (!aura->GetScriptValue(Brood))
@@ -109,10 +115,10 @@ public:
                 spell->SetScriptValue(800848,std::max(1,window->GetDuration()));
         if (Spender(info))
         {
-            uint32 marks = Count(player,Brood);
-            spell->SetScriptValue(Brood,marks);
-            spell->SetScriptValue(Brood+1,uint64(BroodMultiplier(marks,player->HasAura(804969) ? Amount(804969) : 0)*10000));
-            Resource(player,Brood,-int32(marks));
+            uint32 marks = std::min(Count(player, Brood), 5u);
+            spell->SetScriptValue(Brood, marks);
+            spell->SetScriptValue(Brood + 1, uint64(BroodMultiplier(marks, player->HasAura(804969) ? Amount(804969) : 0) * 10000));
+            Resource(player, Brood, -int32(marks));
         }
         if (Any(info,{803197,805094,803196}))
         {
@@ -169,7 +175,7 @@ public:
         if (spell->IsTriggered())
             return;
         Finish(player,spell);
-        if (Chance(player,500219))
+        if (!info->HasAura(SPELL_AURA_MOD_SHAPESHIFT) && Chance(player,500219))
             Cast(player,player,800861);
         if (info->SpellFamilyName != 35)
             return;
@@ -218,6 +224,8 @@ public:
             Cast(player,player,807244);
         if (id == 504705)
             player->RemoveAurasDueToSpell(807244);
+        if (Any(info,{800880,504705}))
+            player->RemoveAurasDueToSpell(Skulk);
         if (id == 800848)
         {
             if (Aura* window = player->GetAura(id))
@@ -251,6 +259,8 @@ public:
             return;
         if (Named(info,804961) && damage)
             Cast(player,target,800884);
+        if (Named(info,800869) && player->HasAura(560282))
+            Cast(player,target,800868);
         if (Spender(info) && player->HasAura(707668))
             Cast(player,target,712455);
         if (Named(info,804961) && spell->GetScriptValue(631226) && !spell->GetScriptValue(631227))
@@ -428,9 +438,30 @@ class spell_ascension_venomancer_ability : public SpellScript
         AfterHit += SpellHitFn(spell_ascension_venomancer_ability::After);
     }
 };
+class spell_ascension_venomancer_target_cap : public SpellScript
+{
+    PrepareSpellScript(spell_ascension_venomancer_target_cap);
+    void CountPrimary(std::list<WorldObject*>& targets)
+    {
+        Unit* primary = GetExplTargetUnit();
+        uint32 const cap = GetSpellValue()->MaxAffectedTargets;
+        if (!primary || !cap)
+            return;
+        targets.remove(primary);
+        int32 const others = int32(cap) - 1 +
+            GetCaster()->GetTotalAuraModifierByAffectMask(SPELL_AURA_MOD_MAX_AFFECTED_TARGETS, GetSpellInfo());
+        Acore::Containers::RandomResize(targets, std::size_t(std::max<int32>(0,others)));
+    }
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_ascension_venomancer_target_cap::CountPrimary,
+            EFFECT_0,TARGET_UNIT_DEST_AREA_ENEMY);
+    }
+};
 }
 void AddSC_AscensionVenomancerAbilities()
 {
     new venomancer_spells();
     RegisterSpellScript(spell_ascension_venomancer_ability);
+    RegisterSpellScript(spell_ascension_venomancer_target_cap);
 }

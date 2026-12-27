@@ -6,9 +6,9 @@
 
 class Player;
 
-// Realm Bound Bazaar Tokens from the Elite Warchest.
-// The warchest's tokens are the same item (975001) as farmed tokens, so they stack and stay tradeable as items.
-// Instead each account keeps a reserve: the number of warchest tokens it still holds. The reserve is spent first
+// Realm Bound Bazaar Tokens from the Elite Warchest and the Daily Login Reward.
+// These tokens are the same item (975001) as farmed tokens, so they stack and stay tradeable as items.
+// Instead each account keeps a reserve: the number of Realm Bound tokens it still holds. The reserve is spent first
 // (any token destroyed by a purchase lowers it) and tokens may only leave the account (trade, mail to another
 // account, auction house, guild bank) while the account keeps at least the reserve. Mail between the account's
 // own characters is free.
@@ -20,8 +20,10 @@ bool IsEnabled();
 
 uint64 GetReserve(uint32 accountId);
 
-// The Elite Warchest handed out `count` tokens (in bags or by mail to the same character).
+// The Elite Warchest or the Daily Login Reward handed out `count` tokens (in bags or by mail to the account), or a
+// refund returned them: refunded tokens come back Realm Bound, so a purchase cannot turn reserved tokens free.
 void AddReserve(Player* player, uint32 count);
+void AddReserve(uint32 accountId, uint32 count);
 
 // `count` tokens were destroyed (spent or thrown away) by the player: the reserve is used up first.
 void OnSpent(Player* player, uint32 count);

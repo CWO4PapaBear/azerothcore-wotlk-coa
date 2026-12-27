@@ -18,7 +18,7 @@ struct Player
 {
     Session session;
     bool applies = true;
-    unsigned learns = 0, removes = 0;
+    unsigned writes = 0, learns = 0, removes = 0;
     std::map<uint32, Spell> storage;
     std::map<uint32, Spell*> spells;
     std::map<std::string, std::vector<Setting>> settings;
@@ -32,6 +32,7 @@ struct Player
     bool HasSpell(uint32 spell) const { return spells.contains(spell); }
     void UpdatePlayerSetting(std::string const& key, uint32 index, uint32 value)
     {
+        ++writes;
         auto& row = settings[key];
         row.resize(std::max(row.size(), std::size_t(index + 1)));
         row[index].value = value;
@@ -59,6 +60,20 @@ struct SpellLearningScope
 GRANT_FUNCTION
 int main()
 {
+    for (uint32 id : {954052u, 986011u})
+    {
+        Player saved;
+        SetGrantedSpell(&saved, 1, id, true, true);
+        auto writes = saved.writes;
+        for (int login = 0; login < 2; ++login)
+            SetGrantedSpell(&saved, 1, id, true, true);
+        assert(saved.writes == writes && saved.learns == 1 && saved.removes == 0);
+        saved.spells.erase(id);
+        SetGrantedSpell(&saved, 1, id, true, true);
+        assert(saved.learns == 2 && saved.HasSpell(id));
+        SetGrantedSpell(&saved, 1, id, false, true);
+        assert(!saved.HasSpell(id) && saved.removes == 1);
+    }
     Player p;
     SetGrantedSpell(&p, 1, 100, true, true);
     assert(p.HasSpell(100) && p.spells[100]->State == PLAYERSPELL_NEW);

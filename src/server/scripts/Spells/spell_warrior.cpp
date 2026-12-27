@@ -669,6 +669,28 @@ class spell_warr_intimidating_shout : public SpellScript
 };
 
 // -772 - Rend
+class spell_warr_rend_capstone : public SpellScript
+{
+    PrepareSpellScript(spell_warr_rend_capstone);
+
+    void HandleStrike(SpellEffIndex effIndex)
+    {
+        Unit* caster = GetCaster();
+        Player* player = caster ? caster->ToPlayer() : nullptr;
+        if (!AscensionFreePick::Applies(player) || !player->HasActiveSpell(GetSpellInfo()->Id) ||
+            !player->HasAura(56638, player->GetGUID()) ||
+            !AscensionFreePick::CanLearnSpell(player, 56638, false, false) ||
+            !player->MatchesSpellInteraction(GetSpellInfo()->Id, 772))
+            PreventHitDefaultEffect(effIndex);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget += SpellEffectFn(spell_warr_rend_capstone::HandleStrike,
+            EFFECT_1, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+    }
+};
+
 class spell_warr_rend : public AuraScript
 {
     PrepareAuraScript(spell_warr_rend);
@@ -1486,7 +1508,7 @@ void AddSC_warrior_spell_scripts()
     RegisterSpellScript(spell_warr_intimidating_shout);
     RegisterSpellScript(spell_warr_last_stand);
     RegisterSpellScript(spell_warr_overpower);
-    RegisterSpellScript(spell_warr_rend);
+    RegisterSpellAndAuraScriptPairWithArgs(spell_warr_rend_capstone, spell_warr_rend, "spell_warr_rend");
     RegisterSpellScript(spell_warr_retaliation);
     RegisterSpellScript(spell_warr_shattering_throw);
     RegisterSpellScript(spell_warr_slam);

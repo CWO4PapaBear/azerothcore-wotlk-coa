@@ -13,6 +13,7 @@
 #include "Mail.h"
 #include "AscensionCompatOpcodes.h"
 #include "Chat.h"
+#include "CoAEconomyLog.h"
 #include "Config.h"
 #include "DBCStores.h"
 #include "DisableMgr.h"
@@ -272,6 +273,8 @@ uint32 SpareFor(Player const* player, Catalogue const& contracts, ContractType c
 bool ContractAvailable(Player const* player, std::string const& type)
 {
     auto const cap = CallboardRealmTier::ForPlayer(player);
+    if (!Area52MysticRealm::UsesFreePickEngine())
+        return IsContractReleased(type, RaidRelease::ReleasedStage());
     if (!CallboardRealmTier::Available(type, cap)) return false;
     int const difficulty = RequiredDungeonDifficulty(type);
     if (difficulty == 2 && !Area52CallboardCategory::MythicAvailable(cap)) return false;
@@ -680,6 +683,14 @@ uint32 Activate(Player* player, Catalogue const& contracts, Settings const& curr
         }
         if (!GrantRewards(player, quest, items))
             break;
+        if (!request.payWithGold)
+        {
+            CoAEconomyRow row;
+            row.event = CoAEconomyEvent::TokensSpent;
+            row.tokens = -int32(price);
+            row.source = quest->GetQuestId();
+            CoAEconomyLog::Queue(player, row);
+        }
     }
     activating = false;
 
@@ -815,7 +826,7 @@ public:
     ascension_callboard_contracts_player()
         : PlayerScript("ascension_callboard_contracts_player",
               { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_UPDATE, PLAYERHOOK_CAN_TAKE_QUEST,
-                PLAYERHOOK_CAN_REWARD_QUEST, PLAYERHOOK_ON_QUEST_GIVER_CHOOSE_REWARD,
+                PLAYERHOOK_CAN_REWARD_QUEST, PLAYERHOOK_CAN_REPEAT_DAILY_QUEST, PLAYERHOOK_ON_QUEST_GIVER_CHOOSE_REWARD,
                 PLAYERHOOK_ON_PLAYER_COMPLETE_QUEST, PLAYERHOOK_ON_DELETE_FROM_DB }) { }
 
     void OnPlayerLogin(Player* player) override
@@ -852,6 +863,17 @@ public:
     [[nodiscard]] bool OnPlayerCanRewardQuest(Player const* player, Quest const* quest) override
     {
         return CallboardRealmTier::CanUse(player, quest) && !ExhaustedContractName(player, quest);
+    }
+
+    [[nodiscard]] bool OnPlayerCanRepeatDailyQuest(Player const* player, Quest const* quest) override
+    {
+        if (!enabled.load(std::memory_order_relaxed) || IsBot(player))
+            return false;
+
+        std::shared_ptr<Catalogue const> const contracts = CurrentCatalogue();
+        ContractType const* contract = contracts->ForQuest(quest->GetQuestId());
+        return contract && CanRepeatDaily(RemainingFor(player, *contract, CurrentSettings()),
+            InLog(player, *contracts, *contract), player->FindQuestSlot(quest->GetQuestId()) < MAX_QUEST_LOG_SIZE);
     }
 
     [[nodiscard]] bool OnPlayerQuestGiverChooseReward(Player* player, Object*, Quest const* quest, uint32) override

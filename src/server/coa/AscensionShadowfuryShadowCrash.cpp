@@ -1,5 +1,8 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
+#include "AscensionFreePick.h"
+#include "Area52Shadowseer.h"
+#include "AscensionMysticEnchantCatalog.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
@@ -20,6 +23,18 @@ enum ShadowCrashSpells : uint32
     TalentPureShadowStacks = 977715
 };
 
+bool Area52Shadowfury(uint32 spell)
+{
+    return Area52Shadowseer::MetadataEnabled &&
+        (spell == 30283 || spell == 30413 || spell == 30414 || spell == 47846 || spell == 47847);
+}
+
+bool ShadowCrashTrigger(SpellInfo const* info, SpellEffectInfo const& effect)
+{
+    return effect.TriggerSpell == ShadowCrashMissile ||
+        (effect.TriggerSpell == TalentShadowCrash && Area52Shadowfury(info->Id));
+}
+
 bool FullyStacked(Unit* caster, uint32 spellId)
 {
     Aura* aura = caster->GetAura(spellId);
@@ -37,7 +52,7 @@ public:
         if (info->Id == ScrollShadowCrash || info->Id == TalentShadowCrash)
             info->AttributesCu |= SPELL_ATTR0_CU_SHARE_DAMAGE;
         for (SpellEffectInfo& effect : info->Effects)
-            if (effect.Effect == SPELL_EFFECT_TRIGGER_MISSILE && effect.TriggerSpell == ShadowCrashMissile)
+            if (effect.Effect == SPELL_EFFECT_TRIGGER_MISSILE && ShadowCrashTrigger(info, effect))
                 effect.Effect = 0;
     }
 };
@@ -49,14 +64,16 @@ public:
 
     void OnSpellCast(Spell* spell, Unit* caster, SpellInfo const* info, bool) override
     {
-        if (!caster->IsPlayer() || info->Effects[EFFECT_2].TriggerSpell != ShadowCrashMissile ||
+        if (!caster->IsPlayer() || !ShadowCrashTrigger(info, info->Effects[EFFECT_2]) ||
             !spell->m_targets.HasDst())
             return;
 
         uint32 crash = 0;
         if (caster->HasAura(ScrollShadowCrashEnchant) && FullyStacked(caster, ScrollPureShadow))
             crash = ScrollShadowCrash;
-        else if (caster->HasAura(TalentPureShadow) && FullyStacked(caster, TalentPureShadowStacks))
+        else if (caster->HasAura(TalentPureShadow) && FullyStacked(caster, TalentPureShadowStacks) &&
+            (!Area52Shadowfury(info->Id) ||
+                AscensionMysticEnchant::GrantsActive(caster->ToPlayer(), TalentPureShadow)))
             crash = TalentShadowCrash;
         if (!crash)
             return;

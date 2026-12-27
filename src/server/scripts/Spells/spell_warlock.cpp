@@ -154,8 +154,16 @@ class spell_warl_shadowflame : public SpellScript
     void HandleSchoolDMG(SpellEffIndex /*effIndex*/)
     {
         if (Unit* target = GetHitUnit())
-            GetCaster()->CastSpell(target, sSpellMgr->GetSpellTwinFor(
-                sSpellMgr->GetSpellTwinSource(GetSpellInfo()->Id) == 47897 ? 47960 : 61291, GetSpellInfo()->Id), true);
+        {
+            uint32 const source = sSpellMgr->GetSpellTwinSource(GetSpellInfo()->Id);
+            uint32 periodic = source == 47897 ? 47960 : 61291;
+            if (AscensionFreePick::Applies(GetCaster()->ToPlayer()))
+                for (auto const& [rank, payload] : {std::pair<uint32, uint32>{954958, 954963},
+                    {954959, 954964}, {954960, 954965}, {954961, 954966}, {954962, 954967}})
+                    if (source == rank)
+                        periodic = payload;
+            GetCaster()->CastSpell(target, sSpellMgr->GetSpellTwinFor(periodic, GetSpellInfo()->Id), true);
+        }
     }
 
     void Register() override
@@ -958,6 +966,8 @@ class spell_warl_demonic_circle_summon : public AuraScript
             else
                 GetTarget()->RemoveAura(SPELL_WARLOCK_DEMONIC_CIRCLE_ALLOW_CAST);
         }
+        else if (AscensionFreePick::Applies(GetTarget()->ToPlayer()))
+            GetTarget()->RemoveAura(SPELL_WARLOCK_DEMONIC_CIRCLE_ALLOW_CAST);
     }
 
     void Register() override
@@ -1542,12 +1552,22 @@ class spell_warl_demonic_pact : public AuraScript
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_WARLOCK_DEMONIC_PACT_PROC });
+        return ValidateSpellInfo({ SPELL_WARLOCK_DEMONIC_PACT_PROC }) &&
+            (!AscensionFreePick::Enabled() || ValidateSpellInfo({ 48093 }));
     }
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        return eventInfo.GetActor() && eventInfo.GetActor()->IsPet();
+        Unit* actor = eventInfo.GetActor();
+        if (!actor || !actor->IsPet())
+            return false;
+        Player* owner = actor->GetOwner() ? actor->GetOwner()->ToPlayer() : nullptr;
+        if (!AscensionFreePick::Applies(owner))
+            return true;
+        DamageInfo const* damage = eventInfo.GetDamageInfo();
+        return owner->HasActiveSpell(47238) && owner->GetPet() == actor &&
+            actor->GetCreatureType() == CREATURE_TYPE_DEMON && actor->ToPet()->getPetType() == SUMMON_PET &&
+            (eventInfo.GetHitMask() & PROC_HIT_CRITICAL) && damage && damage->GetDamage();
     }
 
     void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
@@ -1560,6 +1580,8 @@ class spell_warl_demonic_pact : public AuraScript
             {
                 int32 bp = static_cast<int32>((aurEff->GetAmount() * owner->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_MAGIC) + 100.0f) / 100.0f);
                 owner->CastCustomSpell(owner, SPELL_WARLOCK_DEMONIC_PACT_PROC, &bp, &bp, nullptr, true, nullptr, aurEff);
+                if (AscensionFreePick::Applies(owner->ToPlayer()))
+                    owner->CastSpell(owner, 48093, true, nullptr, aurEff);
             }
         }
     }

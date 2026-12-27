@@ -1,17 +1,15 @@
 /* Copyright (C) 2016+ AzerothCore, GNU AGPL v3. */
 
 #include "Player.h"
-#include "Opcodes.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
-#include "WorldPacket.h"
-#include "WorldSession.h"
 #include <algorithm>
 #include <array>
+#include <vector>
 
 namespace
 {
@@ -22,45 +20,85 @@ constexpr uint32 SPELL_BLOODSHATTER = 505326;
 constexpr uint32 SPELL_DECIMATION = 704193;
 constexpr uint32 SPELL_DECIMATION_COUNTER = 573289;
 constexpr uint32 SPELL_DECIMATE = 500523;
+constexpr uint32 SPELL_REAP_HEAL = 801327;
 
 constexpr std::array<uint32, 10> ReapRanks = { 354319, 500357, 504056, 504057, 504058, 504557,
-    505151, 573302, 573303, 801327 };
+    505151, 573302, 573303, SPELL_REAP_HEAL };
 
 bool IsReap(uint32 spellId)
 {
     return std::find(ReapRanks.begin(), ReapRanks.end(), spellId) != ReapRanks.end();
 }
 
-void SendTransformedBar(Player* player, uint32 replacement)
+bool DecimateReady(Player* player)
 {
-    if (!player->GetSession())
+    Aura const* counter = player->GetAura(SPELL_DECIMATION_COUNTER, player->GetGUID());
+    return counter && counter->GetStackAmount() >= counter->GetSpellInfo()->StackAmount &&
+        player->HasActiveSpell(SPELL_DECIMATE);
+}
+
+uint32 ReapReplacement(Player* player, uint32 ending)
+{
+    if (ending != SPELL_BLOODSHATTER_DUMMY && player->HasAura(SPELL_BLOODSHATTER_DUMMY))
+        return SPELL_BLOODSHATTER;
+    if (ending != SPELL_THRESH_DUMMY && player->HasAura(SPELL_THRESH_DUMMY))
+        return SPELL_THRESH;
+    return DecimateReady(player) ? SPELL_DECIMATE : 0;
+}
+
+bool HasSpellOnActionBar(Player* player, uint32 spellId)
+{
+    for (uint8 button = 0; button < MAX_ACTION_BUTTONS; ++button)
+        if (ActionButton const* action = player->GetActionButton(button);
+            action && action->GetType() == ACTION_BUTTON_SPELL && action->GetAction() == spellId)
+            return true;
+    return false;
+}
+
+void ApplyReapReplacement(Player* player, uint32 replacement, bool includeHeal, uint32 onlyIfCurrent = 0)
+{
+    std::vector<uint32> matched;
+    matched.reserve(ReapRanks.size());
+    uint32 highestNonHeal = 0;
+    for (uint32 rank : ReapRanks)
+    {
+        if (!includeHeal && rank == SPELL_REAP_HEAL)
+            continue;
+        if (!player->HasActiveSpell(rank))
+            continue;
+        if (onlyIfCurrent && player->GetTemporarySpellReplacement(rank) != onlyIfCurrent)
+            continue;
+        matched.push_back(rank);
+        if (rank != SPELL_REAP_HEAL)
+            highestNonHeal = rank;
+    }
+    if (matched.empty())
         return;
 
-    WorldPacket data(SMSG_ACTION_BUTTONS, 1 + (MAX_ACTION_BUTTONS * 4));
-    data << uint8(1);
-    for (uint8 button = 0; button < MAX_ACTION_BUTTONS; ++button)
+    uint32 const clientRank = highestNonHeal ? highestNonHeal : matched.back();
+    std::vector<Player::TemporarySpellReplacementChange> batch;
+    batch.reserve(matched.size());
+    for (uint32 rank : matched)
     {
-        ActionButton const* action = player->GetActionButton(button);
-        if (!action)
-        {
-            data << uint32(0);
+        if (rank == clientRank)
             continue;
-        }
-
-        uint32 packed = action->packedData;
-        if (action->GetType() == ACTION_BUTTON_SPELL && IsReap(action->GetAction()))
-            packed = replacement | (uint32(ACTION_BUTTON_SPELL) << 24);
-
-        data << uint32(packed);
+        bool const alreadyClientSwapped = player->GetTemporarySpellReplacement(rank) != rank &&
+            !player->IsTemporarySpellReplacementServerOnly(rank);
+        bool const clientSwap = !replacement || alreadyClientSwapped || HasSpellOnActionBar(player, rank);
+        batch.push_back({ rank, replacement, true, clientSwap });
     }
+    batch.push_back({ clientRank, replacement, true, true });
+    player->SetTemporarySpellReplacements(batch);
+}
 
-    player->GetSession()->SendPacket(&data);
+void ReplaceReap(Player* player, uint32 ending = 0)
+{
+    ApplyReapReplacement(player, ReapReplacement(player, ending), false);
 }
 
 class aura_ascension_reaper_decimation_counter : public AuraScript
 {
     PrepareAuraScript(aura_ascension_reaper_decimation_counter);
-    bool _grantedDecimate = false;
 
     bool Validate(SpellInfo const*) override { return ValidateSpellInfo({SPELL_DECIMATE}); }
 
@@ -77,22 +115,16 @@ class aura_ascension_reaper_decimation_counter : public AuraScript
         if (GetStackAmount() < GetSpellInfo()->StackAmount)
             return;
         if (!player->HasActiveSpell(SPELL_DECIMATE))
-        {
-            _grantedDecimate = player->addSpell(SPELL_DECIMATE, player->GetActiveSpecMask(), true, true, true);
-        }
-        for (uint32 rank : ReapRanks)
-            if (player->HasActiveSpell(rank))
-                player->SetTemporarySpellReplacement(rank, SPELL_DECIMATE);
+            player->addSpell(SPELL_DECIMATE, player->GetActiveSpecMask(), true, true, true);
+        if (player->HasAura(SPELL_THRESH_DUMMY) || player->HasAura(SPELL_BLOODSHATTER_DUMMY))
+            return;
+        ApplyReapReplacement(player, SPELL_DECIMATE, true);
     }
 
     void Remove(AuraEffect const*, AuraEffectHandleModes)
     {
         Player* player = GetTarget()->ToPlayer();
-        for (uint32 rank : ReapRanks)
-            if (player->GetTemporarySpellReplacement(rank) == SPELL_DECIMATE)
-                player->SetTemporarySpellReplacement(rank, 0);
-        if (_grantedDecimate)
-            player->removeSpell(SPELL_DECIMATE, SPEC_MASK_ALL, true);
+        ApplyReapReplacement(player, 0, true, SPELL_DECIMATE);
     }
 
     void Register() override
@@ -113,8 +145,16 @@ public:
     void OnSpellCheckCast(Spell* spell, bool, SpellCastResult& result) override
     {
         Player* player = spell->GetCaster()->ToPlayer();
-        if (!player || player->getClass() != CLASS_REAPER || spell->IsTriggered() ||
-            !IsReap(spell->GetSpellInfo()->Id) || player->HasAura(SPELL_THRESH_DUMMY) ||
+        if (!player || player->getClass() != CLASS_REAPER || spell->IsTriggered())
+            return;
+        if (spell->GetSpellInfo()->Id == SPELL_DECIMATE)
+        {
+            Aura const* counter = player->GetAura(SPELL_DECIMATION_COUNTER, player->GetGUID());
+            if (!counter || uint32(counter->GetStackAmount()) < counter->GetSpellInfo()->CalcMaxAuraStacks(player))
+                result = SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+            return;
+        }
+        if (!IsReap(spell->GetSpellInfo()->Id) || player->HasAura(SPELL_THRESH_DUMMY) ||
             player->HasAura(SPELL_BLOODSHATTER_DUMMY) ||
             player->GetTemporarySpellReplacement(spell->GetSpellInfo()->Id) != SPELL_DECIMATE)
             return;
@@ -133,6 +173,19 @@ public:
     }
 };
 
+class reaper_redshade_casts : public AllSpellScript
+{
+public:
+    reaper_redshade_casts() : AllSpellScript("reaper_redshade_casts", {ALLSPELLHOOK_ON_CAST}) { }
+
+    void OnSpellCast(Spell* spell, Unit* caster, SpellInfo const* info, bool) override
+    {
+        if (caster->IsPlayer() && caster->getClass() == CLASS_REAPER && !spell->IsTriggered() &&
+            info->Id == SPELL_BLOODSHATTER)
+            caster->RemoveAurasDueToSpell(SPELL_BLOODSHATTER_DUMMY);
+    }
+};
+
 class reaper_decimation_events : public UnitScript
 {
 public:
@@ -140,10 +193,16 @@ public:
 
     void OnAuraRemove(Unit* unit, AuraApplication* application, AuraRemoveMode) override
     {
-        if (unit->IsPlayer() && unit->getClass() == CLASS_REAPER && application &&
-            application->GetBase()->GetId() == SPELL_DECIMATION &&
-            application->GetBase()->GetCasterGUID() == unit->GetGUID())
-            unit->RemoveAurasDueToSpell(SPELL_DECIMATION_COUNTER, unit->GetGUID());
+        if (!unit->IsPlayer() || unit->getClass() != CLASS_REAPER || !application ||
+            application->GetBase()->GetId() != SPELL_DECIMATION ||
+            application->GetBase()->GetCasterGUID() != unit->GetGUID())
+            return;
+        unit->RemoveAurasDueToSpell(SPELL_DECIMATION_COUNTER, unit->GetGUID());
+        if (Player* player = unit->ToPlayer())
+        {
+            ApplyReapReplacement(player, 0, true, SPELL_DECIMATE);
+            player->removeSpell(SPELL_DECIMATE, SPEC_MASK_ALL, true);
+        }
     }
 };
 
@@ -192,11 +251,6 @@ class aura_ascension_reaper_redshade_transform : public AuraScript
 {
     PrepareAuraScript(aura_ascension_reaper_redshade_transform);
 
-    uint32 Replacement() const
-    {
-        return GetId() == SPELL_BLOODSHATTER_DUMMY ? SPELL_BLOODSHATTER : SPELL_THRESH;
-    }
-
     bool Validate(SpellInfo const*) override
     {
         return ValidateSpellInfo({ SPELL_THRESH, SPELL_BLOODSHATTER });
@@ -205,21 +259,13 @@ class aura_ascension_reaper_redshade_transform : public AuraScript
     void Apply(AuraEffect const*, AuraEffectHandleModes)
     {
         if (Player* player = GetTarget()->ToPlayer())
-            SendTransformedBar(player, player->HasAura(SPELL_BLOODSHATTER_DUMMY) ? SPELL_BLOODSHATTER : Replacement());
+            ReplaceReap(player);
     }
 
     void Remove(AuraEffect const*, AuraEffectHandleModes)
     {
-        Player* player = GetTarget()->ToPlayer();
-        if (!player)
-            return;
-
-        uint32 const other = GetId() == SPELL_BLOODSHATTER_DUMMY ? SPELL_THRESH_DUMMY
-            : SPELL_BLOODSHATTER_DUMMY;
-        if (player->HasAura(other))
-            SendTransformedBar(player, other == SPELL_BLOODSHATTER_DUMMY ? SPELL_BLOODSHATTER : SPELL_THRESH);
-        else
-            player->SendActionButtons(1);
+        if (Player* player = GetTarget()->ToPlayer())
+            ReplaceReap(player, GetId());
     }
 
     void Register() override
@@ -262,6 +308,7 @@ class spell_ascension_reaper_redshade_reap : public SpellScript
 void AddSC_AscensionReaperRedshade()
 {
     new reaper_decimation_casts();
+    new reaper_redshade_casts();
     new reaper_decimation_events();
     RegisterSpellScript(aura_ascension_reaper_decimation_counter);
     RegisterSpellScript(aura_ascension_reaper_redshade_spells);

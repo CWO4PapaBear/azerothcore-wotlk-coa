@@ -5,6 +5,7 @@
 #include "Define.h"
 #include "ObjectGuid.h"
 #include <unordered_set>
+#include <vector>
 
 class Player;
 class WorldPacket;
@@ -31,11 +32,23 @@ namespace AscensionPersonalBank
 
     void SendKindHint(Player* player, uint8 kind);
 
+    void ClearKindHint(Player* player);
+
     using AccessGuard = bool (*)(Player*, uint8 kind);
 
     void RegisterAccessGuard(AccessGuard guard);
 
     [[nodiscard]] bool CanAccess(Player* player, uint8 kind);
+
+    struct StoredItem
+    {
+        uint32 Entry = 0;
+        bool SoulBound = false;
+    };
+
+    [[nodiscard]] std::vector<StoredItem> StoredItems(Player const* player);
+
+    uint32 RefundStoredMoney();
 }
 
 #endif

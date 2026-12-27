@@ -294,6 +294,12 @@ void CharacterDatabaseConnection::DoPrepareStatements()
 
     PrepareStatement(CHAR_INS_ACCOUNT_VANITY_COLLECTION,
         "INSERT IGNORE INTO account_vanity_collection (account_id, item_id) VALUES (?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_ACCOUNT_VANITY_COLLECTION,
+        "DELETE FROM account_vanity_collection WHERE account_id = ? AND item_id = ?", CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_ASCENSION_BANK_STORED_ITEMS,
+        "SELECT ii.itemEntry, ii.flags FROM mod_ascension_bank_item bi INNER JOIN item_instance ii "
+        "ON bi.item_guid = ii.guid WHERE (bi.owner_kind = ? AND bi.owner_id = ?) OR (bi.owner_kind = ? AND bi.owner_id = ?)",
+        CONNECTION_SYNCH);
     PrepareStatement(CHAR_DEL_WORLDFORGED_LOOT,
         "DELETE FROM character_worldforged_loot WHERE guid = ?", CONNECTION_ASYNC);
     PrepareStatement(CHAR_SEL_LOTTERY_RECENT_WINNERS,
@@ -849,8 +855,8 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     PrepareStatement(CHAR_UPD_GLOBAL_INSTANCE_RESETTIME, "UPDATE instance_reset SET resettime = ? WHERE mapid = ? AND difficulty = ?", CONNECTION_ASYNC);
     PrepareStatement(CHAR_UPD_CHAR_ONLINE, "UPDATE characters SET online = 1 WHERE guid = ?", CONNECTION_ASYNC);
     PrepareStatement(CHAR_UPD_CHAR_NAME_AT_LOGIN, "UPDATE characters set name = ?, at_login = ? WHERE guid = ?", CONNECTION_ASYNC);
-    PrepareStatement(CHAR_UPD_WORLDSTATE, "UPDATE worldstates SET value = ? WHERE entry = ?", CONNECTION_ASYNC);
-    PrepareStatement(CHAR_INS_WORLDSTATE, "INSERT INTO worldstates (entry, value) VALUES (?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_UPSERT_WORLDSTATE, "INSERT INTO worldstates (entry, value) VALUES (?, ?) "
+        "ON DUPLICATE KEY UPDATE value = ?", CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_CHAR_INSTANCE_BY_INSTANCE, "DELETE FROM character_instance WHERE instance = ?", CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_CHAR_INSTANCE_BY_INSTANCE_NOT_EXTENDED, "DELETE FROM character_instance WHERE instance = ? AND extended = 0", CONNECTION_ASYNC);
     PrepareStatement(CHAR_UPD_CHAR_INSTANCE_SET_NOT_EXTENDED, "UPDATE character_instance SET extended = 0 WHERE instance = ?", CONNECTION_ASYNC);
@@ -1122,7 +1128,7 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     PrepareStatement(CHAR_SEL_ACCOUNT_REPUTATIONS,
         "SELECT c.race, c.class, r.faction, r.standing FROM character_reputation r "
         "JOIN characters c ON c.guid = r.guid "
-        "WHERE c.account = ? AND c.guid <> ? AND c.deleteDate IS NULL", CONNECTION_SYNCH);
+        "WHERE c.account = ? AND c.guid <> ? AND c.deleteDate IS NULL", CONNECTION_BOTH);
 
     // Instance saved data. Stores the states of gameobjects in instances to be loaded on server start
     PrepareStatement(CHAR_SELECT_INSTANCE_SAVED_DATA, "SELECT guid, state FROM instance_saved_go_state_data WHERE id = ?", CONNECTION_SYNCH);
@@ -1149,7 +1155,9 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     PrepareStatement(CHAR_SEL_MANASTORM_BONUS, "SELECT mode, pity, caches FROM ascension_manastorm_bonus WHERE guid = ? UNION ALL SELECT 255, 0, 0", CONNECTION_SYNCH);
     PrepareStatement(CHAR_REP_MANASTORM_BONUS, "REPLACE INTO ascension_manastorm_bonus (guid, mode, pity, caches) VALUES (?, ?, ?, ?)", CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_MANASTORM_BONUS, "DELETE FROM ascension_manastorm_bonus WHERE guid = ?", CONNECTION_ASYNC);
-    PrepareStatement(CHAR_SEL_MANASTORM_LOADOUT, "SELECT slot, spell FROM ascension_manastorm_loadout WHERE guid = ? UNION ALL SELECT 255, 0", CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_MANASTORM_LOADOUT,
+        "SELECT slot, spell FROM ascension_manastorm_loadout WHERE guid = ? UNION ALL SELECT 255, 0",
+        CONNECTION_BOTH);
     PrepareStatement(CHAR_REP_MANASTORM_LOADOUT, "REPLACE INTO ascension_manastorm_loadout (guid, slot, spell) VALUES (?, ?, ?)", CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_MANASTORM_LOADOUT, "DELETE FROM ascension_manastorm_loadout WHERE guid = ?", CONNECTION_ASYNC);
     // Mixing unsigned BIGINT with signed zero can yield DECIMAL; Field::Get<uint64>() needs binary BIGINT.
@@ -1251,6 +1259,21 @@ void CharacterDatabaseConnection::DoPrepareStatements()
         "REPLACE INTO account_appearance_outfit (account_id, name, appearances) VALUES (?, ?, ?)", CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_APPEARANCE_OUTFIT,
         "DELETE FROM account_appearance_outfit WHERE account_id = ? AND name = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_ACCOUNT_APPEARANCE_COLLECTION,
+        "SELECT `appearance_id` FROM `account_appearance_collection` WHERE `account_id` = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CHARACTER_APPEARANCE,
+        "SELECT `category_id`, `appearance_id` FROM `character_appearance` WHERE `guid` = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CHARACTER_APPEARANCE_OUTFIT,
+        "SELECT `name`, `appearances` FROM account_appearance_outfit WHERE account_id = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CHARACTER_APPEARANCE_SETTINGS,
+        "SELECT `can_see_item`, `can_see_spell` FROM `character_appearance_settings` WHERE `guid` = ?",
+        CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_ACCOUNT_VANITY_COLLECTION,
+        "SELECT `item_id` FROM `account_vanity_collection` WHERE `account_id` = ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_COA_GREENCH_GIFT, "SELECT `period` FROM `coa_greench_gift` WHERE `guid` = ?", CONNECTION_SYNCH);
+    PrepareStatement(CHAR_REP_COA_GREENCH_GIFT, "REPLACE INTO `coa_greench_gift` (`guid`, `period`) VALUES (?, ?)",
+        CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_COA_GREENCH_GIFT, "DELETE FROM `coa_greench_gift` WHERE `guid` = ?", CONNECTION_ASYNC);
 
     PrepareStatement(CHAR_SEL_ACCOUNT_FRIENDS,
         "SELECT friend_account, original_guid, original_name, note FROM account_friend WHERE account = ? "
@@ -1287,6 +1310,16 @@ void CharacterDatabaseConnection::DoPrepareStatements()
         "UNION ALL SELECT 0,0,'','',0,0 ORDER BY owner_guid,original_guid,flags", CONNECTION_SYNCH);
 
     PrepareStatement(CHAR_INS_PLAYER_ANTICHEAT_ALERT, "INSERT INTO player_anticheat_alert (account, guid, name, reason, details, size) VALUES (?, ?, ?, ?, ?, ?)", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_SEL_CALLBOARD_PVP_VICTIMS,
+        "SELECT killer_guid, victim_key FROM character_callboard_pvp_victims WHERE reset_time = ?", CONNECTION_SYNCH);
+    PrepareStatement(CHAR_INS_CALLBOARD_PVP_VICTIM,
+        "INSERT INTO character_callboard_pvp_victims (reset_time, killer_guid, victim_key) VALUES (?, ?, ?)",
+        CONNECTION_SYNCH);
+    PrepareStatement(CHAR_DEL_CALLBOARD_PVP_VICTIMS,
+        "DELETE FROM character_callboard_pvp_victims WHERE reset_time < ?", CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_COA_CHAT_LOG, "INSERT INTO coa_chat_log (time, account, guid, name, type, lang, team, channel, target_guid, "
+        "target_account, target_name, group_id, guild_id, map, zone, x, y, z, emote, mail_id, subject, message) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", CONNECTION_ASYNC);
 #ifdef MOD_MANASTORM_ENDLESS
     PrepareStatement(CHAR_SEL_MANASTORM_XP_LEVEL,
         "SELECT level, playerFlags FROM characters WHERE guid = ?", CONNECTION_SYNCH);

@@ -1,3 +1,4 @@
+#include "../../coa/Area52KillCommandPair.h"
 /*
  * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
  *
@@ -225,18 +226,25 @@ class spell_hun_generic_scaling : public AuraScript
         {
             // xinef: by default 22% of RAP
             int32 modifier = 22;
+            // CoA: a Primalist's pet takes the owner's melee attack power instead, at the hunter's 22% plus the
+            // 20% more ranged attack power a hunter has than an equivalent melee class.
+            bool const primalistOwner = owner->getClass() == CLASS_WILDWALKER;
+            float primalistModifier = 26.4f;
 
             // xinef: Wild Hunt bonus for AP
             if (AuraEffect* wildHuntEff = GetUnitOwner()->GetDummyAuraEffect(SPELLFAMILY_PET, 3748, EFFECT_1))
+            {
                 AddPct(modifier, wildHuntEff->GetAmount());
+                AddPct(primalistModifier, wildHuntEff->GetAmount());
+            }
 
-            float ownerAP = owner->GetTotalAttackPowerValue(RANGED_ATTACK);
+            float ownerAP = owner->GetTotalAttackPowerValue(primalistOwner ? BASE_ATTACK : RANGED_ATTACK);
 
             // Xinef: Hunter vs. Wild
             if (AuraEffect* HvWEff = owner->GetAuraEffect(SPELL_AURA_MOD_ATTACK_POWER_OF_STAT_PERCENT, SPELLFAMILY_HUNTER, 3647, EFFECT_0))
                 ownerAP += CalculatePct(owner->GetStat(STAT_STAMINA), HvWEff->GetAmount());
 
-            amount = CalculatePct(std::max<int32>(0, ownerAP), modifier);
+            amount = CalculatePct(std::max<int32>(0, ownerAP), primalistOwner ? primalistModifier : float(modifier));
             if (owner->HasAura(SPELL_HUNTER_PET_LEGGINGS_OF_BEAST_MASTERY))
             {
                 amount += 70;
@@ -250,12 +258,17 @@ class spell_hun_generic_scaling : public AuraScript
         {
             // xinef: by default 12.87% of RAP
             float modifier = 12.87f;
+            // CoA: a Primalist's pet takes 14.7% of the owner's melee attack power as spell power.
+            bool const primalistOwner = owner->getClass() == CLASS_WILDWALKER;
+            if (primalistOwner)
+                modifier = 14.7f;
 
             // xinef: Wild Hunt bonus for AP
             if (AuraEffect* wildHuntEff = GetUnitOwner()->GetDummyAuraEffect(SPELLFAMILY_PET, 3748, EFFECT_1))
                 AddPct(modifier, wildHuntEff->GetAmount());
 
-            amount = CalculatePct(std::max<int32>(0, owner->GetTotalAttackPowerValue(RANGED_ATTACK)), modifier);
+            amount = CalculatePct(std::max<int32>(0,
+                owner->GetTotalAttackPowerValue(primalistOwner ? BASE_ATTACK : RANGED_ATTACK)), modifier);
 
             // xinef: Update appropriate player field
             if (owner->IsPlayer())
@@ -641,7 +654,13 @@ class spell_hun_invigoration : public SpellScript
         if (Unit* unitTarget = GetHitUnit())
             if (AuraEffect* aurEff = unitTarget->GetDummyAuraEffect(SPELLFAMILY_HUNTER, 3487, 0))
                 if (roll_chance_i(aurEff->GetAmount()))
-                    unitTarget->CastSpell(unitTarget, sSpellMgr->GetSpellTwinFor(SPELL_HUNTER_INVIGORATION_TRIGGERED, aurEff->GetId()), true);
+                {
+                    unitTarget->CastSpell(unitTarget,
+                        sSpellMgr->GetSpellTwinFor(SPELL_HUNTER_INVIGORATION_TRIGGERED, aurEff->GetId()),
+                        true, nullptr, aurEff);
+                    if (AscensionFreePick::Applies(unitTarget->ToPlayer()))
+                        unitTarget->CastSpell(nullptr, SPELL_HUNTER_REPLENISHMENT, true, nullptr, aurEff);
+                }
     }
 
     void Register() override
@@ -1338,7 +1357,11 @@ class spell_hun_lock_and_load : public AuraScript
         // the rank's own trigger: Warcraft Reborn's (1156453) is a short window whose payload resets the shots
         uint32 const trigger = GetSpellInfo()->Effects[EFFECT_0].TriggerSpell;
         caster->CastSpell(caster, trigger ? trigger : uint32(SPELL_LOCK_AND_LOAD_TRIGGER), true);
-        caster->CastSpell(caster, SPELL_LOCK_AND_LOAD_MARKER, true);
+        if (AscensionFreePick::Applies(caster->ToPlayer()) &&
+            (GetId() == 56342 || GetId() == 56343 || GetId() == 56344))
+            caster->CastCustomSpell(SPELL_LOCK_AND_LOAD_MARKER, SPELLVALUE_AURA_DURATION, 15000, caster, true);
+        else
+            caster->CastSpell(caster, SPELL_LOCK_AND_LOAD_MARKER, true);
     }
 
     void Register() override
@@ -1728,6 +1751,7 @@ class spell_hun_kill_command_pet : public AuraScript
     {
         // prevent charge drop (aura has both proc charge and stacks)
         PreventDefaultAction();
+        Area52KillCommandPair::ProcScope pairProc(eventInfo.GetActor());
 
         if (Unit* owner = eventInfo.GetActor()->GetOwner())
             owner->RemoveAuraFromStack(SPELL_HUNTER_KILL_COMMAND_HUNTER);

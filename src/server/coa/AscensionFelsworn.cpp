@@ -25,6 +25,7 @@ namespace
 {
 std::unordered_map<ObjectGuid, std::unique_ptr<FelswornState>> states;
 std::mutex stateMutex;
+constexpr int32 StaggerExpiryGraceMs = 100;
 }
 Player* Owner(Unit const* unit)
 {
@@ -73,8 +74,9 @@ bool SpenderImpact(SpellInfo const* info)
     return Spender(info) ||
            (info && (info->Id == 520262 || info->Id == 572585 || info->Id == 803715 || info->Id == 712399));
 }
-bool ResistDebuff(Player* player, SpellInfo const* info)
+bool ResistDebuff(Player* player, Unit* caster, Spell const* spell)
 {
+    SpellInfo const* info = spell->GetSpellInfo();
     if (!Owner(player) || !player->IsAlive() || !player->IsFullHealth() || !player->HasAura(804613) ||
         player->HasAura(706818) || !info || info->IsPositive() || info->HasAttribute(SPELL_ATTR4_NO_CAST_LOG) ||
         (info->Dispel != DISPEL_MAGIC && info->Dispel != DISPEL_CURSE))
@@ -89,6 +91,9 @@ bool ResistDebuff(Player* player, SpellInfo const* info)
         }
     if (!aura)
         return false;
+    SpellMissInfo const roll = caster->SpellHitResult(player, spell, false);
+    if (roll != SPELL_MISS_MISS && roll != SPELL_MISS_RESIST)
+        return false;
     Cast(player, player, 706818);
     return true;
 }
@@ -100,9 +105,51 @@ void SettleDebt(Player* player)
         amount += debt.remaining;
     state.debt.clear();
     state.timers.CancelEvent(StaggerTick);
-    if (player->IsAlive() && amount)
-        Unit::DealDamage(player, player, uint32(std::min<uint64>(amount, UINT32_MAX)), nullptr, NODAMAGE,
-                         SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    PayStagger(player, amount);
+    player->RemoveAurasDueToSpell(PhysicalStagger, player->GetGUID());
+}
+void ShowStagger(Player* player)
+{
+    auto& state = State(player);
+    if (state.debt.empty())
+    {
+        player->RemoveAurasDueToSpell(PhysicalStagger, player->GetGUID());
+        return;
+    }
+    uint64 nextTick = 0;
+    uint8 ticks = 0;
+    for (auto const& debt : state.debt)
+    {
+        nextTick += (debt.remaining + debt.ticks - 1) / debt.ticks;
+        ticks = std::max(ticks, debt.ticks);
+    }
+    Aura* aura = player->GetAura(PhysicalStagger, player->GetGUID());
+    if (!aura)
+    {
+        Cast(player, player, PhysicalStagger);
+        aura = player->GetAura(PhysicalStagger, player->GetGUID());
+    }
+    if (!aura)
+        return;
+    int64 const untilNextTick = std::clamp<int64>(state.timers.GetTimeUntilEvent(StaggerTick).count(), 0, 1000);
+    int32 const remaining = int32(untilNextTick) + (ticks - 1) * 1000 + StaggerExpiryGraceMs;
+    aura->SetMaxDuration(remaining);
+    aura->SetDuration(remaining);
+    if (AuraEffect* effect = aura->GetEffect(EFFECT_0))
+        effect->ChangeAmount(int32(std::min<uint64>(nextTick, INT32_MAX)));
+}
+void PayStagger(Player* player, uint64 amount)
+{
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(PhysicalStagger);
+    if (!info)
+        return;
+    while (amount && player->IsAlive())
+    {
+        uint32 const payment = uint32(std::min<uint64>(amount, INT32_MAX));
+        amount -= payment;
+        player->SendSpellNonMeleeDamageLog(player, info, payment, SPELL_SCHOOL_MASK_NORMAL, 0, 0, false, 0);
+        Unit::DealDamage(player, player, payment, nullptr, NODAMAGE, SPELL_SCHOOL_MASK_NORMAL, info, false);
+    }
 }
 bool Direct(SpellInfo const* info)
 {
@@ -363,11 +410,11 @@ class felsworn_player : public PlayerScript
                 state.debt.erase(
                     std::remove_if(state.debt.begin(), state.debt.end(), [](Debt const& debt) { return !debt.ticks; }),
                     state.debt.end());
-                if (player->IsAlive() && amount)
-                    Unit::DealDamage(player, player, uint32(std::min<uint64>(amount, UINT32_MAX)), nullptr, NODAMAGE,
-                                     SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                PayStagger(player, amount);
                 if (!state.debt.empty())
                     state.timers.ScheduleEvent(StaggerTick, 1s);
+                if (player->IsAlive())
+                    ShowStagger(player);
             }
         if (!player->IsAlive())
         {

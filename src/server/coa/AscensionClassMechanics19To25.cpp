@@ -10,7 +10,6 @@ namespace
 {
 constexpr std::uint32_t SPELL_TEMPLAR_RECKONING = 805421;
 constexpr std::uint32_t SPELL_TEMPLAR_RECKONING_ENERGY = 521241;
-constexpr std::uint32_t TEMPLAR_FAMILY = 25;
 constexpr std::uint32_t SPELL_RANGER_ELUDE = 801345;
 constexpr std::uint32_t SPELL_RANGER_ONSLAUGHT = 801951;
 constexpr std::uint32_t SPELL_RANGER_FOREST_DWELLER = 524864;
@@ -30,7 +29,6 @@ constexpr std::uint32_t SPELL_PYROMANCER_ADD_FIVE_HEAT = 807392;
 constexpr std::uint32_t CHRONOMANCER_FAMILY = 28;
 constexpr std::uint32_t PYROMANCER_FAMILY = 30;
 constexpr std::uint32_t INFINITE_SHIELD_CHARGES = 10;
-constexpr std::uint32_t PARADOX_CANNON_PERIOD_MS = 3000;
 
 bool IsTemplarReckoning(std::uint32_t spellId)
 {
@@ -48,44 +46,12 @@ bool IsTemplarReckoning(std::uint32_t spellId)
             return false;
     }
 }
-
-bool IsTemplarSacredSwing(std::uint32_t spellId)
-{
-    switch (spellId)
-    {
-        case 705293:
-        case 748501:
-        case 748502:
-        case 748503:
-        case 748504:
-        case 572769:
-            return true;
-        default:
-            return false;
-    }
-}
 }
 
 void ApplyAscensionClassMechanics19To25(SpellInfo* spellInfo)
 {
     if (!spellInfo)
         return;
-
-    if (IsTemplarSacredSwing(spellInfo->Id))
-    {
-        if (spellInfo->SpellFamilyName == TEMPLAR_FAMILY)
-        {
-            spellInfo->CasterAuraState = AURA_STATE_DEFENSE;
-            spellInfo->CasterAuraSpell = 0;
-        }
-        else
-        {
-            LOG_ERROR("coa",
-                "Skipped unexpected Sacred Swing record {}",
-                spellInfo->Id);
-        }
-        return;
-    }
 
     if (spellInfo->Id == SPELL_CHRONOMANCER_INFINITE_SHIELD)
     {
@@ -110,17 +76,12 @@ void ApplyAscensionClassMechanics19To25(SpellInfo* spellInfo)
 
     if (spellInfo->Id == SPELL_CHRONOMANCER_PARADOX_CANNON)
     {
-        SpellEffectInfo& effect = spellInfo->Effects[EFFECT_0];
-        if (spellInfo->SpellFamilyName == CHRONOMANCER_FAMILY &&
-            effect.Effect == SPELL_EFFECT_APPLY_AURA &&
-            effect.ApplyAuraName == SPELL_AURA_PERIODIC_TRIGGER_SPELL &&
-            effect.TriggerSpell == SPELL_CHRONOMANCER_ECHO_FRAGMENT &&
-            (effect.Amplitude == 2500 ||
-                effect.Amplitude == PARADOX_CANNON_PERIOD_MS))
-        {
-            effect.Amplitude = PARADOX_CANNON_PERIOD_MS;
-        }
-        else
+        SpellEffectInfo const& effect = spellInfo->Effects[EFFECT_0];
+        if (spellInfo->SpellFamilyName != CHRONOMANCER_FAMILY ||
+            effect.Effect != SPELL_EFFECT_APPLY_AURA ||
+            effect.ApplyAuraName != SPELL_AURA_PERIODIC_TRIGGER_SPELL ||
+            effect.TriggerSpell != SPELL_CHRONOMANCER_ECHO_FRAGMENT ||
+            effect.Amplitude != 2500)
         {
             LOG_ERROR("coa",
                 "Skipped unexpected Paradox Cannon record {}",

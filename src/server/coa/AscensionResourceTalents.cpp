@@ -6,6 +6,7 @@
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include <algorithm>
 
 namespace
 {
@@ -15,6 +16,7 @@ enum ResourceTalentSpells : uint32
     Felfury = 800058,
     RecklessAbandon = 504252,
     Thirst = 706613,
+    ThirstCastSpeed = 300796,
     Insatiable = 706621,
     InsatiablePenalty = 706663,
     DeepSecrets = 582307,
@@ -22,7 +24,6 @@ enum ResourceTalentSpells : uint32
     Superconductor = 705646,
     Static = 803102,
     ArmOfThorim = 801847,
-    ChargedConduit = 803790,
     Replenishment = 1257670
 };
 
@@ -105,7 +106,7 @@ class aura_ascension_resource_talent_refresh : public AuraScript
 
     bool Validate(SpellInfo const* info) override
     {
-        return info->Id != Thirst || ValidateSpellInfo({Insatiable, InsatiablePenalty});
+        return info->Id != Thirst || ValidateSpellInfo({Insatiable, InsatiablePenalty, ThirstCastSpeed});
     }
 
     void RefreshTalentBonusForResourceStacks(uint32 stacks)
@@ -133,6 +134,17 @@ class aura_ascension_resource_talent_refresh : public AuraScript
     {
         RefreshTalentBonusForResourceStacks(GetStackAmount());
         ApplyInsatiableWithoutResettingPenaltyTimer(GetTarget());
+        Unit* owner = GetTarget();
+        if (GetId() == Thirst && owner->IsPlayer() && owner->getClass() == CLASS_SON_OF_ARUGAL)
+        {
+            if (!owner->HasAura(ThirstCastSpeed, owner->GetGUID()))
+                owner->AddAura(sSpellMgr->GetSpellInfo(ThirstCastSpeed), 1 << EFFECT_2, owner);
+            if (Aura* castSpeed = owner->GetAura(ThirstCastSpeed, owner->GetGUID()))
+            {
+                castSpeed->SetStackAmount(GetStackAmount());
+                castSpeed->SetDuration(GetDuration());
+            }
+        }
     }
 
     void Remove(AuraEffect const*, AuraEffectHandleModes)
@@ -141,6 +153,7 @@ class aura_ascension_resource_talent_refresh : public AuraScript
         Unit* owner = GetTarget();
         if (GetId() == Thirst && owner->IsPlayer() && owner->getClass() == CLASS_SON_OF_ARUGAL)
         {
+            owner->RemoveAurasDueToSpell(ThirstCastSpeed, owner->GetGUID());
             owner->RemoveAurasDueToSpell(Insatiable, owner->GetGUID());
             owner->RemoveAurasDueToSpell(InsatiablePenalty, owner->GetGUID());
         }
@@ -187,6 +200,36 @@ class aura_ascension_bloodmage_thirst_rage : public AuraScript
     }
 };
 
+class aura_ascension_replenishment_keeps_pending_tick : public AuraScript
+{
+    PrepareAuraScript(aura_ascension_replenishment_keeps_pending_tick);
+
+    int32 pendingTickTimer = 0;
+
+    void CapturePendingTickBeforeRefresh(AuraEffect const* effect, bool&, int32&)
+    {
+        pendingTickTimer = GetAura()->IsAppliedOnTarget(GetUnitOwner()->GetGUID()) ?
+            effect->GetPeriodicTimer() : 0;
+    }
+
+    void RestorePendingTickAfterRefresh(AuraEffect const* effect, AuraEffectHandleModes)
+    {
+        AuraEffect* periodic = GetEffect(effect->GetEffIndex());
+        if (periodic && pendingTickTimer > 0)
+            periodic->SetPeriodicTimer(std::min(pendingTickTimer, periodic->GetAmplitude()));
+        pendingTickTimer = 0;
+    }
+
+    void Register() override
+    {
+        DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(
+            aura_ascension_replenishment_keeps_pending_tick::CapturePendingTickBeforeRefresh, EFFECT_0, SPELL_AURA_ANY);
+        AfterEffectApply += AuraEffectApplyFn(
+            aura_ascension_replenishment_keeps_pending_tick::RestorePendingTickAfterRefresh, EFFECT_0, SPELL_AURA_ANY,
+            AURA_EFFECT_HANDLE_REAPPLY);
+    }
+};
+
 class stormbringer_superconductor : public AllSpellScript
 {
 public:
@@ -197,8 +240,7 @@ public:
     {
         Unit* caster = spell->GetCaster();
         if (!caster->IsPlayer() || caster->getClass() != CLASS_STORMBRINGER || spell->IsTriggered() ||
-            sSpellMgr->GetFirstSpellInChain(spell->GetSpellInfo()->Id) != ArmOfThorim ||
-            caster->HasAura(ChargedConduit))
+            sSpellMgr->GetFirstSpellInChain(spell->GetSpellInfo()->Id) != ArmOfThorim)
             return;
         if (AuraEffect const* talent = caster->GetAuraEffect(Superconductor, EFFECT_0))
         {
@@ -216,5 +258,6 @@ void AddSC_AscensionResourceTalents()
     RegisterSpellScript(aura_ascension_resource_talent);
     RegisterSpellScript(aura_ascension_resource_talent_refresh);
     RegisterSpellScript(aura_ascension_bloodmage_thirst_rage);
+    RegisterSpellScript(aura_ascension_replenishment_keeps_pending_tick);
     new stormbringer_superconductor();
 }

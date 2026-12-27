@@ -1,6 +1,7 @@
 #ifndef AREA52_FEATURED_PETS_H
 #define AREA52_FEATURED_PETS_H
 #include <cstdint>
+#include "Area52FeaturedPetCatalog.h"
 #include <charconv>
 #include <string_view>
 namespace Area52Build
@@ -15,6 +16,7 @@ inline std::uint32_t FeaturedHunterPet(std::uint32_t selection, std::uint32_t ar
             case 84: return 24747;
             case 85: return 35189;
             case 139: return 9906554;
+            case 140: return 1999412;
             default: return 0;
         }
     }
@@ -24,7 +26,8 @@ inline std::uint32_t FeaturedHunterPet(std::uint32_t selection, std::uint32_t ar
         case 24747: return 24747;
         case 35189: return 35189;
         case 6554: return 9906554;
-        default: return 0;
+        case 1999412: return 1999412;
+        default: return CatalogCombatPet(selection) ? selection : 0;
     }
 }
 inline std::uint32_t FeaturedPetAppearance(std::uint32_t selection)

@@ -50,11 +50,11 @@ unsigned HealingPower(Unit const* caster)
     return EquippedPower(player);
 }
 
-uint32 Damage(Unit* target, Unit* attacker, uint32 amount)
+uint32 Damage(Unit* target, Unit* attacker, uint32 amount, SpellInfo const* spell = nullptr)
 {
     if (!enabled.load() || !target || !attacker || target == attacker || !amount)
         return amount;
-    Player const* source = attacker->ToPlayer();
+    Player const* source = (spell && spell->AscensionInheritsPowerScaling) ? nullptr : attacker->ToPlayer();
     Player const* recipient = target->ToPlayer();
     if (source && (recipient || (!target->GetCharmerOrOwnerPlayerOrPlayerItself() && HighRiskWorld(source))))
         amount = Scale(amount, EquippedPower(source), 5);
@@ -86,30 +86,32 @@ public:
         amount = Damage(target, attacker, amount);
     }
 
-    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& amount, SpellInfo const*) override
+    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& amount, SpellInfo const* spell) override
     {
         if (amount > 0)
-            amount = int32(Damage(target, attacker, uint32(amount)));
+            amount = int32(Damage(target, attacker, uint32(amount), spell));
     }
 
     void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& amount,
         SpellInfo const* spell) override
     {
         if (spell && !spell->IsPositive() && !spell->HasAura(SPELL_AURA_PERIODIC_DAMAGE_PERCENT))
-            amount = Damage(target, attacker, amount);
+            amount = Damage(target, attacker, amount, spell);
     }
 
     void OnBeforeHealAbsorb(HealInfo& healInfo) override
     {
         auto const* spell = healInfo.GetSpellInfo();
-        if (spell && spell->SpellFamilyName != SPELLFAMILY_POTION)
+        if (spell && spell->SpellFamilyName != SPELLFAMILY_POTION && !spell->AscensionInheritsPowerScaling)
             healInfo.SetHeal(Scale(healInfo.GetHeal(), HealingPower(healInfo.GetHealer()), 2));
     }
 
     void OnAfterAuraEffectCalculateAmount(AuraEffect const* effect, Unit* caster, int32& amount) override
     {
-        if (amount > 0 && (effect->GetAuraType() == SPELL_AURA_SCHOOL_ABSORB
-            || effect->GetAuraType() == SPELL_AURA_MANA_SHIELD))
+        SpellInfo const* spell = effect->GetSpellInfo();
+        if (amount > 0 && (!spell || !spell->AscensionInheritsPowerScaling) &&
+            (effect->GetAuraType() == SPELL_AURA_SCHOOL_ABSORB
+             || effect->GetAuraType() == SPELL_AURA_MANA_SHIELD))
             amount = int32(Scale(uint32(amount), HealingPower(caster), 2));
     }
 };

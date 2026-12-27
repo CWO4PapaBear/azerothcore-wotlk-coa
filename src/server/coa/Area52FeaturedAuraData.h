@@ -13,7 +13,8 @@ struct FeaturedAura
     std::uint32_t Appearance;
 };
 
-constexpr std::array<FeaturedAura, 106> FeaturedAuras{{
+constexpr std::array<FeaturedAura, 107> FeaturedAuras{{
+    {1617040, 991760, 1999586},
     {97757, 93185, 52398},
     {101402, 83327, 52408},
     {393420, 286525, 2025},

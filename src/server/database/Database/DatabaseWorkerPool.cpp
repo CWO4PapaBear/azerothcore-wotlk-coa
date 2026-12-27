@@ -45,16 +45,6 @@
 #include "Implementation/PlayerbotsDatabase.h"
 #endif
 
-class PingOperation : public SQLOperation
-{
-    //! Operation for idle delaythreads
-    bool Execute() override
-    {
-        m_conn->Ping();
-        return true;
-    }
-};
-
 template <class T>
 DatabaseWorkerPool<T>::DatabaseWorkerPool() :
     _queue(new ProducerConsumerQueue<SQLOperation*>()),
@@ -95,6 +85,11 @@ uint32 DatabaseWorkerPool<T>::Open()
 
     LOG_INFO("sql.driver", "Opening DatabasePool '{}'. Asynchronous connections: {}, synchronous connections: {}.",
         GetDatabaseName(), _async_threads, _synch_threads);
+
+    _queue->Cancel();
+    _connections[IDX_ASYNC].clear();
+    _connections[IDX_SYNCH].clear();
+    _queue->Reset();
 
     uint32 error = OpenConnections(IDX_ASYNC, _async_threads);
 
@@ -323,14 +318,19 @@ void DatabaseWorkerPool<T>::DirectCommitTransaction(SQLTransaction<T>& transacti
         //todo: handle multiple sync threads deadlocking in a similar way as async threads
         uint8 loopBreaker = 5;
 
+        // Retry only while the transaction deadlocks: another error (such as a connection lost during COMMIT) must not
+        // run it again.
         for (uint8 i = 0; i < loopBreaker; ++i)
         {
-            if (!connection->ExecuteTransaction(transaction))
+            int const retryError = connection->ExecuteTransaction(transaction);
+            if (!retryError)
             {
                 transaction->Complete(true);
                 connection->Unlock();
                 return;
             }
+            if (retryError != ER_LOCK_DEADLOCK)
+                break;
         }
     }
 

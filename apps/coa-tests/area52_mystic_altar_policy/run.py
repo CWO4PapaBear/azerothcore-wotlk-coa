@@ -8,7 +8,7 @@ def extract(s, signature):
     return s[a:b]
 def main():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    freepick=(ROOT/'src/server/coa/AscensionFreepick.cpp').read_text()
+    freepick=(ROOT/'src/server/coa/AscensionRealmFreepick.cpp').read_text()
     realm=(ROOT/'src/server/coa/Area52MysticRealm.h').read_text()
     compat=(ROOT/'src/server/coa/AscensionCompat.cpp').read_text()
     guardian=(ROOT/'modules/mod-worldforged-upgrades/src/WorldforgedGuardian.cpp').read_text()
