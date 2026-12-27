@@ -13,7 +13,7 @@ a=priest.index('        if (source == 14751');b=priest.index(';',priest.index('u
 a=priest.index('        if (source == 14751',b);b=priest.index(';',priest.index('unit->RemoveAurasDueToSpell',a))+1;remove=priest[a:b]
 a=cast.index('    if (Player* player = m_caster->ToPlayer(); AscensionFreePick::Applies(player) &&\n        !IsTriggered() && player->HasAura(14751');b=cast.index(';',cast.index('SetScriptValue(14751',a))+1;snapshot=cast[a:b]
 hit=block((R/'src/server/coa/Area52Shadowseer.inc').read_text(),'        if (player && target && AscensionFreePick::Applies(player) &&')
-a=mgr.index('    if (Player* player = eventInfo.GetActor() ? eventInfo.GetActor()->ToPlayer() : nullptr;\n        Area52Shadowseer::InnerFocusBlocks');b=mgr.index('    // proc type',a);gate=mgr[a:b]
+a=mgr.index('    if (Player* player = eventInfo.GetActor() ? eventInfo.GetActor()->ToPlayer() : nullptr;\n        Area52Shadowseer::InnerFocusBlocks');b=mgr.index('return false;',a)+len('return false;');gate=mgr[a:b]
 a=player.index('        uint32 const modifierSource = sSpellMgr->GetSpellTwinSource(mod->spellId);');b=player.index('        if (mod->spellId == 17322',a);modifier=player[a:b]
 records=json.loads((T/'dependency-records.json').read_text());controls=json.loads((T/'inner-focus-and-harvest-control-records.json').read_text())['controls'];records={**controls,**records}
 setup=[]
@@ -45,7 +45,7 @@ struct SpellInfo
 };
 @AFFECTED@
 struct Unit;using Player=Unit;struct Spell;namespace Area52Shadowseer{bool Matches(Player*,SpellInfo const*,unsigned);}
-namespace AscensionFreePick{bool enabled=true;bool Applies(Player*p);}
+namespace AscensionFreePick{bool enabled=true;bool Applies(Player const*p);}
 struct Unit
 {
     bool player=true,focus=false,alive=true,hostile=true,helper=false;unsigned guid=1;std::vector<unsigned>casts;
@@ -54,9 +54,9 @@ struct Unit
     bool IsAlive(){return alive;}bool IsValidAttackTarget(Unit*u){return u&&u->hostile;}
     void CastSpell(Unit*target,unsigned id,bool trigger){assert(target&&trigger);casts.push_back(id);if(id==814751)helper=true;}
     void RemoveAurasDueToSpell(unsigned id,unsigned caster){assert(id==814751&&caster==guid);helper=false;}
-    bool Allows(SpellInfo const*,unsigned,Spell*)const;
+    bool MatchesSpellInteraction(unsigned id,unsigned root)const{return id==root;}bool Allows(SpellInfo const*,unsigned,Spell*)const;
 };
-namespace AscensionFreePick{bool Applies(Player*p){return enabled&&p;}}
+namespace AscensionFreePick{bool Applies(Player const*p){return enabled&&p;}}
 struct Spell
 {
     Unit*m_caster;SpellInfo const*info;bool triggered=false;std::map<unsigned,unsigned>values;

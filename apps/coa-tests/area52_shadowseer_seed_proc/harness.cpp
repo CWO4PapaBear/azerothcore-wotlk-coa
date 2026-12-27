@@ -63,6 +63,8 @@ struct Unit {Player* player=nullptr;Player* ToPlayer()const{return player;}bool 
 namespace AscensionFreePick {bool Enabled(){return true;}bool Applies(Player const* p){return p&&p->realm;}}
 namespace AscensionMysticEnchant {bool DefiasPistolProcEligible(Player*,uint32){return false;}}
 struct DamageInfo {uint32 GetDamage()const{return 100;}int GetAttackType()const{return BASE_ATTACK;}uint32 GetSchoolMask()const{return 8;}int GetDamageType()const{return SPELL_DIRECT_DAMAGE;}};
+constexpr unsigned SPELL_SCHOOL_MASK_HOLY=2;
+struct HealInfo{unsigned GetHeal()const{return 0;}};
 struct ProcEventInfo {
     void const* GetProcSpell() const { return nullptr; }
     Unit* actor=nullptr;Unit* target=nullptr;SpellInfo const* info=nullptr;DamageInfo damage;

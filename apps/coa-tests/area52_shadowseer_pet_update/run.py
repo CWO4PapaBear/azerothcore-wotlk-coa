@@ -12,7 +12,7 @@ while depth:
     depth += (source[end] == '{') - (source[end] == '}')
     end += 1
 method = source[start:end].replace('PetAI::', '')
-code = Path(__file__).with_name('fixture.cpp.in').read_text().replace('@METHOD@', method)
+code = Path(__file__).with_name('fixture.cpp.in').read_text().replace('@METHOD@', method).replace('@POLICY@',source[source.index('namespace PetTactics'):source.index('\n}',source.index('namespace PetTactics'))+2])
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
     (path / 'fixture.cpp').write_text(code)

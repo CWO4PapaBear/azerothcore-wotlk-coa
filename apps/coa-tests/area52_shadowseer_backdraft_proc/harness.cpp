@@ -23,6 +23,7 @@ namespace Area52Shadowseer { template<class... Args> bool InnerFocusBlocks(Args.
 using uint64=std::uint64_t;using uint8=std::uint8_t;using int8=std::int8_t;using uint16=std::uint16_t;using uint32=std::uint32_t;using int32=std::int32_t;
 using Milliseconds=std::chrono::milliseconds;
 @ENUMS@
+constexpr unsigned SPELL_SCHOOL_MASK_HOLY=2;
 constexpr int EFFECT_1=1,EFFECT_2=2,MAX_SPELL_EFFECTS=3,SPELL_SCHOOL_MASK_ALL=127,SPELL_SCHOOL_MASK_MAGIC=126,BASE_ATTACK=0,SPELL_DIRECT_DAMAGE=1,DIRECT_DAMAGE=0,SPELLFAMILY_PALADIN=10;
 
 #define ASSERT(value,...) assert(value)
@@ -62,7 +63,8 @@ struct Unit {Player* player=nullptr;Player* ToPlayer()const{return player;}bool 
 namespace AscensionFreePick {bool Enabled(){return true;}bool Applies(Player const* p){return p&&p->realm;}}
 namespace AscensionMysticEnchant {bool DefiasPistolProcEligible(Player*,uint32){return false;}}
 struct DamageInfo {uint32 GetDamage()const{return 100;}int GetAttackType()const{return BASE_ATTACK;}uint32 GetSchoolMask()const{return 8;}int GetDamageType()const{return SPELL_DIRECT_DAMAGE;}};
-struct ProcEventInfo {
+struct HealInfo{uint32 GetHeal()const{return 0;}};
+struct ProcEventInfo {HealInfo const*GetHealInfo()const{return nullptr;}
     void const* GetProcSpell() const { return nullptr; }
     Unit* actor=nullptr;Unit* target=nullptr;SpellInfo const* info=nullptr;DamageInfo damage;
     uint32 flags=PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS,type=PROC_SPELL_TYPE_NO_DMG_HEAL,phase=PROC_SPELL_PHASE_CAST,hit=PROC_HIT_NORMAL,school=1;

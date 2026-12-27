@@ -1409,7 +1409,7 @@ def validate(scenario, clock=REAL_CLOCK):
                 (kind, value), = field.items()
                 require(kind in {'f32', 'actor_point',
                                  'u8', 'u32', 'u64', 'string', 'buyback_guid', 'item_guid', 'item_bag', 'item_slot', 'gameobject_guid',
-                                 'vendor_slot', 'mail_id', 'mail_item_guid', 'money_mail_id', 'auction_id', 'equipment_set_guid',
+                                 'vendor_slot', 'mail_id', 'mail_item_guid', 'money_mail_id', 'auction_id', 'auction_money_mail', 'equipment_set_guid',
                                  'packed_equipment_set_guid',
                                  'actor_guid', 'packed_actor_guid', 'nearest_creature_guid',
                                  'pet_guid', 'stabled_pet', 'duel_arbiter', 'invited_battleground_type',

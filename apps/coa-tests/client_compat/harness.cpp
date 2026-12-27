@@ -193,6 +193,7 @@ struct WorldSocket : Socket
     std::mutex _worldSessionLock;
     WorldSession* _worldSession;
     bool _authed;
+    bool _usePlaintextWorldHeaders;
     std::size_t _sendBufferSize;
     bool _loggingPackets;
     bool _loggedFirstClientHeader;

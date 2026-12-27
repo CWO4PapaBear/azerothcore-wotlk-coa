@@ -1,3 +1,4 @@
+namespace Area52Thunderpaw{template<class A>unsigned PetDamage(A*,unsigned value){return value;}}
 #include <algorithm>
 #include <array>
 #include <cassert>

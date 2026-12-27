@@ -9,7 +9,7 @@ def block(text,signature):
 unit=(root/'src/server/game/Entities/Unit/Unit.cpp').read_text();start=unit.index('    SpellBonusEntry consecratedGroundBonus{};');end=unit.index('    if (bonus)',start);a=unit.index('    if (apCoeff > 0)',end)
 ap=unit[end:a]+block(unit,'    if (apCoeff > 0)')
 sp=unit[unit.index('        float contribution = DoneAdvertisedBenefit * coeff * factorMod;',a):unit.index('        DoneTotal += int32(contribution);',a)+len('        DoneTotal += int32(contribution);')]
-a=unit.index('    if (AscensionFreePick::Applies(ToPlayer()) && spellProto->GetFirstRankSpell()->Id == 6343)');b=unit.index('\n\n',a);twohand=unit[a:b]
+a=unit.index('    if (AscensionFreePick::Applies(ToPlayer()) && ToPlayer()->MatchesSpellInteraction(spellProto->Id, 6343))');b=unit.index('\n\n',a);twohand=unit[a:b]
 effects=block((root/'src/server/game/Spells/SpellEffects.cpp').read_text(),'void Spell::EffectSchoolDMG(')
 a=effects.index('case SPELLFAMILY_WARRIOR:');b=effects.index('case SPELLFAMILY_WARLOCK:',a);warrior=effects[a:b]
 hero=(root/'src/server/coa/AscensionHeroWarrior.cpp').read_text();contracts=block(hero,'void ApplyAscensionHeroWarriorContracts(')
@@ -55,7 +55,7 @@ float CalculatePct(float value,int pct){return value*pct/100.f;}void ApplyPct(in
 struct ItemTemplate{uint32 InventoryType=17;};struct Item{ItemTemplate info;ItemTemplate const*GetTemplate()const{return &info;}};
 struct Unit{
  using AuraEffectList=std::vector<AuraEffect const*>;AuraEffectList empty;bool area=true,player=true,hasMain=true;uint32 level=80;float ap=0,sp=0;Item weapon;
- Unit*ToPlayer(){return player?this:nullptr;}bool IsPlayer()const{return player;}uint32 GetLevel()const{return level;}
+ bool MatchesSpellInteraction(unsigned id,unsigned root)const{return sSpellMgr->GetFirstSpellInChain(id)==root;}Unit*ToPlayer(){return player?this:nullptr;}bool IsPlayer()const{return player;}uint32 GetLevel()const{return level;}
  int GetTotalAuraModifier(int)const{return 0;}template<class F>int GetTotalAuraModifier(int,F const&)const{return 0;}
  AuraEffectList const&GetAuraEffectsByType(int)const{return empty;}int GetTotalAuraModifierByMiscMask(int,uint32)const{return 0;}
  float GetTotalAttackPowerValue(int)const{return ap;}bool HasAura(uint32)const{return false;}bool HasAuraOrTwin(uint32)const{return false;}AuraEffect const*GetAuraEffect(uint32,int)const{return nullptr;}

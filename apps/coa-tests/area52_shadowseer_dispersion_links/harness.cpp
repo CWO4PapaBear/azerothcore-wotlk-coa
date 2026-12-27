@@ -1,3 +1,4 @@
+namespace Area52MysticRealm{bool UsesFreePickEngine(){return true;}}
 #include <cassert>
 #include <cstdint>
 #include <map>

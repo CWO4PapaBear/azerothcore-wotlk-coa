@@ -12,14 +12,15 @@ enum SpellSpecificType{SPELL_SPECIFIC_NORMAL,SPELL_SPECIFIC_JUDGEMENT,SPELL_SPEC
 struct SpellInfo{unsigned Id,AttributesEx5,root;bool IsSingleTarget()const;bool IsRankOf(SpellInfo const*o)const{return root==o->root;}SpellSpecificType GetSpellSpecific()const{return SPELL_SPECIFIC_NORMAL;}};
 struct Unit;struct Aura
 {
- SpellInfo*info;Unit*caster;bool removed=false,single=false;SpellInfo const*GetSpellInfo()const{return info;}unsigned GetId(){return info->Id;}bool HasEffectType(int)const{return false;}bool IsSingleTargetWith(Aura const*)const;bool IsRemoved(){return removed;}bool IsSingleTarget(){return single;}void SetIsSingleTarget(bool v){single=v;}unsigned GetCasterGUID();void Remove();
+ SpellInfo*info;Unit*caster;bool removed=false,single=false;SpellInfo const*GetSpellInfo()const{return info;}unsigned GetId()const{return info->Id;}bool HasEffectType(int)const{return false;}bool IsSingleTargetWith(Aura const*)const;bool IsRemoved()const{return removed;}bool IsSingleTarget()const{return single;}void SetIsSingleTarget(bool v){single=v;}unsigned GetCasterGUID()const;Unit*GetCaster()const{return caster;}void Remove();
 };
 using UnitAura=Aura;
 struct Unit
 {
- using AuraList=std::list<Aura*>;using AuraMap=std::multimap<unsigned,Aura*>;bool m_cleanupDone=false;AuraMap m_ownedAuras;AuraList list;void _AddAura(UnitAura*,Unit*);void _RemoveNoStackAurasDueToAura(Aura*,bool){}bool IsInWorld(){return true;}bool IsDuringRemoveFromWorld(){return false;}unsigned GetGUID(){return 1;}AuraList&GetSingleCastAuras(){return list;}
+ using AuraList=std::list<Aura*>;using AuraMap=std::multimap<unsigned,Aura*>;bool m_cleanupDone=false;AuraMap m_ownedAuras;AuraList list;void _AddAura(UnitAura*,Unit*);void _RemoveNoStackAurasDueToAura(Aura*,bool){}bool IsInWorld(){return true;}bool IsDuringRemoveFromWorld(){return false;}unsigned GetGUID(){return 1;}Unit*ToPlayer(){return this;}AuraList&GetSingleCastAuras(){return list;}
 };
-unsigned Aura::GetCasterGUID(){return caster->GetGUID();}void Aura::Remove(){removed=true;caster->list.remove(this);}
+unsigned Aura::GetCasterGUID()const{return caster->GetGUID();}void Aura::Remove(){removed=true;caster->list.remove(this);}
+namespace AscensionFreePick{bool Applies(Unit* player){return player!=nullptr;}}
 @NATIVE@
 int main()
 {

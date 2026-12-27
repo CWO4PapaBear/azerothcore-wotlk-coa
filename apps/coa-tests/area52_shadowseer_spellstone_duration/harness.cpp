@@ -8,7 +8,7 @@ enum{SPELL_EFFECT_HANDLE_HIT_TARGET=1,SPELLFAMILY_SHAMAN=11,BASE_ATTACK=0,OFF_AT
 #define LOG_ERROR(...)
 #define LOG_GM(...)
 struct SpellInfo{unsigned Id=0,SpellFamilyName=5;std::array<unsigned,3>SpellFamilyFlags{};struct Effect{unsigned MiscValue=0;};std::array<Effect,3>Effects;};
-struct Manager{std::map<unsigned,SpellInfo>rows;unsigned GetSpellTwinSource(unsigned id){return id;}SpellInfo const*GetSpellInfo(unsigned id){auto i=rows.find(id);return i==rows.end()?nullptr:&i->second;}}manager,*sSpellMgr=&manager;
+struct Manager{unsigned GetFirstSpellInChain(unsigned id)const{return id;}std::map<unsigned,SpellInfo>rows;unsigned GetSpellTwinSource(unsigned id){return id;}SpellInfo const*GetSpellInfo(unsigned id){auto i=rows.find(id);return i==rows.end()?nullptr:&i->second;}}manager,*sSpellMgr=&manager;
 struct SpellItemEnchantmentEntry{unsigned charges=0;};struct Store{std::map<unsigned,SpellItemEnchantmentEntry>rows;auto const*LookupEntry(unsigned id){auto i=rows.find(id);return i==rows.end()?nullptr:&i->second;}}store;auto& sSpellItemEnchantmentStore=store;
 struct Item;struct Session{bool HasPermission(unsigned){return false;}};namespace rbac{enum{RBAC_PERM_LOG_GM_TRADE=1};}
 struct Player{bool area=true,player=true;unsigned id=7;std::vector<unsigned>events;bool IsPlayer()const{return player;}Player*ToPlayer(){return player?this:nullptr;}unsigned GetGUID()const{return id;}Item*GetWeaponForAttack(int){return nullptr;}void ApplyEnchantment(Item*,unsigned,bool apply){events.push_back(apply?3:1);}Session*GetSession(){static Session session;return &session;}void RemoveTradeableItem(Item*){events.push_back(4);}};

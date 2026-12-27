@@ -10,6 +10,10 @@ prefix=(root/'apps/coa-tests/area52_shadowseer_events/harness.cpp').read_text().
 prefix=prefix.replace('namespace Area52MysticRealm { bool UsesFreePickEngine() { return AscensionFreePick::enabled; } }','')
 prefix=prefix.replace('unsigned Effect = 6, ApplyAuraName = 42','unsigned Effect = 0, ApplyAuraName = 0').replace('bool IsAura(unsigned type) const','bool IsEffect() const { return Effect != 0; }\n    bool IsAura(unsigned type) const')
 prefix=prefix.replace('unsigned Id = 0, ProcCharges','unsigned Attributes = 0; bool IsPassive() const { return Attributes & 0x40; }\n    unsigned Id = 0, ProcCharges')
+prefix=prefix.replace('struct flag96 {','struct flag96 { bool operator==(flag96 const& other)const{return a==other.a&&b==other.b&&c==other.c;}')
+prefix=prefix.replace('unsigned value; SpellImplicitTargetInfo','unsigned GetTarget()const{return value;} unsigned value; SpellImplicitTargetInfo')
+prefix=prefix.replace('struct Manager {','struct Manager {bool IsSpellMemberOfSpellGroup(unsigned,unsigned){return false;}unsigned GetSpellGroupStackRule(unsigned){return 0;}')
+prefix='using SpellGroup=unsigned;constexpr unsigned SPELL_GROUP_STACK_RULE_EXCLUSIVE=1,SPELL_AURA_313=313;\n'+prefix
 prefix=prefix.replace('struct AuraEffect {','struct AuraEffect { void HandleNULL() {} void HandleUnused() {} void HandleSupported() {}')
 prefix=prefix.replace('struct Spell {','struct Spell { void EffectNULL() {} void EffectUnused() {} void EffectSupported() {}')
 prefix=prefix.replace('unsigned GetNextSpellInChain(unsigned id) { return next[id]; }','unsigned GetNextSpellInChain(unsigned id) { return next[id]; }\n    void const* GetSpellProcEntry(unsigned id) { return procs.contains(id)?this:nullptr; }\n    std::set<unsigned> procs;')
