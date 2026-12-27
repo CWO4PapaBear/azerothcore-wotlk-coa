@@ -9,7 +9,7 @@ def block(s,key):
 mgr=(R/'src/server/game/Spells/SpellMgr.cpp').read_text();mh=(R/'src/server/game/Spells/SpellMgr.h').read_text();aura=(R/'src/server/game/Spells/Auras/SpellAuras.cpp').read_text();eff=(R/'src/server/game/Spells/Auras/SpellAuraEffects.cpp').read_text();info=(R/'src/server/game/Spells/SpellInfo.cpp').read_text();defs=(R/'src/server/shared/SharedDefines.h').read_text()
 enums='\n'.join(block(mh,'enum '+name)+';' for name in ['ProcFlags','ProcFlagsSpellType','ProcFlagsSpellPhase','ProcFlagsHit','ProcAttributes'])
 names=set(re.findall(r'^\s*(\w+)\s*=',enums,re.M))
-code=(R/'apps/coa-tests/area52_shadowseer_darkness_proc/harness.cpp').read_text();code=code[:code.index('int main()')]
+code=(R/'apps/coa-tests/area52_shadowseer_darkness_proc/harness.cpp').read_text().replace('@NATIVE_PROC_ENUMS@','');code=code[:code.index('int main()')]
 def filterConstants(match):
  typ,values=match.groups();keep=[v for v in values.split(',') if v.split('=')[0].strip() not in names];return ('constexpr '+typ+' '+','.join(keep)+';') if keep else ''
 code=re.sub(r'constexpr (uint32|unsigned) ([^;\n]+);',filterConstants,code)

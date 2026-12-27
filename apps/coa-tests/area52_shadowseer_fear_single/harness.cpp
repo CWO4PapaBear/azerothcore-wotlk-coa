@@ -17,7 +17,7 @@ struct Unit;struct Aura
 using UnitAura=Aura;
 struct Unit
 {
- using AuraList=std::list<Aura*>;using AuraMap=std::multimap<unsigned,Aura*>;bool m_cleanupDone=false;AuraMap m_ownedAuras;AuraList list;void _AddAura(UnitAura*,Unit*);void _RemoveNoStackAurasDueToAura(Aura*,bool){}bool IsInWorld(){return true;}bool IsDuringRemoveFromWorld(){return false;}unsigned GetGUID(){return 1;}Unit*ToPlayer(){return this;}AuraList&GetSingleCastAuras(){return list;}
+ using AuraList=std::list<Aura*>;using AuraMap=std::multimap<unsigned,Aura*>;bool HasAura(unsigned)const{return false;}bool m_cleanupDone=false;AuraMap m_ownedAuras;AuraList list;void _AddAura(UnitAura*,Unit*);void _RemoveNoStackAurasDueToAura(Aura*,bool){}bool IsInWorld(){return true;}bool IsDuringRemoveFromWorld(){return false;}unsigned GetGUID(){return 1;}Unit*ToPlayer(){return this;}AuraList&GetSingleCastAuras(){return list;}
 };
 unsigned Aura::GetCasterGUID()const{return caster->GetGUID();}void Aura::Remove(){removed=true;caster->list.remove(this);}
 namespace AscensionFreePick{bool Applies(Unit* player){return player!=nullptr;}}

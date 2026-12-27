@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstdio>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -26,5 +27,5 @@ template<class T,class U>void AddPct(T&value,U amount){value+=value*amount/100;}
 @FUNCTIONS@
 float Unit::Taken(Unit const*caster,SpellInfo const*spellProto)const{float TakenTotalMod=1;@TAKEN@ return TakenTotalMod;}
 Unit owner,victim;
-void Check(unsigned id,bool expected){auto const&spell=manager.rows.at(id);float value=victim.Taken(&owner,&spell);assert(std::abs(value-(expected?1.2f:1.f))<.00001f);Unit wrong;wrong.guid=2;assert(victim.Taken(&wrong,&spell)==1);assert(victim.Taken(nullptr,&spell)==1);}
+void Check(unsigned id,bool expected){auto const&spell=manager.rows.at(id);float value=victim.Taken(&owner,&spell);if(std::abs(value-(expected?1.2f:1.f))>=.00001f)std::fprintf(stderr,"Haunt spell %u expected %d got %f\n",id,expected,value);assert(std::abs(value-(expected?1.2f:1.f))<.00001f);Unit wrong;wrong.guid=2;assert(victim.Taken(&wrong,&spell)==1);assert(victim.Taken(nullptr,&spell)==1);}
 int main(){@SETUP@ for(unsigned id:{@HAUNTS@}){Aura aura{&owner};AuraEffect effect{&manager.rows.at(id),2,1,&aura};victim.effects={&effect};@CASES@ auto seed=manager.rows.at(27285);seed.SchoolMask=4;assert(std::abs(victim.Taken(&owner,&seed)-1.2f)<.00001f);seed.SchoolMask=36;assert(std::abs(victim.Taken(&owner,&seed)-1.2f)<.00001f);AuraEffect foreign=effect;foreign.casterGUID=2;victim.effects={&effect,&foreign};assert(std::abs(victim.Taken(&owner,&seed)-1.2f)<.00001f);Unit other;other.guid=2;assert(std::abs(victim.Taken(&other,&seed)-1.2f)<.00001f);victim.effects.clear();assert(victim.Taken(&owner,&seed)==1);}}

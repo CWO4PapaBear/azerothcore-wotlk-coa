@@ -84,7 +84,9 @@ struct Manager
     std::map<unsigned,SpellInfo>spells;std::map<unsigned,int>proc;
     int const*GetSpellProcEntry(unsigned id){return &proc[id];}
     unsigned GetSpellTwinSource(unsigned id){return id;}
-    bool Gate(int const&procEntry,Event&eventInfo){@GATE@ return true;}
+    bool Gate(int const&procEntry,Event&eventInfo){@GATE@
+    return true;
+}
 }manager;auto*sSpellMgr=&manager;
 bool Unit::Allows(SpellInfo const*spellInfo,unsigned id,Spell*spell)const
 {

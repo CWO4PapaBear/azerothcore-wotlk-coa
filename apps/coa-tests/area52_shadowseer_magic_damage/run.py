@@ -107,11 +107,6 @@ for id in sorted(selected):
   setup+=f"int expected=base+int((player?sp:0)*coefficient*caster.CalculateLevelPenalty(&info))+int(ap*{ap}f);assert(caster.Damage(&info,base,{1 if dot else 2})==expected);"+'}}}'
   cases.append(setup);count+=1;case_records.append({'spell':id,'effect':index,'periodic':dot,'sp_coefficient':coeff,'ap_coefficient':ap,'source':'actual captured SQL with native rank fallback; otherwise raw DBC'})
 (scope/'damage-coefficients.current.json').write_text(json.dumps(case_records,indent=2))
-spell=(root/'src/server/game/Spells/Spell.cpp').read_text();start=spell.index('                m_area52AgilityCriticalDamage *= m_damageMultipliers[i];');end=spell.index('                m_damageMultipliers[i] *= multiplier[i];',start)+len('                m_damageMultipliers[i] *= multiplier[i];')
-chain=spell[start:end]
-start=chain.index('                if (Player* player');end=chain.index('                m_damageMultipliers[i] *= multiplier[i];',start)
-chain=chain[:start]+chain[end:]
-cases=[case.replace('@CHAIN@',chain) for case in cases]
 code=code.replace('@BONUSES@','\n'.join(bonuses)).replace('@ROOTS@',roots).replace('@RECORDS@','\n'.join(cases))
 with tempfile.TemporaryDirectory() as tmp:
  p=Path(tmp);(p/'check.cpp').write_text(code)

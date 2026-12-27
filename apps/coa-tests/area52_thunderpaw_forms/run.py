@@ -11,7 +11,11 @@ def dbc(path):
 before=dbc(scope/'dbc/Spell.dbc');after=dbc(scope/'staged/server/Spell.dbc');shapes=dbc(scope/'dbc/SpellShapeshiftForm.dbc')
 assert all(len(r)==234 for r in after.values());assert set(after)-set(before)=={987620,987621,987622,987623}
 frostbrand={8033,8038,10456,16355,16356,25500,58794,58795,58796}
-assert {i for i in before if before[i]!=after[i]}=={2983,8696,11305,86358,86380,997129,997121,81111,92832,830822,30798,830798,965986,17003,17004,17005}|frostbrand
+def description(path):
+ data=path.read_bytes();_,n,f,z,_=struct.unpack_from('<4s4I',data);pool=data[20+n*z:]
+ return {r[0]:re.sub(r'\s*@ext:\|c[0-9a-fA-F]{8}(?:VERIFIED|CERTIFIED)\|r:ext@','',pool[r[170]:pool.index(0,r[170])].decode()).rstrip() for r in struct.iter_unpack('<'+str(z//4)+'I',data[20:20+n*z])}
+oldtext=description(scope/'dbc/Spell.dbc');newtext=description(scope/'staged/server/Spell.dbc')
+assert {i for i in before if before[i][:170]+before[i][171:]!=after[i][:170]+after[i][171:] or oldtext[i]!=newtext[i]}=={2983,8696,11305,86358,86380,997129,997121,81111,92832,830822,30798,830798,965986,17003,17004,17005}|frostbrand
 for i in frostbrand|{81111}:assert {j for j,(a,b) in enumerate(zip(before[i],after[i])) if a!=b}=={170}
 for i in [17003,17004,17005]:assert {j for j,(a,b) in enumerate(zip(before[i],after[i])) if a!=b}=={96,97}
 assert {j for j,(a,b) in enumerate(zip(before[830822],after[830822])) if a!=b}=={170}

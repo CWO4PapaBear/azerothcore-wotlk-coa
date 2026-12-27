@@ -13,7 +13,7 @@ prefix=prefix.replace('unsigned Id = 0, ProcCharges','unsigned Attributes = 0; b
 prefix=prefix.replace('struct flag96 {','struct flag96 { bool operator==(flag96 const& other)const{return a==other.a&&b==other.b&&c==other.c;}')
 prefix=prefix.replace('unsigned value; SpellImplicitTargetInfo','unsigned GetTarget()const{return value;} unsigned value; SpellImplicitTargetInfo')
 prefix=prefix.replace('struct Manager {','struct Manager {bool IsSpellMemberOfSpellGroup(unsigned,unsigned){return false;}unsigned GetSpellGroupStackRule(unsigned){return 0;}')
-prefix='using SpellGroup=unsigned;constexpr unsigned SPELL_GROUP_STACK_RULE_EXCLUSIVE=1,SPELL_AURA_313=313;\n'+prefix
+prefix='using SpellGroup=unsigned;constexpr unsigned SPELL_GROUP_STACK_RULE_EXCLUSIVE=1,SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST=4,SPELL_AURA_313=313;\n'+prefix
 prefix=prefix.replace('struct AuraEffect {','struct AuraEffect { void HandleNULL() {} void HandleUnused() {} void HandleSupported() {}')
 prefix=prefix.replace('struct Spell {','struct Spell { void EffectNULL() {} void EffectUnused() {} void EffectSupported() {}')
 prefix=prefix.replace('unsigned GetNextSpellInChain(unsigned id) { return next[id]; }','unsigned GetNextSpellInChain(unsigned id) { return next[id]; }\n    void const* GetSpellProcEntry(unsigned id) { return procs.contains(id)?this:nullptr; }\n    std::set<unsigned> procs;')

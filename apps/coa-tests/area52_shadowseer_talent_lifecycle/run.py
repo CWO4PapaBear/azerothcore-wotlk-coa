@@ -76,9 +76,9 @@ def verify(item):
 if __name__ == '__main__':
     scope=Path(os.environ['SHADOWSEER_SCOPE'])
     entries=[item for item in json.loads((scope/'queue.json').read_text()) if item['kind']=='talent']
-    assert len(entries)==24
+    assert len(entries)==25
     for item in entries:
         print(item["id"],item["name"],flush=True)
         verify(item)
-    print('PASS all 24 selected talent rank lifecycles; native authorization/synchronization, current ranks, removal/relearning, stale/missing passives, independent grants, repeated events and other-mode controls. Adapter limits above apply; saved reader/order and runtime effect magnitude are separate gates.')
+    print('PASS all 25 selected talent rank lifecycles; native authorization/synchronization, current ranks, removal/relearning, stale/missing passives, independent grants, repeated events and other-mode controls. Adapter limits above apply; saved reader/order and runtime effect magnitude are separate gates.')
 

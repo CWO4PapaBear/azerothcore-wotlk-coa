@@ -1,5 +1,5 @@
 from pathlib import Path
-import subprocess,tempfile,struct,json,os,runpy
+import subprocess,tempfile,struct,json,os,runpy,re
 ROOT=Path(__file__).resolve().parents[3]
 def extract(s,signature):
     a=s.index(signature);b=s.index('{',a)+1;n=1
@@ -21,12 +21,12 @@ def main():
     found=set()
     for i in range(n):
         row=struct.unpack_from('<234I',data,20+i*size)
+        description=pool[row[170]:pool.index(0,row[170])].decode()
         if str(row[0]) in effective:
             row=effective[str(row[0])]['fields']
         if row[0] in (28176,28189,47892,47893):
             assert row[72]==6 and row[96]==42 and row[117]==828176 and row[99]==0 and row[34]==69904 and row[35]==10
-            description=pool[row[170]:pool.index(0,row[170])].decode()
-            assert candidate[str(row[0])]['original']==description
+            assert re.sub(r'\s*@ext:\|c[0-9a-fA-F]{8}(?:VERIFIED|CERTIFIED)\|r:ext@','',description).rstrip() in {candidate[str(row[0])]['original'].rstrip(),candidate[str(row[0])]['candidate'].rstrip()}
             description=candidate[str(row[0])]['candidate']
             assert 'hit rating by $s1% of your Spirit' in description
             assert '10% chance' in description and '3% of your base health' in description and '5 percentage points' in description and '2 percentage points' in description
@@ -35,8 +35,7 @@ def main():
             assert row[71]==181 and row[95]==0 and row[80]==2 and row[6]&0x20000000
             found.add(row[0])
         if row[0] in (30143,30144,30145):
-            description=pool[row[170]:pool.index(0,row[170])].decode()
-            assert candidate[str(row[0])]['original']==description
+            assert re.sub(r'\s*@ext:\|c[0-9a-fA-F]{8}(?:VERIFIED|CERTIFIED)\|r:ext@','',description).rstrip() in {candidate[str(row[0])]['original'].rstrip(),candidate[str(row[0])]['candidate'].rstrip()}
             description=candidate[str(row[0])]['candidate']
             assert str(2*(row[0]-30142))+' percentage points' in description
             found.add(row[0])

@@ -16,6 +16,9 @@ z=rows['17800']['record'];assert(z[71],z[95],z[80]+1,z[110],z[40])==(6,179,5,126
 assert rows['22959']['record'][71]==6 and rows['22959']['record'][95]==179
 scope=Path(os.environ['SHADOWSEER_SCOPE']);assert '1037\t17800' in (scope/'sql/groups.tsv').read_text() and '1037\t3' in (scope/'sql/stack_rules.tsv').read_text()
 base=(r/'apps/coa-tests/area52_steward_borrowed_proc/harness.cpp').read_text().split('@PROC@')[0]
+header=(r/'src/server/game/Spells/SpellMgr.h').read_text()
+enums='\n'.join(extract(header,'enum '+name)+';' for name in ['ProcFlags','ProcFlagsSpellType','ProcFlagsSpellPhase','ProcFlagsHit','ProcAttributes'])
+base='\n'.join(line for line in base.splitlines() if not line.startswith('constexpr uint32 PROC_FLAG_DONE_MELEE_AUTO_ATTACK='))+'\n'+enums+'\nconstexpr uint32 BASE_ATTACK=0,SPELLFAMILY_PALADIN=10,SPELL_SCHOOL_MASK_MAGIC=126,SPELL_DIRECT_DAMAGE=1,DIRECT_DAMAGE=0;\n'
 base=base.replace('struct SpellInfo{','struct SpellInfo{struct Effect{unsigned TriggerSpell=0;};').replace('bool IsAffected(uint32 fam','Effect Effects[3];unsigned GetCategory()const{return 0;}bool IsAffected(uint32 fam')
 base=base.replace('struct Player{','struct Player{Player*castTarget=nullptr;unsigned castId=0,casts=0;std::map<unsigned,int>known;auto const&GetSpellMap(){return known;}void RemoveSpellCooldown(unsigned,bool){}void RemoveCategoryCooldown(unsigned){}void CastSpell(Player*t,unsigned id,bool,void*,void const*){castTarget=t;castId=id;++casts;}void CastSpell(Player*t,SpellInfo const*s,bool b,void*p,void const*a){CastSpell(t,s->Id,b,p,a);}')
 base=base.replace('Player* GetActionTarget(){return actor;}','Player* target=nullptr;Player* GetActionTarget(){return target?target:actor;}')
