@@ -2354,6 +2354,7 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
                         mod += (GetTotalAuraMultiplier(SPELL_AURA_MOD_CRIT_DAMAGE_BONUS, [this, damageInfo, i](AuraEffect const* effect)
                         {
                             return (effect->GetMiscValue() & damageInfo->damages[i].damageSchoolMask) &&
+                                (effect->GetId() != 453314 || !AscensionFreePick::Applies(ToPlayer())) &&
                                 (effect->GetId() != 986200 || !AscensionFreePick::Applies(ToPlayer()));
                         }) - 1.0f) * 100;
                     }
@@ -19041,7 +19042,12 @@ float Unit::MeleeSpellMissChance(Unit const* victim, WeaponAttackType attType, i
 
     // Ascension: chance to hit with off-hand auto attacks (Fury Mastery)
     if (!spellId && attType == OFF_ATTACK)
+    {
         missChance -= float(GetTotalAuraModifier(SPELL_AURA_ASCENSION_MOD_OFFHAND_HIT_CHANCE));
+        if (Player const* player = ToPlayer())
+            if (AscensionFreePick::Applies(player) && player->HasActiveSpell(46917))
+                missChance -= 5.0f;
+    }
 
     // bonus from skills is 0.04%
     //miss_chance -= skillDiff * 0.04f;

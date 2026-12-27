@@ -957,8 +957,31 @@ public:
 
 #include "Area52CarnageAbilities.inc"
 
+class area52_capacitor_damage : public AllSpellScript
+{
+public:
+    area52_capacitor_damage() : AllSpellScript("area52_capacitor_damage", {ALLSPELLHOOK_ON_CALCULATED_TARGET}) { }
+
+    void OnSpellCalculatedTarget(Spell* spell, Unit* target, TargetInfo& hit) override
+    {
+        if (!spell || !target || hit.damage <= 0 || spell->GetSpellInfo()->Id != 954519)
+            return;
+        Unit* source = spell->GetCaster();
+        Unit* owner = OwnerOf(source);
+        Summon const* summon = RowOf(source);
+        if (!owner || spell->GetOriginalCaster() != owner || !AscensionFreePick::Applies(owner->ToPlayer()) ||
+            !summon || summon->Kind != Behaviour::Delay || summon->Payload != 954519 || !target->IsCreature() ||
+            !target->ToCreature()->HasMechanicTemplateImmunity(1ULL << MECHANIC_STUN))
+            return;
+        hit.damage = int32(std::min<int64>(int64(hit.damage) * 4, INT_MAX));
+        hit.damageBeforeTakenMods = int32(std::clamp<int64>(int64(hit.damageBeforeTakenMods) * 4, INT_MIN, INT_MAX));
+        hit.area52AgilityCriticalDamage *= 4.0f;
+    }
+};
+
 void AddSC_AscensionSummonedEffects()
 {
+    new area52_capacitor_damage();
     new Area52CarnageAbilityMetadata();
     new Area52EnrageMaulCleave();
     new Area52IronfurApplications();

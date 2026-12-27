@@ -5200,13 +5200,14 @@ public:
       {
           std::lock_guard lock(_mutex);
           auto it=_vanityLogin.find(p->GetGUID().GetCounter());
-          if(it==_vanityLogin.end() || it->second.session!=p->GetSession()) return;
+          if (it==_vanityLogin.end() || it->second.session!=p->GetSession()) return;
           auto& v=it->second;
-          if(v.waiting && (v.indexed || GetMSTimeDiffToNow(v.since)>=350)) {
+          if (v.waiting && (v.indexed || GetMSTimeDiffToNow(v.since)>=350))
+          {
               v.waiting=false; resume=true;
           }
       }
-      if(resume) SendPatchStream(p,true);
+      if (resume) SendPatchStream(p,true);
       bool matched;
       uint32 waited;
       {
@@ -5237,17 +5238,19 @@ public:
       _sentSwapEntries.erase(guid);
     }
     int stage=0;
-    if(ReceivesPatchRows(player) && AscensionFreePick::Applies(player) && std::getenv("AREA52_LOGIN_INDEX")) {
+    if (ReceivesPatchRows(player) && AscensionFreePick::Applies(player) && std::getenv("AREA52_LOGIN_INDEX"))
+    {
       std::lock_guard lock(_mutex);
-      if(player->GetSession()->GetAscensionPatchStreamGuid()==guid) return;
+      if (player->GetSession()->GetAscensionPatchStreamGuid()==guid) return;
       auto& v=_vanityLogin[guid];
-      if(v.session!=player->GetSession()) v=PendingVanity{player->GetSession()};
-      if(!resume && !v.indexed) {
-        if(!v.waiting) {v.since=getMSTime();v.waiting=true;}
+      if (v.session!=player->GetSession()) v=PendingVanity{player->GetSession()};
+      if (!resume && !v.indexed)
+      {
+        if (!v.waiting) {v.since=getMSTime();v.waiting=true;}
         return;
       }
       v.waiting=false;
-      if(v.indexed) stage=2;
+      if (v.indexed) stage=2;
     }
     PreparedPatchRows const &rows = GetPreparedPatchRows();
     {
@@ -5948,7 +5951,7 @@ private:
         packet << uint32(0);
     }
 
-    if(currentFilter && currentFilter->owner==player && currentFilter->omit(3,packet.contents(),packet.size())) return 0;
+    if (currentFilter && currentFilter->owner==player && currentFilter->omit(3,packet.contents(),packet.size())) return 0;
     return SendRowPacket(player, packet);
   }
 
@@ -5959,7 +5962,7 @@ private:
     for (uint32 value : row.Values)
       packet << value;
     AppendSizedString(packet, row.ModelName);
-    if(currentFilter && currentFilter->owner==player && currentFilter->omit(2,packet.contents(),packet.size())) return 0;
+    if (currentFilter && currentFilter->owner==player && currentFilter->omit(2,packet.contents(),packet.size())) return 0;
     return SendRowPacket(player, packet);
   }
 
@@ -5970,7 +5973,7 @@ private:
       packet << value;
     for (std::string const &text : row.Strings)
       AppendSizedString(packet, text);
-    if(currentFilter && currentFilter->owner==player && currentFilter->omit(4,packet.contents(),packet.size())) return 0;
+    if (currentFilter && currentFilter->owner==player && currentFilter->omit(4,packet.contents(),packet.size())) return 0;
     return SendRowPacket(player, packet);
   }
 
@@ -5978,7 +5981,7 @@ private:
     WorldPacket packet(SMSG_PATCH_ITEM, row.size() * sizeof(uint32));
     for (uint32 value : row)
       packet << value;
-    if(currentFilter && currentFilter->owner==player && currentFilter->omit(5,packet.contents(),packet.size())) return 0;
+    if (currentFilter && currentFilter->owner==player && currentFilter->omit(5,packet.contents(),packet.size())) return 0;
     return SendRowPacket(player, packet);
   }
 
@@ -6130,7 +6133,7 @@ private:
                            CalculatePct(maxMana, cost.percent));
     for (std::string const &text : row.Strings)
       AppendSizedString(packet, text);
-    if(currentFilter && currentFilter->owner==player && currentFilter->omit(1,packet.contents(),packet.size())) return 0;
+    if (currentFilter && currentFilter->owner==player && currentFilter->omit(1,packet.contents(),packet.size())) return 0;
     return SendRowPacket(player, packet);
   }
 
@@ -12472,6 +12475,8 @@ public:
             AscensionCollectionService::Instance().PrepareOwnedCompanionsBeforeMap(player);
             AscensionCollectionService::Instance().PrepareOwnedBankSpellsBeforeMap(player);
             AscensionClassService::Instance().PrepareHeroProficienciesBeforeMap(player);
+            if (AscensionFreePick::RestoreSelectedAbilitiesForLogin(player))
+                player->SendInitialSpells();
             AscensionClassService::Instance().PrepareTaughtAbilitiesBeforeMap(player);
             AscensionClassService::Instance().QueueCharacterAdvancementState(player);
         }

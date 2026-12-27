@@ -935,6 +935,11 @@ void AuraEffect::HandleEffect(AuraApplication* aurApp, uint8 mode, bool apply)
     if ((apply && aurApp->GetRemoveMode()) || prevented)
         return;
 
+    if (apply && (mode & AURA_EFFECT_HANDLE_REAL) &&
+        (GetAuraType() == SPELL_AURA_MOD_STUN || GetAuraType() == SPELL_AURA_MOD_FEAR ||
+            GetAuraType() == SPELL_AURA_MOD_SILENCE))
+        AscensionFreePick::OnAstralShiftControl(aurApp->GetTarget(), this);
+
     pAuraEffectHandler handler = AuraEffectHandler[GetAuraType()];
     if (!handler)
         handler = &AuraEffect::HandleNoImmediateEffect;

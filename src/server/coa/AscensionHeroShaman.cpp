@@ -2,6 +2,7 @@
 
 #include "DBCStores.h"
 #include "AscensionFreePick.h"
+#include "Area52LightningMastery.h"
 #include "Area52WindEquipment.h"
 #include "Config.h"
 #include "SpellAuras.h"
@@ -182,6 +183,10 @@ void ConfigureArea52DualWield(SpellInfo* info)
 #include "Area52WindRager.inc"
 #include "Area52Zephyr.inc"
 #include "Area52Unrelenting.inc"
+#include "Area52Shamanism.inc"
+#include "Area52AirAscendance.inc"
+#include "Area52AirAscendanceDamage.inc"
+#include "Area52LightningMastery.inc"
 
 class area52_wind_metadata final : public GlobalScript
 {
@@ -330,6 +335,11 @@ void AddSC_AscensionHeroShaman()
     new area52_wind_metadata();
     new area52_unrelenting_cast();
     new area52_unrelenting_cleanup();
+    new area52_shamanism_cooldowns();
+    new area52_air_ascendance();
+    new area52_air_ascendance_damage();
+    RegisterSpellScript(aura_area52_lightning_mastery_generation);
+    RegisterSpellScript(aura_area52_raw_power);
     new area52_zephyr_hits();
     new area52_zephyr_cleanup();
     Area52ZephyrRegistered = true;

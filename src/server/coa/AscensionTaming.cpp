@@ -29,7 +29,8 @@ namespace AscensionTaming
 {
 bool IsArea52Domination(Unit const* caster, std::uint32_t spell)
 {
-    return (spell == 891 || spell == 899) && caster && AscensionFreePick::Applies(caster->ToPlayer());
+    return (spell == 891 || spell == 899 || spell == 91606 || spell == 93569) &&
+        caster && AscensionFreePick::Applies(caster->ToPlayer());
 }
 
 bool HasDominationAttention(Unit const* caster, Unit const* target, std::uint32_t spell)

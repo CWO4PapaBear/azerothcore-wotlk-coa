@@ -15,6 +15,19 @@ bool Slam(uint32 id)
     return std::find(SlamRanks.begin(), SlamRanks.end(), id) != SlamRanks.end();
 }
 
+constexpr std::array<uint32, 8> BladeRanks = {978823, 979073, 979074, 979075, 979076, 979077, 979078, 979079};
+constexpr std::array<uint32, 8> BladeDamageRanks = {978840, 979913, 979914, 979915, 979916, 979917, 979918, 979919};
+
+bool IsBlade(uint32 id)
+{
+    return std::find(BladeRanks.begin(), BladeRanks.end(), id) != BladeRanks.end();
+}
+
+bool IsBladeDamage(uint32 id)
+{
+    return std::find(BladeDamageRanks.begin(), BladeDamageRanks.end(), id) != BladeDamageRanks.end();
+}
+
 bool WeaponReady(Player* player)
 {
     Item* main = player ? player->GetWeaponForAttack(BASE_ATTACK, true) : nullptr;
@@ -69,7 +82,7 @@ public:
         using namespace Area52ThunderSlam;
         Player* player = spell && spell->GetCaster() ? spell->GetCaster()->ToPlayer() : nullptr;
         if (!player || !AscensionFreePick::Applies(player) ||
-            (!Slam(spell->GetSpellInfo()->Id) && spell->GetSpellInfo()->Id != Blade))
+            (!Slam(spell->GetSpellInfo()->Id) && !IsBlade(spell->GetSpellInfo()->Id)))
             return;
         if (!Active(player))
             result = SPELL_FAILED_EQUIPPED_ITEM_CLASS;
@@ -93,7 +106,7 @@ public:
             }
             player->CastSpell(player, Charges, true);
         }
-        if (Slam(info->Id) || info->Id == Blade)
+        if (Slam(info->Id) || IsBlade(info->Id))
         {
             if (Aura* charges = player->GetAura(Charges, player->GetGUID()))
                 charges->ModStackAmount(-1);
@@ -120,7 +133,7 @@ public:
         }
         if (!pvp && spell->GetScriptValue(Assault) && Matches(player, info, 403))
             Scale(hit, 2.2f);
-        if (info->Id == BladeDamage)
+        if (IsBladeDamage(info->Id))
             if (Aura* veins = player->GetAura(Veins, player->GetGUID()))
                 Scale(hit, 1.0f + 0.12f * veins->GetStackAmount());
     }
@@ -132,7 +145,7 @@ public:
         if (!target || !Active(player) || miss != SPELL_MISS_NONE || !damage)
             return;
         SpellInfo const* info = spell->GetSpellInfo();
-        if (info->Id == BladeDamage && !spell->GetScriptValue(Veins))
+        if (IsBladeDamage(info->Id) && !spell->GetScriptValue(Veins))
         {
             spell->SetScriptValue(Veins, 1);
             player->CastSpell(target, Vulnerability, true);
@@ -175,7 +188,7 @@ public:
             info->MaxAffectedTargets = 5;
             info->Effects[EFFECT_1].Effect = SPELL_EFFECT_WEAPON_PERCENT_DAMAGE;
         }
-        if (info->Id == Blade)
+        if (IsBlade(info->Id))
         {
             info->Effects[EFFECT_0].Effect = 0;
             info->Effects[EFFECT_2].Effect = 0;
@@ -214,6 +227,20 @@ bool HasArea52ThunderSlamHandlers()
         if (!info || info->MaxAffectedTargets != 5 || !bonus ||
             std::abs(bonus->direct_damage - 0.15f) > 0.000001f ||
             std::abs(bonus->ap_bonus - 0.15f) > 0.000001f)
+            return false;
+    }
+    for (uint32 id : BladeRanks)
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(id);
+        if (!info || info->Effects[EFFECT_0].Effect || info->Effects[EFFECT_2].Effect)
+            return false;
+    }
+    for (uint32 id : BladeDamageRanks)
+    {
+        SpellBonusEntry const* bonus = sSpellMgr->GetSpellBonusData(id);
+        if (!sSpellMgr->GetSpellInfo(id) || !bonus ||
+            std::abs(bonus->direct_damage - 0.13f) > 0.000001f ||
+            std::abs(bonus->ap_bonus - 0.13f) > 0.000001f)
             return false;
     }
     SpellBonusEntry const* blade = sSpellMgr->GetSpellBonusData(BladeDamage);

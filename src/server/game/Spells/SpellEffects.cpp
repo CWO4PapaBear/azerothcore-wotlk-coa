@@ -1197,7 +1197,8 @@ void Spell::EffectAscensionTriggerSpellDelayed(SpellEffIndex effIndex)
         [caster, targetGuid, triggeredSpellId, sourceAura]()
         {
             // A queued proc must not recreate Clearcasting after its granting talent is removed.
-            if (triggeredSpellId == 12536 && sourceAura && AscensionFreePick::Applies(caster->ToPlayer()))
+            if ((triggeredSpellId == 12536 || triggeredSpellId == 16246) && sourceAura &&
+                AscensionFreePick::Applies(caster->ToPlayer()))
             {
                 Player* player = caster->ToPlayer();
                 if ((!player->HasAura(sourceAura, player->GetGUID()) && !player->HasActiveSpell(sourceAura)) ||
@@ -7435,7 +7436,9 @@ void Spell::EffectTitanGrip(SpellEffIndex /*effIndex*/)
 
     if (m_caster->IsPlayer())
     {
-        if (Aura* aur = m_caster->GetAura(49152))
+        if (AscensionFreePick::Applies(m_caster->ToPlayer()) && m_spellInfo->Id == 46917)
+            m_caster->RemoveAurasDueToSpell(49152);
+        else if (Aura* aur = m_caster->GetAura(49152))
             aur->RecalculateAmountOfEffects();
         else
             m_caster->CastSpell(unitTarget, 49152, true); // damage reduction
