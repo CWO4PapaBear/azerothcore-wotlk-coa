@@ -139,7 +139,8 @@ struct CharacterDatabaseWorker
 } CharacterDatabase;
 struct Transaction {void Append(CharacterDatabasePreparedStatement* stmt){CharacterDatabase.Execute(stmt);}};
 SQLTransaction CharacterDatabaseWorker::BeginTransaction(){return std::make_shared<Transaction>();}
-CharacterDatabaseWorker::Result CharacterDatabaseWorker::AsyncCommitTransaction(SQLTransaction){std::promise<bool> promise;promise.set_value(true);return {promise.get_future()};}
+bool failCommit=false;
+CharacterDatabaseWorker::Result CharacterDatabaseWorker::AsyncCommitTransaction(SQLTransaction){std::promise<bool> promise;promise.set_value(!failCommit);return {promise.get_future()};}
 
 struct CreatureTemplate
 {
@@ -147,7 +148,7 @@ struct CreatureTemplate
     bool Tameable = true;
     std::string Name = "Pet";
 
-    bool IsTameable(bool) const { return Tameable; }
+    uint32 family = 302; bool IsTameable(bool) const { return Tameable; }
 };
 
 struct ObjectMgr
@@ -328,7 +329,7 @@ bool Pet::LoadPetFromDB(Player* player,uint32,uint32 number,bool){
  for(auto const&info:stable.UnslottedPets)if (load(info))return true;
  return false;
 }
-namespace AscensionFreePick {bool Applies(Player const*){return false;}}
+bool area=false; namespace AscensionFreePick {bool Applies(Player const*){return area;}}
 namespace AscensionHeroPets {bool Applies(Player const*){return true;}}
 namespace Area52DeadPet {bool Process(Player*){return true;}void Queue(Player*){}}
 namespace Area52Build {
@@ -383,6 +384,16 @@ bool IsClasslessHero(Player*) { return true; }
 
 // ACTUAL_TAMING_DATA
 
+
+struct Families {bool LookupEntry(unsigned f){return f==302;}} sCreatureFamilyStore;
+struct Skills {
+ bool passive=false;
+ bool IsPassive() const{return passive;}
+ std::vector<std::pair<unsigned,unsigned>> skills{{1,892111}};
+ auto GetPetLevelupSpellList(unsigned){return &skills;}
+ Skills* GetSpellInfo(unsigned){return this;}
+} skillsStub,*sSpellMgr=&skillsStub;
+namespace AscensionTaming {char const* SelectWardrobeBeast(Player*,unsigned,unsigned,unsigned,unsigned=0); char const* SummonCosmeticPet(Player*,unsigned,unsigned,bool,unsigned=0);}
 // ACTUAL_TAMING
 
 constexpr uint32 CALL_BEAST = 883;
@@ -655,6 +666,40 @@ void CosmeticPetNeedsItsSpells()
 
 int main()
 {
+ {
+  auto& hero=Reset(1);
+  Current(hero, Info(1, BEAST, HUNTER_PET), true);
+  hero.Spells={91602,91651};
+  area=true;
+  auto& t=sObjectMgr->Templates[41882]; t.type=4;
+  auto apply=[&](){return AscensionTaming::SummonCosmeticPet(&hero,4,41882,false);};
+  Require(!apply() && hero.Out && hero.Out->Entry==41882,"elemental stable routing");
+  Require(HasStabled(hero,BEAST),"prior beast retained");
+  t.type=3; Require(apply(),"wrong kind"); t.type=4;
+  t.family=0; Require(apply(),"missing family"); t.family=302;
+  skillsStub.passive=true; Require(apply(),"passive only"); skillsStub.passive=false;
+  skillsStub.skills.clear(); Require(apply(),"empty family");
+  skillsStub.skills={{30,892111}}; Require(apply(),"future only");
+  skillsStub.skills={{1,892111}};hero.Spells={91602}; Require(apply() && hero.Out && hero.Out->Entry==41882,"dismiss required");
+  area=false;
+ }
+
+    {
+      auto& hero=Reset(1);
+      Current(hero, Info(1, BEAST, HUNTER_PET), true);
+      Stabled(hero,0,Info(2, BEAST_2, HUNTER_PET));
+      hero.Spells={91602,91651};
+      area=true;
+      sObjectMgr->Templates[41882].type=4;
+      auto swap=[&](unsigned old){return AscensionTaming::SummonCosmeticPet(&hero,4,41882,false,old);};
+      Require(swap(99) && hero.Out && hero.Out->Entry==BEAST,"wrong pet refused");
+      failCommit=true;
+      Require(swap(1) && hero.Out && hero.Out->Entry==BEAST && HasStabled(hero,BEAST_2),"failed transaction restores active pet");
+      failCommit=false;
+      Require(!swap(1) && hero.Out && hero.Out->Entry==41882,"confirmed replacement with full stable");
+      Require(!HasStabled(hero,BEAST) && HasStabled(hero,BEAST_2),"unrelated pet preserved");
+      area=false;
+    }
     CosmeticPetOfAnotherKindStablesTheOutPet();
     CosmeticPetOfTheSameKindReplacesThePet();
     CosmeticPetReplacesTheStoredPetOfItsKind();
