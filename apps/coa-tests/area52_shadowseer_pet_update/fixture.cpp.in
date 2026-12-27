@@ -27,7 +27,7 @@ namespace AscensionFreePick{bool Applies(Unit*){return true;}}
 namespace Acore{struct AnyUnfriendlyUnitInObjectRangeCheck{AnyUnfriendlyUnitInObjectRangeCheck(Unit*,Unit*,float){}};template<class C>struct UnitListSearcher{UnitListSearcher(Unit*,std::list<Unit*>&,C&){}};}
 namespace Cell{void VisitObjects(Unit*,auto&,float){}}
 @POLICY@
-struct PetAI {bool m_opened=false;unsigned m_areaCheck=0;Unit*me;unsigned m_updateAlliesTimer=100;std::set<int>m_AllySet;bool stop=false;Unit*next=nullptr;void UpdateAllies(){me->events.push_back("allies");}bool _needToStop(){return stop;}void _stopAttack(){me->events.push_back("stop");}void _doMeleeAttack(){me->events.push_back("melee");}Unit*SelectNextTarget(bool){return next;}void AttackStart(Unit*){me->events.push_back("attack");}void HandleReturnMovement(){me->events.push_back("return");}bool CanAttack(Unit*u,SpellInfo const* =nullptr){return u&&u->alive;}
+struct PetAI {Unit*me;bool m_opened=false;unsigned m_areaCheck=0;unsigned m_updateAlliesTimer=100;std::set<int>m_AllySet;bool stop=false;Unit*next=nullptr;void UpdateAllies(){me->events.push_back("allies");}bool _needToStop(){return stop;}void _stopAttack(){me->events.push_back("stop");}void _doMeleeAttack(){me->events.push_back("melee");}Unit*SelectNextTarget(bool){return next;}void AttackStart(Unit*){me->events.push_back("attack");}void HandleReturnMovement(){me->events.push_back("return");}bool CanAttack(Unit*u,SpellInfo const* =nullptr){return u&&u->alive;}
 @METHOD@
 };
 bool has(Unit const&u,std::string e){for(auto const&x:u.events)if(x==e)return true;return false;}

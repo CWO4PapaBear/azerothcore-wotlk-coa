@@ -1,3 +1,4 @@
+namespace Area52Dawnkeeper{template<class... Args>bool HolyFireActive(Args...){return false;}}
 #include <algorithm>
 #include <array>
 #include <cassert>

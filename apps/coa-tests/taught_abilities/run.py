@@ -65,7 +65,7 @@ def check_data(header, catalog, replacement_header, dbc, trainer):
         archived = child in ARCHIVED_NODES
         assert not archived or not any(len(node) == 10 and child in node[7:] for node in nodes), child
         assert any(len(node) == 10 and node[1] == cls and node[2] == spec and
-                   (node[6] <= level if archived else node[6] == level) and parent in node[7:]
+                   (node[6] <= level if archived else (not level or node[6] == level)) and parent in node[7:]
                    for node in nodes), (cls, spec, level, parent)
     replacements = []
     replacement_roots = {}

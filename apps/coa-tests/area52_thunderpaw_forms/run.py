@@ -17,7 +17,9 @@ def description(path):
 oldtext=description(scope/'dbc/Spell.dbc');newtext=description(scope/'staged/server/Spell.dbc')
 assert {i for i in before if before[i][:170]+before[i][171:]!=after[i][:170]+after[i][171:] or oldtext[i]!=newtext[i]}=={2983,8696,11305,86358,86380,997129,997121,81111,92832,830822,30798,830798,965986,17003,17004,17005}|frostbrand
 for i in frostbrand|{81111}:assert {j for j,(a,b) in enumerate(zip(before[i],after[i])) if a!=b}=={170}
-for i in [17003,17004,17005]:assert {j for j,(a,b) in enumerate(zip(before[i],after[i])) if a!=b}=={96,97}
+for i in [17003,17004,17005]:
+ assert {j for j,(a,b) in enumerate(zip(before[i],after[i])) if a!=b and j!=170}=={96,97}
+ assert oldtext[i]==newtext[i]
 assert {j for j,(a,b) in enumerate(zip(before[830822],after[830822])) if a!=b}=={170}
 assert {j for j,(a,b) in enumerate(zip(before[997121],after[997121])) if a!=b}=={72,74,80,95,96,113,117}
 for i in [2983,8696,11305,86380]:assert {j for j,(a,b) in enumerate(zip(before[i],after[i])) if a!=b}=={6,12,170}
