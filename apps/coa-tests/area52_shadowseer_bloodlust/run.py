@@ -23,7 +23,7 @@ affected=function((root/'src/server/game/Spells/SpellInfo.cpp').read_text(),'boo
 records=json.loads((scope/'dependency-records.json').read_text());setup=[]
 assert '@SETUP@' not in Path(__file__).with_name('harness.cpp').read_text()
 rows=[line.split('\t') for line in (scope/('sql-'+os.environ['STORM_REALM'])/'proc.tsv').read_text().splitlines()]
-assert len(rows)==35 and all(len(r)==16 for r in rows)
+assert len(rows)==52 and all(len(r)==16 for r in rows)
 sql='\n'.join('query.rows.push_back({'+','.join('Field{'+str(float(v))+'}' for v in row)+'});' for row in rows)
 
 reader=(root/'src/server/shared/DataStores/ClientDBC.h').read_text();reader='\n'.join(line for line in reader.splitlines() if not line.startswith('#include "'))

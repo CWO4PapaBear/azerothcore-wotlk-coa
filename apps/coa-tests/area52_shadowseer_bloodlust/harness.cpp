@@ -59,7 +59,8 @@ struct Unit {Player* player=nullptr;Player* ToPlayer()const{return player;}bool 
 namespace AscensionFreePick {bool Enabled(){return true;}bool Applies(Player const* p){return p&&p->realm;}}
 namespace AscensionMysticEnchant {bool DefiasPistolProcEligible(Player*,uint32){return false;}}
 struct DamageInfo {uint32 GetDamage()const{return 100;}int GetAttackType()const{return BASE_ATTACK;}uint32 GetSchoolMask()const{return 8;}int GetDamageType()const{return SPELL_DIRECT_DAMAGE;}};
-struct ProcEventInfo {
+constexpr unsigned SPELL_SCHOOL_MASK_HOLY=2;struct HealInfo{unsigned GetHeal()const{return 0;}};
+struct ProcEventInfo {HealInfo const*GetHealInfo()const{return nullptr;}
     void const* GetProcSpell() const { return nullptr; }
     Unit* actor=nullptr;Unit* target=nullptr;SpellInfo const* info=nullptr;DamageInfo damage;
     uint32 flags=PROC_FLAG_DONE_SPELL_MELEE_DMG_CLASS,type=PROC_SPELL_TYPE_NO_DMG_HEAL,phase=PROC_SPELL_PHASE_CAST,hit=PROC_HIT_NORMAL,school=1;
@@ -105,7 +106,7 @@ struct SpellMgr {
     bool CanSpellTriggerProcOnEvent(SpellProcEntry const&,ProcEventInfo&)const;
     void LoadCaptured(Query* result){procs.clear();auto& mSpellProcMap=procs;std::unordered_map<uint32,SpellProcEntry> procRows;uint32 count=0;
 @LOADER@
-        assert(count==35);
+        assert(count==52);
     }
 }manager;
 @NATIVE_RANKS@
