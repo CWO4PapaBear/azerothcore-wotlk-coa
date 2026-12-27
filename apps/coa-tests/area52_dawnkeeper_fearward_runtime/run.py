@@ -9,7 +9,7 @@ def block(s,key):
 mgr=(R/'src/server/game/Spells/SpellMgr.cpp').read_text();mh=(R/'src/server/game/Spells/SpellMgr.h').read_text();aura=(R/'src/server/game/Spells/Auras/SpellAuras.cpp').read_text();eff=(R/'src/server/game/Spells/Auras/SpellAuraEffects.cpp').read_text();info=(R/'src/server/game/Spells/SpellInfo.cpp').read_text();defs=(R/'src/server/shared/SharedDefines.h').read_text()
 enums='\n'.join(block(mh,'enum '+name)+';' for name in ['ProcFlags','ProcFlagsSpellType','ProcFlagsSpellPhase','ProcFlagsHit','ProcAttributes'])
 names=set(re.findall(r'^\s*(\w+)\s*=',enums,re.M))
-code=(R/'apps/coa-tests/area52_shadowseer_darkness_proc/harness.cpp').read_text();code=code[:code.index('int main()')]
+code=(R/'apps/coa-tests/area52_shadowseer_darkness_proc/harness.cpp').read_text().replace('@NATIVE_PROC_ENUMS@','');code=code[:code.index('int main()')]
 def filterConstants(match):
  typ,values=match.groups();keep=[v for v in values.split(',') if v.split('=')[0].strip() not in names];return ('constexpr '+typ+' '+','.join(keep)+';') if keep else ''
 code=re.sub(r'constexpr (uint32|unsigned) ([^;\n]+);',filterConstants,code)
@@ -48,8 +48,6 @@ Aura self;self.id=6346;self.info.attrs=SPELL_ATTR3_CAN_PROC_FROM_PROCS;cast.orig
 code=code.replace('return spellId==6346?', 'return (spellId==6346||spellId==965738)?')
 code=code.replace('bool allowPlayerScopedOverrides=true','bool /*allowPlayerScopedOverrides*/=true').replace('ProcEventInfo event{&player,&fear};','ProcEventInfo event{};event.actor=&player;event.spell=&fear;')
 code=code.replace('using uint32=uint32_t;', 'constexpr int MAX_SPELL_EFFECTS=3;using uint32=uint32_t;')
-code='namespace Area52Shadowseer{template<class...Args>bool InnerFocusBlocks(Args...){return false;}}\n'+code
-code='constexpr unsigned SPELL_SCHOOL_MASK_HOLY=2;struct HealInfo{unsigned GetHeal()const{return 0;}};\n'+code.replace('struct ProcEventInfo{','struct ProcEventInfo{HealInfo const*GetHealInfo()const{return nullptr;}')
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'check.cpp').write_text(code);subprocess.run(['c++','-std=c++20','Wall'.replace('Wall','-Wall'),'-Wextra','-Werror',str(p/'check.cpp'),'-o',str(p/'check')],check=True);subprocess.run([str(p/'check')],check=True)
 print('PASS actual native proc event admission, mechanic-mask filter, triggered-spell gate and Prepare/ConsumeProcCharges: first blocked Fear/Horror/Turn consumes one ward; normal/crit/absorb/unrelated mechanics/outgoing events preserve charge. Native enum values used; eventtransport/auraremoval dispatch and immunity cleanup qualified separately.')
